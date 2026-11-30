@@ -44,6 +44,8 @@
   "reservations.email.expired.body": "Hello {name},\n\nyour booking for {party} at {restaurant} on {when} ({number}) could not be confirmed in time and has expired.\n\nYou are welcome to book again: {bookAgain}",
   "reservations.email.cancelled.subject": "Your booking is cancelled: {restaurant}",
   "reservations.email.cancelled.body": "Hello {name},\n\nyour booking for {party} at {restaurant} on {when} ({number}) is cancelled. The attached file removes it from your calendar.\n\nTo book again: {bookAgain}",
+  "reservations.email.reminder.subject": "See you soon: {restaurant}",
+  "reservations.email.reminder.body": "Hello {name},\n\na reminder of your table for {party} at {restaurant} on {when}.\nBooking number: {number}\nAddress: {address}\n\nCan’t make it? See or cancel your booking: {manageLink}\n\nWe look forward to your visit.",
   "reservations.email.calendarSummary": "Table for {party} at {restaurant}",
   "reservations.email.calendarDescription": "Booking {number}. To see or cancel: {manageLink}",
   "reservations.email.tableReady.subject": "Your table is ready: {restaurant}",

@@ -31,3 +31,12 @@ export const reservationsPendingExpiryDueV1 = z.strictObject({
   reservationId: z.uuid(),
   locationId: z.uuid(),
 });
+
+/**
+ * A booking's reminder is due (R2.5): written by the worker's hourly reminder pass, which marks the booking
+ * `reminder_sent_at` in the same transaction. The mail handler sends it only if the booking is still booked and ahead.
+ */
+export const reservationsReminderDueV1 = z.strictObject({
+  reservationId: z.uuid(),
+  locationId: z.uuid(),
+});

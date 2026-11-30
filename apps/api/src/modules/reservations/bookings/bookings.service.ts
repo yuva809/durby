@@ -284,7 +284,8 @@ export class BookingsService {
       }
 
       const data = {
-        ...(moved && { startsAt: start }),
+        // A moved booking gets its reminder for the new time (R2.5).
+        ...(moved && { startsAt: start, reminderSentAt: null }),
         ...(end.getTime() !== current.endsAt.getTime() && { endsAt: end }),
         ...(partyChanged && { partySize }),
         ...(guestId !== current.guest.id && { guestId }),

@@ -16,6 +16,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { GuestReminders } from '../src/modules/reservations/bookings/guest-reminders';
 import { EntitlementsAdmin } from '../src/platform/config/entitlements';
 import { InMemoryMailer, MAILER } from '../src/platform/mail';
 import { OutboxEventRunner } from '../src/platform/outbox';
@@ -131,6 +132,7 @@ describe('reservations: guest emails', () => {
               'reservations.reservation.status_changed',
               // The delayed expiry (R2.3b) only when a test is about it: it would expire pending bookings at once.
               ...(expire ? ['reservations.pending.expiry_due'] : []),
+              'reservations.reminder.due',
             ],
           },
         },
@@ -141,6 +143,7 @@ describe('reservations: guest emails', () => {
       'reservations.reservation.created': 'reservations.mailOnCreated',
       'reservations.reservation.status_changed': 'reservations.mailOnStatusChanged',
       'reservations.pending.expiry_due': 'reservations.expirePending',
+      'reservations.reminder.due': 'reservations.sendReminder',
     };
     for (const e of events) {
       await runner.run({
@@ -361,5 +364,89 @@ describe('reservations: guest emails', () => {
     mailer.failWith = null;
     await deliver(r.org.id);
     expect(mailer.sent).toHaveLength(1);
+  });
+
+  describe('reminder before the visit (R2.5)', () => {
+    const HOUR = 3_600_000;
+    /** The hourly pass at `now`; returns the reminders it queued. */
+    const remind = (r: Restaurant, now: Date) =>
+      seed.as(r.org.id, (db) => db.$transaction((tx) => app.get(GuestReminders).run(tx, now)));
+    /** Pretend the booking was made days ago, so its reminder isn't right after the confirmation. */
+    const madeEarly = async (r: Restaurant, number: string) =>
+      (
+        await seed.as(r.org.id, (db) =>
+          db.reservation.update({
+            where: { tenantId_number: { tenantId: r.org.id, number } },
+            data: { createdAt: new Date(Date.now() - 5 * 86_400_000) },
+          }),
+        )
+      ).id;
+
+    it('reminds once, about the lead time before, with a working manage link', async () => {
+      const r = await restaurant();
+      const booked = await bookOnline(r, { locale: 'de' });
+      await madeEarly(r, booked.number);
+      await deliver(r.org.id);
+      mailer.clear();
+      const start = Date.parse(booked.startsAt);
+      expect(await remind(r, new Date(start - 30 * HOUR))).toBe(0); // too early
+      expect(await remind(r, new Date(start - 20 * HOUR))).toBe(1);
+      expect(await remind(r, new Date(start - 19 * HOUR))).toBe(0); // once
+      await deliver(r.org.id);
+      expect(mailer.sent).toHaveLength(1);
+      const [mail] = mailer.sent;
+      expect(mail!.subject).toBe('Bis bald: Bistro Mail (L1)');
+      expect(mail!.text).toContain(booked.number);
+      expect(mail!.attachments ?? []).toHaveLength(0);
+      await pub('get', '/manage', undefined, linkIn(mail!.text)).expect(200);
+      await deliver(r.org.id);
+      expect(mailer.sent).toHaveLength(1);
+    });
+
+    it('skips bookings made within the lead time, cancelled ones, and everything when set to 0', async () => {
+      const r = await restaurant();
+      await setSetting(r, 'reservations.reminderLeadHours', 96); // 3 days ahead is inside the window
+      const fresh = await bookOnline(r);
+      const start = Date.parse(fresh.startsAt);
+      expect(await remind(r, new Date(start - 20 * HOUR))).toBe(0); // the confirmation just went out
+
+      const r2 = await restaurant();
+      const cancelled = await bookOnline(r2);
+      await madeEarly(r2, cancelled.number);
+      await pub('post', '/manage/cancel', undefined, cancelled.manageToken).expect(200);
+      expect(await remind(r2, new Date(Date.parse(cancelled.startsAt) - 20 * HOUR))).toBe(0);
+
+      const r3 = await restaurant();
+      await setSetting(r3, 'reservations.reminderLeadHours', 0);
+      const off = await bookOnline(r3);
+      await madeEarly(r3, off.number);
+      expect(await remind(r3, new Date(Date.parse(off.startsAt) - 1 * HOUR))).toBe(0);
+    });
+
+    it('sends nothing when the booking was cancelled after the reminder was queued', async () => {
+      const r = await restaurant();
+      const booked = await bookOnline(r);
+      await madeEarly(r, booked.number);
+      expect(await remind(r, new Date(Date.parse(booked.startsAt) - 20 * HOUR))).toBe(1);
+      await pub('post', '/manage/cancel', undefined, booked.manageToken).expect(200);
+      await deliver(r.org.id);
+      expect(mailer.sent.map((m) => m.subject)).toEqual([
+        'Your booking is cancelled: Bistro Mail (L1)',
+      ]);
+    });
+
+    it('reminds again for the new time when staff move the booking', async () => {
+      const r = await restaurant();
+      const booked = await bookOnline(r);
+      const id = await madeEarly(r, booked.number);
+      const start = Date.parse(booked.startsAt);
+      expect(await remind(r, new Date(start - 20 * HOUR))).toBe(1);
+      const moved = new Date(start + 2 * HOUR).toISOString();
+      await send(r.owner, 'patch', `/reservations/${id}`, {
+        startsAt: moved,
+        force: true,
+      }).expect(200);
+      expect(await remind(r, new Date(Date.parse(moved) - 20 * HOUR))).toBe(1);
+    });
   });
 });

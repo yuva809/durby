@@ -49,6 +49,7 @@ describe('settings registry', () => {
       'reservations.maxAdvanceDays',
       'reservations.selfCancelCutoffMinutes',
       'reservations.online.pendingExpiryMinutes',
+      'reservations.reminderLeadHours',
       'reservations.guestRetentionMonths',
       'reservations.holdMinutes',
       'pos.billHeader',

@@ -44,6 +44,8 @@
   "reservations.email.expired.body": "Hallo {name},\n\nIhre Buchung für {party} bei {restaurant} am {when} ({number}) konnte nicht rechtzeitig bestätigt werden und ist abgelaufen.\n\nGern können Sie erneut buchen: {bookAgain}",
   "reservations.email.cancelled.subject": "Ihre Buchung ist storniert: {restaurant}",
   "reservations.email.cancelled.body": "Hallo {name},\n\nIhre Buchung für {party} bei {restaurant} am {when} ({number}) ist storniert. Die angehängte Datei entfernt sie aus Ihrem Kalender.\n\nErneut buchen: {bookAgain}",
+  "reservations.email.reminder.subject": "Bis bald: {restaurant}",
+  "reservations.email.reminder.body": "Hallo {name},\n\nwir erinnern Sie an Ihren Tisch für {party} bei {restaurant} am {when}.\nBuchungsnummer: {number}\nAdresse: {address}\n\nSie können nicht kommen? Buchung ansehen oder stornieren: {manageLink}\n\nWir freuen uns auf Ihren Besuch.",
   "reservations.email.calendarSummary": "Tisch für {party} bei {restaurant}",
   "reservations.email.calendarDescription": "Buchung {number}. Ansehen oder stornieren: {manageLink}",
   "reservations.email.tableReady.subject": "Ihr Tisch ist bereit: {restaurant}",

@@ -289,6 +289,15 @@ export const SETTINGS = {
     scopes: ALL_SCOPES,
     dataBound: false,
   }),
+  // How many hours before the visit guests with an email get a reminder (R2.5); 0 sends none.
+  'reservations.reminderLeadHours': define({
+    label: 'platform.settings.reservationsReminderLeadHours.name',
+    description: 'platform.settings.reservationsReminderLeadHours.description',
+    schema: z.int().min(0).max(168),
+    default: 24,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
   // How long a guest's personal data is kept after their last visit or booking (Q8, R2.5); then it is erased.
   'reservations.guestRetentionMonths': define({
     label: 'platform.settings.reservationsGuestRetentionMonths.name',

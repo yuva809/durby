@@ -536,7 +536,7 @@ pos occupancy through the read port.
 | `pos.order.opened` (R1.7)                                       | pos          | `orderId`, `locationId`, `tableId`, `openedAt`            | reservations `reservations.seatOnOrderOpened`: seats the booking expected at that table (restaurants without a host)  |
 | `pos.order.closed`                                              | pos (R0)     | `orderId`, `locationId`, `tableId`                        | reservations `reservations.finishOnOrderClosed`: finishes the `seated` reservation holding that table at `occurredAt` |
 | `reservations.reservation.created`/`.status_changed`/`.updated` | reservations | `reservationId`, `locationId`, `status`, `startsAt` (ISO) | none in R1; realtime fan-out in RT.1; later CRM/KPIs                                                                  |
-| `reservations.reminder.due` (R2)                                | reservations | `reservationId`                                           | reservations `reservations.sendReminder` (delayed via `available_at`, R2.0)                                           |
+| `reservations.reminder.due` (R2)                                | reservations | `reservationId`, `locationId`                             | reservations `reservations.sendReminder`: queued by the hourly reminder pass (R2.5, as built), not delayed            |
 | `reservations.guest.retention_due` (R2)                         | reservations | `guestId`                                                 | reservations `reservations.anonymiseGuest` (delayed, R2.0)                                                            |
 | `reservations.pending.expiry_due` (R2)                          | reservations | `reservationId`                                           | reservations `reservations.expirePending` (delayed by `online.pendingExpiryMinutes`, R2.0): `pending → expired`       |
 
@@ -1125,6 +1125,15 @@ written in the handler transaction; a crash between send and commit can send twi
 booking's (an old event sends nothing wrong), to online bookings and to staff bookings with an email (decided
 2026-11-26); never walk-ins, guests without an email or erased guests. Text in the guest's locale
 (`reservations.email.*`), the restaurant as the organization's name (with the branch when it has several).
+
+**As built (R2.5 reminder, 2026-11-30).** Not one delayed event per booking (it would go stale when staff move the
+time or the setting changes) but the worker's hourly pass (`bookings/guest-reminders.ts`, registered with the
+retention pass): per location with `reservations.reminderLeadHours` > 0 (default 24, 0 = off), a `booked`, non-walk-in
+booking whose guest has an email and is not erased, starting within the lead time and made before that window opened,
+gets `reminder_sent_at` and a `reservations.reminder.due` event in one transaction (`FOR UPDATE SKIP LOCKED`, 500 per
+organization and pass). The mail handler sends "See you soon" with a fresh manage link (no calendar file) only while
+the booking is still booked and ahead. Moving the start clears `reminder_sent_at`, so the new time gets its reminder.
+Reminders arrive up to an hour after the lead time is reached.
 
 | Booking                                                      | Email                                  | Attachment                                    | Manage link |
 | ------------------------------------------------------------ | -------------------------------------- | --------------------------------------------- | ----------- |

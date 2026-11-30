@@ -18,6 +18,7 @@ import {
   reservationsReservationStatusChangedV1,
   reservationsReservationUpdatedV1,
   reservationsPendingExpiryDueV1,
+  reservationsReminderDueV1,
   reservationsWaitlistChangedV1,
 } from './reservations';
 
@@ -66,6 +67,10 @@ export const EVENTS = {
   'reservations.pending.expiry_due': {
     current: 1,
     versions: { 1: reservationsPendingExpiryDueV1 },
+  },
+  'reservations.reminder.due': {
+    current: 1,
+    versions: { 1: reservationsReminderDueV1 },
   },
   'reservations.waitlist.changed': {
     current: 1,

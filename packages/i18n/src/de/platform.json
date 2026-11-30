@@ -171,6 +171,8 @@
   "platform.settings.reservationsSelfCancelCutoffMinutes.description": "Gäste können mit ihrem Link bis so viele Minuten vor Beginn stornieren. Danach müssen sie anrufen.",
   "platform.settings.reservationsOnlinePendingExpiryMinutes.name": "Online: Bestätigen innerhalb (Minuten)",
   "platform.settings.reservationsOnlinePendingExpiryMinutes.description": "Ist die automatische Bestätigung aus, verfällt eine Online-Buchung, die niemand in dieser Zeit bestätigt; der Tisch ist wieder frei.",
+  "platform.settings.reservationsReminderLeadHours.name": "Erinnerung vor dem Besuch (Stunden)",
+  "platform.settings.reservationsReminderLeadHours.description": "Gäste mit E-Mail erhalten so viele Stunden vor ihrer Buchung eine Erinnerung. 0 sendet keine.",
   "platform.settings.reservationsGuestRetentionMonths.name": "Gastdaten aufbewahren (Monate)",
   "platform.settings.reservationsGuestRetentionMonths.description": "Name, E-Mail, Telefon und Notizen eines Gastes werden so viele Monate nach dem letzten Besuch oder der letzten Buchung gelöscht. Buchungen und Zahlen bleiben.",
   "platform.settings.reservationsHoldMinutes.name": "Haltezeit für Online-Buchungen",

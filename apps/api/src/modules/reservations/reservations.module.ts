@@ -6,6 +6,7 @@ import { BookingsController } from './bookings/bookings.controller';
 import { BookingsService } from './bookings/bookings.service';
 import { GuestsController } from './bookings/guests.controller';
 import { GuestMailHandler } from './bookings/guest-mail.handler';
+import { GuestReminders } from './bookings/guest-reminders';
 import { GuestRetention } from './bookings/guest-retention';
 import { GuestsService } from './bookings/guests.service';
 import { PosEventsHandler } from './bookings/pos-events.handler';
@@ -66,6 +67,7 @@ import { WaitlistService } from './waitlist/waitlist.service';
     PendingExpiryHandler,
     GuestsService,
     GuestRetention,
+    GuestReminders,
     GuestMailHandler,
     PosEventsHandler,
     ReservationsRealtimeHandler,

@@ -15,7 +15,8 @@ import {
 } from '../../../platform/tenancy';
 import { bookingIcs } from './ics';
 
-type Template = 'booked' | 'pending' | 'requested' | 'declined' | 'expired' | 'cancelled';
+type Template =
+  'booked' | 'pending' | 'requested' | 'declined' | 'expired' | 'cancelled' | 'reminder';
 
 /** Changes into `booked` that the guest hears about (not e.g. undoing an arrival). */
 const BOOKED_FROM: readonly (ReservationStatus | null)[] = [
@@ -57,8 +58,18 @@ export class GuestMailHandler {
     return this.mail(event, tx);
   }
 
+  /** The reminder before the visit (R2.5), queued by the hourly pass (`GuestReminders`). */
+  @OnEvent('reservations.reminder.due', { handler: 'reservations.sendReminder' })
+  reminder(event: OutboxEvent, tx: TenantTransactionClient): Promise<void> {
+    return this.mail(event, tx);
+  }
+
   private async mail(event: OutboxEvent, tx: TenantTransactionClient): Promise<void> {
-    const payload = event.payload as EventPayload<'reservations.reservation.created'>;
+    // The booking events carry the status they announce; the reminder has none.
+    const payload = event.payload as Pick<
+      EventPayload<'reservations.reservation.created'>,
+      'reservationId'
+    > & { status?: ReservationStatus };
     const booking = await tx.reservation.findUnique({
       where: { id: payload.reservationId },
       select: {
@@ -69,6 +80,7 @@ export class GuestMailHandler {
         partySize: true,
         startsAt: true,
         endsAt: true,
+        reminderSentAt: true,
         locationId: true,
         guest: { select: { name: true, email: true, locale: true, anonymisedAt: true } },
         location: { select: { name: true, address: true } },
@@ -78,12 +90,20 @@ export class GuestMailHandler {
         },
       },
     });
-    if (!booking || booking.status !== payload.status) return; // a later event speaks for it
+    const reminder = event.type === 'reservations.reminder.due';
+    if (!booking) return;
+    if (reminder) {
+      // Cancelled or moved meanwhile, or already over: no reminder (a moved one is queued again for its new time).
+      if (booking.status !== 'booked' || booking.startsAt <= new Date()) return;
+      if (booking.reminderSentAt === null) return;
+    } else if (booking.status !== payload.status) return; // a later event speaks for it
     if (booking.source === 'walk_in') return;
     const { email, name, locale, anonymisedAt } = booking.guest;
     if (!email || anonymisedAt !== null) return;
     const latest = booking.changes[0];
-    const template = templateFor(booking.status, latest?.fromStatus ?? null, event.type);
+    const template = reminder
+      ? 'reminder'
+      : templateFor(booking.status, latest?.fromStatus ?? null, event.type);
     if (!template) return;
 
     const { tenantId } = this.tenantContext.require();
@@ -112,7 +132,7 @@ export class GuestMailHandler {
     }).format(booking.startsAt);
 
     let manageLink = '';
-    if (template === 'booked' || template === 'pending' || template === 'requested') {
+    if (['booked', 'pending', 'requested', 'reminder'].includes(template)) {
       const secret = generateToken();
       await tx.reservationManageToken.create({
         data: { tenantId, reservationId: booking.id, tokenHash: hashToken(secret) },

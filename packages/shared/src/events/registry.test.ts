@@ -34,6 +34,7 @@ describe('event registry', () => {
       'reservations.reservation.updated',
       'reservations.reservation.status_changed',
       'reservations.pending.expiry_due',
+      'reservations.reminder.due',
       'reservations.waitlist.changed',
     ]);
   });
