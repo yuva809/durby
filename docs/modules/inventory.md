@@ -303,3 +303,14 @@ hold stock, or chosen categories with their sub-categories): each line freezes t
 - API `/api/v1/inventory/counts`: `GET`, `GET :id`, `POST` (start), `PUT :id/lines/:itemId` (`{ quantity, packs? }`,
   `quantity: null` clears), `POST :id/submit|approve|cancel`. Errors `inventory.stock_count_not_found`,
   `…_closed` (409), `…_line_not_found`, `…_empty`. Audit `inventory.stock_count.started|submitted|approved|cancelled`.
+
+## Pack conversions (ADR 0087)
+
+- **Cases**: items counted by the piece with a pack count ≥ 2 can be received and transferred in their own cases
+  (the form's unit picker offers "Case (12)"; API line `inPacks: true`): booked as pieces, a receipt's cost per case
+  becomes cost per piece. Stock shows "4 cases + 3" under the pieces. Stock counts take packs + loose pieces.
+- **Content**: a recipe line may take such an item by content (`contentUnit` `g|kg|ml|l` of the same dimension as its
+  content per piece, e.g. 40 ml of a 0.7 l bottle). Stored as entered, converted when used (consumption, dish cost,
+  read-out as `itemQuantity`); a ticket's consumption per item is rounded to 3 decimals once. The item's unit and
+  content can't change dimension while a recipe uses it by content (409 `inventory.content_in_recipe`). Recipes have
+  no web editor yet, so this is API-only for now.

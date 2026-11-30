@@ -142,6 +142,14 @@ export const inventoryErrors = {
       `At most ${max} variants can be generated at once.`,
       { max },
     ),
+  /** A recipe takes the item by its content (ADR 0087): its content per piece keeps its dimension. */
+  contentInRecipe: (productIds: string[]) =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'inventory.content_in_recipe',
+      'A recipe uses this item by its content, so its content per piece must stay a weight or volume as it is.',
+      { productIds },
+    ),
   stockCountNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'inventory.stock_count_not_found', 'Stock count not found.'),
   /** Submitted, approved or cancelled (or changed) meanwhile: reload. */

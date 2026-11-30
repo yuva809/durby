@@ -54,7 +54,7 @@ const item = (
 const TOMATOES = item(1, 'Tomatoes', 'kg');
 const OIL = item(2, 'Oil', 'l');
 const SAUCE = item(3, 'Tomato sauce', 'l');
-const COLA = item(4, 'Cola', 'pc');
+const COLA = { ...item(4, 'Cola', 'pc'), packCount: 12 };
 const SHIRT = item(5, 'Shirt', 'pc');
 const SHIRT_S = item(6, 'Shirt · S', 'pc', { parent: SHIRT.id, values: ['S'] });
 const CASE = {
@@ -364,6 +364,32 @@ describe('Receive in a unit of measurement', () => {
       expect(writes[0]?.body).toMatchObject({
         warehouseId: STORE.id,
         lines: [{ itemId: COLA.id, quantity: '2', unitCost: '12', unitId: CASE.id }],
+      }),
+    );
+  });
+
+  it('receives in the item’s own case of 12 (ADR 0087)', async () => {
+    signedInAs('owner');
+    const writes = api({
+      'POST /api/v1/inventory/receipts': () =>
+        Response.json(document('GR-2026-000001', 'receipt'), { status: 201 }),
+    });
+    render(<InventoryPage tab="receive" />);
+    await userEvent.selectOptions(await screen.findByTestId('doc-item'), COLA.id);
+    const unit = screen.getByTestId('doc-unit');
+    expect(
+      within(unit)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['pc', 'Case (12)', 'cs']);
+    await userEvent.selectOptions(unit, 'pack');
+    expect(screen.getByText('1 case = 12 pc')).toBeTruthy();
+    await userEvent.type(screen.getByTestId('doc-quantity'), '2');
+    await userEvent.type(screen.getByTestId('doc-cost'), '6');
+    await userEvent.click(screen.getByTestId('doc-post'));
+    await waitFor(() =>
+      expect(writes[0]?.body).toMatchObject({
+        lines: [{ itemId: COLA.id, quantity: '2', unitCost: '6', inPacks: true }],
       }),
     );
   });

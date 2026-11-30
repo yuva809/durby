@@ -569,5 +569,11 @@
   "inventory.counts.cancelConfirm": "The count is discarded; stock stays as it is.",
   "inventory.counts.approve": "Approve and book",
   "inventory.counts.approveConfirm": "The differences are booked as one stock adjustment (reason: count), on top of what moved since the count started.",
-  "inventory.counts.noWarehouse": "There is no warehouse yet. Add one first: Stock → Warehouses tab."
+  "inventory.counts.noWarehouse": "There is no warehouse yet. Add one first: Stock → Warehouses tab.",
+  "inventory.errors.contentInRecipe": "A recipe uses this item by its content (ml or g). Keep its content per piece as a volume or weight.",
+  "inventory.packs.case": "Case ({count})",
+  "inventory.packs.cases": "cases",
+  "inventory.packs.equals": "1 case = {count} {unit}",
+  "inventory.packs.perCase": "per case",
+  "inventory.packs.casesAndPieces": "{packs} cases + {pieces}"
 }

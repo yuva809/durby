@@ -24,6 +24,7 @@ import {
   type TenantTransactionClient,
 } from '../../platform/tenancy';
 import { inventoryErrors, isForeignKeyViolation, isUniqueViolation } from './inventory-errors';
+import { recipeItemQuantity } from './item-rules';
 
 const WAREHOUSE_SELECT = {
   id: true,
@@ -505,6 +506,27 @@ export class InventorySetupService {
           packUnit: body.packUnit === undefined ? before.packUnit : body.packUnit,
           archivedAt: archivedAt(current.archivedAt, body.archived)?.toISOString() ?? null,
         };
+        // Recipes taking it by content need that content to stay convertible (ADR 0087).
+        if (
+          next.unit !== before.unit ||
+          next.packSize !== before.packSize ||
+          next.packUnit !== before.packUnit
+        ) {
+          const byContent = await tx.recipeLine.findMany({
+            where: { itemId: id, contentUnit: { not: null } },
+            select: { productId: true, contentUnit: true },
+          });
+          const broken = byContent.filter(
+            (r) =>
+              recipeItemQuantity(new Decimal(1), r.contentUnit as never, {
+                unit: next.unit,
+                packSize: next.packSize === null ? null : new Decimal(next.packSize),
+                packUnit: next.packUnit,
+              }) === null,
+          );
+          if (broken.length > 0)
+            throw inventoryErrors.contentInRecipe(broken.map((r) => r.productId));
+        }
         if (JSON.stringify(itemSnapshot(before)) === JSON.stringify(itemSnapshot(next))) {
           return priced(before, prices);
         }

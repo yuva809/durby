@@ -100,3 +100,42 @@ export function countPackSize(item: { unit: StockUnit; packCount: number | null 
     ? item.packCount
     : null;
 }
+
+/** Whole cases and loose pieces of a quantity counted by the piece ("4 cases + 3"); null without a pack count. */
+export function packsAndPieces(
+  quantity: string,
+  item: { unit: StockUnit; packCount: number | null },
+): { packs: number; pieces: number } | null {
+  const size = countPackSize(item);
+  const value = Number(quantity);
+  if (size === null || !Number.isInteger(value) || value < 0) return null;
+  return { packs: Math.floor(value / size), pieces: value % size };
+}
+
+/** Units a recipe may give an item's content in (ADR 0087). */
+export const CONTENT_UNITS = ['g', 'kg', 'ml', 'l'] as const;
+export type ContentUnit = (typeof CONTENT_UNITS)[number];
+
+/** Each content unit in its dimension's smallest unit. */
+const CONTENT: Record<ContentUnit, { dimension: 'mass' | 'volume'; base: number }> = {
+  g: { dimension: 'mass', base: 1 },
+  kg: { dimension: 'mass', base: 1000 },
+  ml: { dimension: 'volume', base: 1 },
+  l: { dimension: 'volume', base: 1000 },
+};
+
+/**
+ * How a quantity in `contentUnit` becomes pieces of an item counted by the piece with a content per piece
+ * (`packSize packUnit`, e.g. a 0.7 l bottle): pieces = quantity × scale ÷ packSize. Null when the item has no content
+ * of that dimension (40 ml of a bottle sold by the kg can't be booked).
+ */
+export function contentConversion(
+  contentUnit: ContentUnit,
+  item: { unit: StockUnit; packSize: string | null; packUnit: StockUnit | null },
+): { scale: number; packSize: string } | null {
+  if (item.unit !== 'pc' || item.packSize === null || item.packUnit === null) return null;
+  const from = CONTENT[contentUnit];
+  const to = (CONTENT as Partial<Record<StockUnit, (typeof CONTENT)[ContentUnit]>>)[item.packUnit];
+  if (!to || to.dimension !== from.dimension || Number(item.packSize) <= 0) return null;
+  return { scale: from.base / to.base, packSize: item.packSize };
+}

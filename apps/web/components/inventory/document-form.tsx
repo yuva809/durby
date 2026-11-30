@@ -3,6 +3,7 @@
 import {
   ADJUSTMENT_REASONS,
   type AdjustmentReason,
+  countPackSize,
   INVENTORY_NOTE_MAX_LENGTH,
   type PermissionKey,
 } from '@durby/shared';
@@ -43,6 +44,9 @@ interface Line {
   /** Best before, "2027-03-31" or '' (receipts, ADR 0062). */
   expiresOn: string;
 }
+
+/** `unitId` for "in the item's own cases" (ADR 0087): sent as `inPacks`. */
+const PACK = 'pack';
 
 const emptyLine = (key: number): Line => ({
   key,
@@ -114,6 +118,11 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
     const unit = unitOf(itemId);
     return kind === 'receive' && unit ? data.units.filter((u) => u.baseUnit === unit) : [];
   };
+  /** Pieces per case where the line can be entered in the item's own cases (receipts and transfers). */
+  const packFor = (itemId: string) => {
+    const item = items.find((i) => i.id === itemId);
+    return kind !== 'adjust' && item ? countPackSize(item) : null;
+  };
   const label = (warehouseId: string) => {
     const w = warehouses.find((x) => x.id === warehouseId);
     return w ? warehouseLabel(data, w) : '';
@@ -150,7 +159,11 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
               itemId: l.itemId,
               quantity: l.quantity.trim(),
               unitCost: l.unitCost.trim(),
-              ...(l.unitId ? { unitId: l.unitId } : {}),
+              ...(l.unitId === PACK
+                ? { inPacks: true as const }
+                : l.unitId
+                  ? { unitId: l.unitId }
+                  : {}),
               ...(l.expiresOn ? { expiresOn: l.expiresOn } : {}),
             })),
           })
@@ -165,7 +178,11 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
               fromWarehouseId: from,
               toWarehouseId: to,
               ...noteText,
-              lines: filled.map((l) => ({ itemId: l.itemId, quantity: l.quantity.trim() })),
+              lines: filled.map((l) => ({
+                itemId: l.itemId,
+                quantity: l.quantity.trim(),
+                ...(l.unitId === PACK ? { inPacks: true as const } : {}),
+              })),
             });
     setBusy(false);
     if (result.ok && result.data) {
@@ -270,6 +287,8 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
             const unit = unitOf(line.itemId);
             const lineUnits = unitsFor(line.itemId);
             const chosenUnit = lineUnits.find((u) => u.id === line.unitId);
+            const perPack = packFor(line.itemId);
+            const inPacks = line.unitId === PACK && perPack !== null;
             const value =
               kind === 'receive' ? lineValue(line.quantity.trim(), line.unitCost.trim()) : null;
             const itemName = items.find((i) => i.id === line.itemId)?.name ?? String(index + 1);
@@ -304,9 +323,11 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
                 <div className="grid gap-1.5">
                   <Label htmlFor={`${id}-qty-${line.key}`}>
                     {t('inventory.fields.quantity')}
-                    {chosenUnit
-                      ? ` (${chosenUnit.symbol})`
-                      : unit && ` (${t(`inventory.units.${unit}`)})`}
+                    {inPacks
+                      ? ` (${t('inventory.packs.cases')})`
+                      : chosenUnit
+                        ? ` (${chosenUnit.symbol})`
+                        : unit && ` (${t(`inventory.units.${unit}`)})`}
                   </Label>
                   <div className="flex gap-1.5">
                     <Input
@@ -323,7 +344,7 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
                       }
                       data-testid="doc-quantity"
                     />
-                    {lineUnits.length > 0 && unit && (
+                    {(lineUnits.length > 0 || perPack !== null) && unit && (
                       <Select
                         value={line.unitId}
                         aria-label={t('inventory.uom.lineUnit')}
@@ -332,6 +353,11 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
                         data-testid="doc-unit"
                       >
                         <option value="">{t(`inventory.units.${unit}`)}</option>
+                        {perPack !== null && (
+                          <option value={PACK}>
+                            {t('inventory.packs.case', { count: perPack })}
+                          </option>
+                        )}
                         {lineUnits.map((u) => (
                           <option key={u.id} value={u.id}>
                             {u.symbol}
@@ -340,6 +366,14 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
                       </Select>
                     )}
                   </div>
+                  {inPacks && unit && (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {t('inventory.packs.equals', {
+                        count: perPack,
+                        unit: t(`inventory.units.${unit}`),
+                      })}
+                    </p>
+                  )}
                   {chosenUnit && unit && (
                     <p className="text-xs text-muted-foreground tabular-nums">
                       {t('inventory.uom.equals', {
@@ -354,6 +388,7 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
                   <div className="grid gap-1.5">
                     <Label htmlFor={`${id}-cost-${line.key}`}>
                       {t('inventory.fields.unitCost')}
+                      {inPacks && ` (${t('inventory.packs.perCase')})`}
                       {chosenUnit && ` (${t('inventory.uom.per', { symbol: chosenUnit.symbol })})`}
                     </Label>
                     <Input

@@ -231,6 +231,11 @@ export const receiptRequestSchema = z.strictObject({
       /** Per `unitId` when given, else per the item's unit. */
       unitCost: unitCostSchema,
       unitId: z.uuid().optional(),
+      /**
+       * In the item's own cases (an item counted by the piece with a pack count, ADR 0087): quantity in cases and cost
+       * per case; booked as pieces. Not together with `unitId`.
+       */
+      inPacks: z.literal(true).optional(),
       /** Best before, as printed (ADR 0062): the warehouse keeps the earliest date of what it holds. */
       expiresOn: expiryDateSchema.optional(),
     }),
@@ -248,7 +253,14 @@ export const transferRequestSchema = z.strictObject({
   fromWarehouseId: z.uuid(),
   toWarehouseId: z.uuid(),
   note: note.optional(),
-  lines: lines(z.strictObject({ itemId: z.uuid(), quantity: stockQuantitySchema })),
+  lines: lines(
+    z.strictObject({
+      itemId: z.uuid(),
+      quantity: stockQuantitySchema,
+      /** In the item's own cases (ADR 0087): booked as quantity × pack count pieces. */
+      inPacks: z.literal(true).optional(),
+    }),
+  ),
 });
 
 /**
@@ -371,6 +383,8 @@ export const stockLevelSchema = z.object({
   low: z.boolean(),
   /** The earliest expiry date of what is in stock (ADR 0062); null when unknown or nothing there. */
   expiresOn: z.string().nullable().default(null),
+  /** Pieces per case when the item is counted in its own cases (ADR 0087), else null. */
+  packCount: z.int().nullable().default(null),
 });
 
 export const stockQuerySchema = z.object({
@@ -440,7 +454,14 @@ export const RECIPE_MAX_LINES = 50;
 
 export const putRecipeRequestSchema = z.strictObject({
   lines: z
-    .array(z.strictObject({ itemId: z.uuid(), quantity: stockQuantitySchema }))
+    .array(
+      z.strictObject({
+        itemId: z.uuid(),
+        /** In `contentUnit` when given (the item's content, ADR 0087), else in the item's unit. */
+        quantity: stockQuantitySchema,
+        contentUnit: z.enum(['g', 'kg', 'ml', 'l']).optional(),
+      }),
+    )
     .max(RECIPE_MAX_LINES)
     .refine(uniqueItems, { message: 'An item can be in a recipe only once' }),
 });
@@ -452,8 +473,11 @@ export const recipeSchema = z.object({
       itemId: z.uuid(),
       itemName: z.string(),
       unit: z.enum(STOCK_UNITS),
-      /** 3 decimals. */
+      /** 3 decimals, in `contentUnit` when set. */
       quantity: z.string(),
+      contentUnit: z.enum(['g', 'kg', 'ml', 'l']).nullable(),
+      /** The same in the item's unit (4 decimals): what one portion books. */
+      itemQuantity: z.string(),
     }),
   ),
 });
@@ -685,6 +709,7 @@ export const INVENTORY_ERROR_CODES = [
   'inventory.too_many_variants',
   'inventory.bom_not_found',
   'inventory.bom_invalid',
+  'inventory.content_in_recipe',
   'inventory.stock_count_not_found',
   'inventory.stock_count_closed',
   'inventory.stock_count_line_not_found',

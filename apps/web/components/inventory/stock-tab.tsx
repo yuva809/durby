@@ -1,5 +1,6 @@
 'use client';
 
+import { packsAndPieces, type StockUnit } from '@durby/shared';
 import { Search } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useT } from '../../app/labels-provider';
@@ -153,6 +154,7 @@ export function StockTab({ data }: { data: InventoryData }) {
                           data-testid="stock-quantity"
                         >
                           {`${shortQuantity(l.quantity)} ${t(`inventory.units.${l.unit}`)}`}
+                          <PacksNote quantity={l.quantity} unit={l.unit} packCount={l.packCount} />
                         </td>
                         <td className="text-sm md:px-4 md:py-2">
                           <ExpiryDate value={l.expiresOn} testId="stock-expiry" />
@@ -177,5 +179,17 @@ export function StockTab({ data }: { data: InventoryData }) {
         }}
       </Loaded>
     </div>
+  );
+}
+
+/** "4 cases + 3" under a quantity counted in the item's own cases (ADR 0087). */
+function PacksNote(item: { quantity: string; unit: StockUnit; packCount: number | null }) {
+  const t = useT();
+  const split = packsAndPieces(item.quantity, item);
+  if (!split || split.packs === 0) return null;
+  return (
+    <span className="block text-xs text-muted-foreground" data-testid="stock-packs">
+      {t('inventory.packs.casesAndPieces', { packs: split.packs, pieces: split.pieces })}
+    </span>
   );
 }

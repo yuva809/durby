@@ -22,7 +22,7 @@ import type {
   StockUnit,
   TransferRequest,
 } from '@durby/shared';
-import { checkOpeningStockRows, ITEM_MOVEMENTS_LIMIT } from '@durby/shared';
+import { checkOpeningStockRows, countPackSize, ITEM_MOVEMENTS_LIMIT } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { SettingsService } from '../../platform/config/settings';
 import { IdempotencyService } from '../../platform/idempotency';
@@ -39,7 +39,7 @@ import {
 import { CatalogService } from '../catalog';
 import { inventoryErrors } from './inventory-errors';
 import { ITEM_SELECT, itemResponse, itemSnapshot } from './setup.service';
-import { componentNeeds, outputUnitCost, toBaseUnits } from './item-rules';
+import { componentNeeds, outputUnitCost, recipeItemQuantity, toBaseUnits } from './item-rules';
 import { bookIn, bookOut, costText, type Level, quantityText, valueOf } from './valuation';
 
 /** Prisma returns `numeric` columns as Decimal objects; only their exact text is used here. */
@@ -167,7 +167,7 @@ export class StockService {
       itemIds: body.lines.map((l) => l.itemId),
       prepare: async (tx) => {
         const unitIds = [...new Set(body.lines.flatMap((l) => (l.unitId ? [l.unitId] : [])))];
-        if (unitIds.length === 0) return;
+        if (unitIds.length === 0 && !body.lines.some((l) => l.inPacks)) return;
         const [units, items] = await Promise.all([
           tx.unitOfMeasure.findMany({
             where: { id: { in: unitIds }, archivedAt: null },
@@ -175,15 +175,32 @@ export class StockService {
           }),
           tx.stockItem.findMany({
             where: { id: { in: body.lines.map((l) => l.itemId) } },
-            select: { id: true, unit: true },
+            select: { id: true, unit: true, packCount: true },
           }),
         ]);
+        const perPack = new Map(items.map((i) => [i.id, countPackSize(i)]));
         const unitById = new Map(units.map((u) => [u.id, u]));
         const missing = unitIds.filter((id) => !unitById.has(id));
         if (missing.length > 0) throw inventoryErrors.unitNotFound(missing);
         const itemUnit = new Map(items.map((i) => [i.id, i.unit]));
         const mismatched: string[] = [];
         lines = body.lines.map((line, i) => {
+          if (line.inPacks) {
+            // The item's own case (ADR 0087): cases × pack count pieces, the cost per piece.
+            const pieces = perPack.get(line.itemId);
+            if (!pieces || line.unitId) {
+              mismatched.push(line.itemId);
+              return lines[i]!;
+            }
+            return {
+              itemId: line.itemId,
+              ...toBaseUnits(
+                new Decimal(line.quantity),
+                new Decimal(line.unitCost),
+                new Decimal(pieces),
+              )!,
+            };
+          }
           const unit = line.unitId ? unitById.get(line.unitId)! : null;
           if (!unit) return lines[i]!;
           const base =
@@ -459,7 +476,25 @@ export class StockService {
 
   transfer(body: TransferRequest): Promise<StockDocument> {
     if (body.fromWarehouseId === body.toWarehouseId) throw inventoryErrors.sameWarehouse();
+    // Lines in the item's own cases become pieces (ADR 0087).
+    const pieces = body.lines.map((l) => new Decimal(l.quantity));
     return this.post({
+      prepare: async (tx) => {
+        if (!body.lines.some((l) => l.inPacks)) return;
+        const items = await tx.stockItem.findMany({
+          where: { id: { in: body.lines.map((l) => l.itemId) } },
+          select: { id: true, unit: true, packCount: true },
+        });
+        const perPack = new Map(items.map((i) => [i.id, countPackSize(i)]));
+        const mismatched = body.lines.flatMap((line, i) => {
+          if (!line.inPacks) return [];
+          const size = perPack.get(line.itemId);
+          if (!size) return [line.itemId];
+          pieces[i] = pieces[i]!.times(size);
+          return [];
+        });
+        if (mismatched.length > 0) throw inventoryErrors.unitMismatch(mismatched);
+      },
       kind: 'transfer',
       key: 'inventory.stock.transfer',
       warehouseId: body.fromWarehouseId,
@@ -467,8 +502,8 @@ export class StockService {
       itemIds: body.lines.map((l) => l.itemId),
       header: { note: body.note || null },
       plan: (levels) =>
-        body.lines.flatMap((line) => {
-          const quantity = new Decimal(line.quantity);
+        body.lines.flatMap((line, index) => {
+          const quantity = pieces[index]!;
           const out = bookOut(levels.get(body.fromWarehouseId, line.itemId), quantity);
           levels.set(body.fromWarehouseId, line.itemId, out.level);
           // The stock brings its cost and expiry date along, like a receipt at the source's average.
@@ -573,7 +608,7 @@ export class StockService {
         quantity: true,
         averageCost: true,
         expiresOn: true,
-        item: { select: { name: true, unit: true, minQuantity: true } },
+        item: { select: { name: true, unit: true, minQuantity: true, packCount: true } },
       },
       orderBy: [{ item: { name: 'asc' } }, { itemId: 'asc' }, { warehouseId: 'asc' }],
     });
@@ -586,6 +621,7 @@ export class StockService {
         itemId: row.itemId,
         itemName: row.item.name,
         unit: row.item.unit,
+        packCount: countPackSize(row.item),
         quantity: quantityText(quantity),
         averageCost: prices ? costText(averageCost) : null,
         value: prices ? valueOf(quantity, averageCost).toFixed(2) : null,
@@ -886,12 +922,22 @@ export class StockService {
     if (booked) return 'nothing';
     const recipe = await tx.recipeLine.findMany({
       where: { productId: { in: [...new Set(payload.lines.map((l) => l.productId))] } },
-      select: { productId: true, itemId: true, quantity: true },
+      select: {
+        productId: true,
+        itemId: true,
+        quantity: true,
+        contentUnit: true,
+        item: { select: { unit: true, packSize: true, packUnit: true } },
+      },
     });
     const totals = new Map<string, Decimal>();
     for (const line of payload.lines) {
       for (const r of recipe.filter((x) => x.productId === line.productId)) {
-        const used = new Decimal(r.quantity.toFixed(3)).times(line.quantity);
+        // By content, a share of a piece (ADR 0087); the item keeps its content while a recipe uses it.
+        const perPortion =
+          recipeItemQuantity(new Decimal(r.quantity.toFixed(3)), r.contentUnit as never, r.item) ??
+          new Decimal(0);
+        const used = perPortion.times(line.quantity).toDecimalPlaces(3);
         totals.set(r.itemId, (totals.get(r.itemId) ?? new Decimal(0)).plus(used));
       }
     }

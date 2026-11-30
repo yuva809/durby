@@ -243,4 +243,29 @@ describe('inventory: stock counts', () => {
     );
     await get(s.owner, `/counts/${uuidv7()}`).expect(404);
   });
+
+  it('receives and transfers in the item’s own cases (ADR 0087)', async () => {
+    const s = await setup();
+    // 2 cases of 12 at 6.00 a case: 24 pieces at 0.50.
+    await send(s.owner, 'post', '/receipts', {
+      warehouseId: s.far,
+      lines: [{ itemId: s.cola, quantity: '2', unitCost: '6', inPacks: true }],
+    }).expect(201);
+    expect(
+      stockLevelListResponseSchema
+        .parse((await get(s.owner, `/stock?warehouseId=${s.far}`).expect(200)).body)
+        .data.find((l) => l.itemName === 'Cola'),
+    ).toMatchObject({ quantity: '24.000', averageCost: '0.5000' });
+    await send(s.owner, 'post', '/transfers', {
+      fromWarehouseId: s.far,
+      toWarehouseId: s.main,
+      lines: [{ itemId: s.cola, quantity: '1', inPacks: true }],
+    }).expect(201);
+    expect(await levels(s.owner, s.main)).toMatchObject({ Cola: '42.000' });
+    // Not for items without a pack count.
+    await send(s.owner, 'post', '/receipts', {
+      warehouseId: s.main,
+      lines: [{ itemId: s.tomatoes, quantity: '1', unitCost: '2', inPacks: true }],
+    }).expect(400);
+  });
 });

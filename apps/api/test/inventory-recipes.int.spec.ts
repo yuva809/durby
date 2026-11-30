@@ -211,8 +211,22 @@ describe('inventory recipes and sales consumption', () => {
         ).body,
       );
       expect(recipe.lines).toEqual([
-        { itemId: r.cream, itemName: 'Cream', unit: 'l', quantity: '0.050' },
-        { itemId: r.tomatoes, itemName: 'Tomatoes', unit: 'kg', quantity: '0.300' },
+        {
+          itemId: r.cream,
+          itemName: 'Cream',
+          unit: 'l',
+          quantity: '0.050',
+          contentUnit: null,
+          itemQuantity: '0.0500',
+        },
+        {
+          itemId: r.tomatoes,
+          itemName: 'Tomatoes',
+          unit: 'kg',
+          quantity: '0.300',
+          contentUnit: null,
+          itemQuantity: '0.3000',
+        },
       ]);
       await putRecipe(r, r.soup, [
         { itemId: r.cream, quantity: '0.050' },
@@ -338,6 +352,58 @@ describe('inventory recipes and sales consumption', () => {
         ['Kitchen store', '-1.60'],
       ]);
       expect(docs[0]!.number).toMatch(/^CON-/);
+    });
+
+    it('takes a bottle by its content: 40 ml of a 0.7 l bottle per drink (ADR 0087)', async () => {
+      const r = await restaurant();
+      const rum = stockItemSchema.parse(
+        (
+          await send('post', r.owner, '/inventory/items', {
+            name: 'Rum 0.7',
+            unit: 'pc',
+            packCount: 6,
+            packSize: '0.7',
+            packUnit: 'l',
+          }).expect(201)
+        ).body,
+      ).id;
+      await send('post', r.owner, '/inventory/receipts', {
+        warehouseId: r.bar,
+        lines: [{ itemId: rum, quantity: '6', unitCost: '14' }],
+      }).expect(201);
+      // Grams of a bottle sold by the litre: refused.
+      await putRecipe(r, r.beerDish, [{ itemId: rum, quantity: '40', contentUnit: 'g' }]).expect(
+        400,
+      );
+      const recipe = recipeSchema.parse(
+        (
+          await putRecipe(r, r.beerDish, [
+            { itemId: rum, quantity: '40', contentUnit: 'ml' },
+          ]).expect(200)
+        ).body,
+      );
+      expect(recipe.lines[0]).toMatchObject({
+        quantity: '40.000',
+        contentUnit: 'ml',
+        itemQuantity: '0.0571',
+      });
+      const costs = dishCostListResponseSchema.parse(
+        (await get(r.owner, '/inventory/costs').expect(200)).body,
+      ).data;
+      expect(costs.find((c) => c.productId === r.beerDish)?.cost).toBe('0.80');
+      await sendItems(r, [{ productId: r.beerDish, quantity: 3 }]);
+      await deliver(r.org.id);
+      // 3 × 0.0571… = 0.171 bottles.
+      expect(await level(r, r.bar, 'Rum 0.7')).toBe('5.829');
+      // Its content can't turn into a weight while the recipe uses it.
+      await send('patch', r.owner, `/inventory/items/${rum}`, {
+        packSize: '1',
+        packUnit: 'kg',
+      }).expect(409);
+      await send('patch', r.owner, `/inventory/items/${rum}`, {
+        packSize: '1',
+        packUnit: 'l',
+      }).expect(200);
     });
 
     it('puts voided dishes back, and a redelivered event books nothing twice', async () => {

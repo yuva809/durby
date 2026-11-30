@@ -70,6 +70,7 @@ const level = (itemId: string, warehouseId: string, quantity: string, value: str
     value,
     low,
     expiresOn: null,
+    packCount: null,
   }) satisfies StockLevel;
 const LEVELS = [
   level(BASMATI.id, 'w1', '10.500', '21.00'),

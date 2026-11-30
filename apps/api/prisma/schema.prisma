@@ -2130,6 +2130,8 @@ model RecipeLine {
   productId    String       @map("product_id") @db.Uuid
   itemId       String       @map("item_id") @db.Uuid
   quantity     Decimal      @db.Decimal(14, 3)
+  /// The quantity is the item's content in this unit (g, kg, ml, l; ADR 0087); null = in the item's unit.
+  contentUnit  StockUnit?   @map("content_unit")
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   item         StockItem    @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)

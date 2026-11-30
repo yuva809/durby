@@ -144,6 +144,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'inventory.too_many_variants': 'inventory.errors.tooManyVariants',
   'inventory.bom_not_found': 'inventory.errors.bomNotFound',
   'inventory.bom_invalid': 'inventory.errors.bomInvalid',
+  'inventory.content_in_recipe': 'inventory.errors.contentInRecipe',
   'inventory.stock_count_not_found': 'inventory.errors.stockCountNotFound',
   'inventory.stock_count_closed': 'inventory.errors.stockCountClosed',
   'inventory.stock_count_line_not_found': 'inventory.errors.stockCountLineNotFound',

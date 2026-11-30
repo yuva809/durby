@@ -569,5 +569,11 @@
   "inventory.counts.cancelConfirm": "Die Inventur wird verworfen; der Bestand bleibt unverändert.",
   "inventory.counts.approve": "Freigeben und buchen",
   "inventory.counts.approveConfirm": "Die Differenzen werden als eine Bestandskorrektur (Grund: Inventur) gebucht, zusätzlich zu allem, was seit dem Start bewegt wurde.",
-  "inventory.counts.noWarehouse": "Es gibt noch kein Lager. Legen Sie zuerst eines an: Bestand → Reiter Lager."
+  "inventory.counts.noWarehouse": "Es gibt noch kein Lager. Legen Sie zuerst eines an: Bestand → Reiter Lager.",
+  "inventory.errors.contentInRecipe": "Ein Rezept verwendet diesen Artikel nach Inhalt (ml oder g). Der Inhalt pro Stück muss ein Volumen oder Gewicht bleiben.",
+  "inventory.packs.case": "Kiste ({count})",
+  "inventory.packs.cases": "Kisten",
+  "inventory.packs.equals": "1 Kiste = {count} {unit}",
+  "inventory.packs.perCase": "pro Kiste",
+  "inventory.packs.casesAndPieces": "{packs} Kisten + {pieces}"
 }
