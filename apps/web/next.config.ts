@@ -13,6 +13,21 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ['*.localhost'],
   // `next upgrade --agent=security`: keep to security patch releases.
   experimental: { agentUpgrade: 'security' },
+  // Guest booking pages may be framed by restaurants' own websites (embed.js, R2.6b); nothing else may (Caddy
+  // sends X-Frame-Options DENY for the rest). Here too so local runs behave like the server.
+  headers() {
+    return Promise.resolve([
+      {
+        source: '/b/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: 'frame-ancestors *' }],
+      },
+      {
+        source: '/((?!b/).*)',
+        headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
+      },
+      { source: '/embed.js', headers: [{ key: 'Cache-Control', value: 'public, max-age=300' }] },
+    ]);
+  },
   rewrites() {
     return Promise.resolve([{ source: '/api/v1/:path*', destination: `${apiUrl}/api/v1/:path*` }]);
   },

@@ -114,6 +114,21 @@ describe('PublicBookingPage', () => {
     expect(calls.every((c) => c.init.credentials === 'omit')).toBe(true);
   });
 
+  it('inside a website’s overlay, closes it and opens the manage link in its own tab', async () => {
+    serve(() => undefined);
+    const post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    render(<PublicBookingPage slug="bay-leaf" embed />);
+    await user.click(await screen.findByRole('button', { name: SEVEN }));
+    await user.type(await screen.findByLabelText('Name'), 'Ada');
+    await user.type(screen.getByLabelText('Email'), 'ada@example.test');
+    await user.click(screen.getByRole('button', { name: 'Book table' }));
+    const link = await screen.findByRole('link', { name: 'See or cancel your booking' });
+    expect(link.getAttribute('target')).toBe('_blank');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(post).toHaveBeenCalledWith({ type: 'durby:close' }, '*');
+  });
+
   it('sends a request for a larger party without holding a table', async () => {
     const calls = serve((path) =>
       path.startsWith('/bay-leaf/availability')

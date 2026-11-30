@@ -352,5 +352,9 @@
   "reservations.public.change": "Andere Zeit gewünscht? Stornieren Sie diese Buchung und buchen Sie neu.",
   "reservations.public.bookAgain": "Tisch buchen",
   "reservations.public.noLink": "Dieser Link ist unvollständig. Bitte öffnen Sie den Link aus Ihrer E-Mail.",
-  "reservations.public.language": "Sprache"
+  "reservations.public.language": "Sprache",
+  "reservations.public.close": "Schließen",
+  "reservations.bookingPage.embedTitle": "Auf Ihrer Website",
+  "reservations.bookingPage.embedHint": "Fügen Sie dies in das HTML Ihrer Website ein. Es fügt einen Button „Tisch reservieren“ hinzu, der diese Seite öffnet.",
+  "reservations.bookingPage.embedCopy": "Code kopieren"
 }

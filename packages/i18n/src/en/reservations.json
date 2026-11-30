@@ -352,5 +352,9 @@
   "reservations.public.change": "Want another time? Cancel this booking and book again.",
   "reservations.public.bookAgain": "Book a table",
   "reservations.public.noLink": "This link is incomplete. Please open the link from your email.",
-  "reservations.public.language": "Language"
+  "reservations.public.language": "Language",
+  "reservations.public.close": "Close",
+  "reservations.bookingPage.embedTitle": "On your website",
+  "reservations.bookingPage.embedHint": "Paste this into your website’s HTML. It adds a “Book a table” button that opens this page.",
+  "reservations.bookingPage.embedCopy": "Copy code"
 }
