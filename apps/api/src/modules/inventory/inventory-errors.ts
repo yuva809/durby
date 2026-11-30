@@ -142,6 +142,27 @@ export const inventoryErrors = {
       `At most ${max} variants can be generated at once.`,
       { max },
     ),
+  stockCountNotFound: () =>
+    new ApiError(HttpStatus.NOT_FOUND, 'inventory.stock_count_not_found', 'Stock count not found.'),
+  /** Submitted, approved or cancelled (or changed) meanwhile: reload. */
+  stockCountClosed: () =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'inventory.stock_count_closed',
+      'This stock count was submitted, approved or cancelled meanwhile.',
+    ),
+  stockCountLineNotFound: () =>
+    new ApiError(
+      HttpStatus.NOT_FOUND,
+      'inventory.stock_count_line_not_found',
+      'This item is not part of the stock count.',
+    ),
+  stockCountEmpty: () =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'inventory.stock_count_empty',
+      'Count at least one item before submitting.',
+    ),
   bomNotFound: () =>
     new ApiError(
       HttpStatus.NOT_FOUND,

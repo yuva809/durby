@@ -424,8 +424,15 @@ export class StockService {
     return result;
   }
 
-  adjust(body: AdjustmentRequest): Promise<StockDocument> {
+  /** `complete`: runs in the booking's transaction (a stock count marked approved). */
+  adjust(
+    body: AdjustmentRequest,
+    options: {
+      complete?: (tx: TenantTransactionClient, document: StockDocument) => Promise<unknown>;
+    } = {},
+  ): Promise<StockDocument> {
     return this.post({
+      complete: options.complete,
       kind: 'adjustment',
       key: 'inventory.stock.adjust',
       warehouseId: body.warehouseId,

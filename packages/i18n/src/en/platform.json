@@ -1135,5 +1135,8 @@
   "platform.settings.reportsDailyReportAt.description": "When owners get yesterday's sales as a push message. Not sent for a day without orders.",
   "platform.settings.reportsDayStartsAt.name": "Business day starts at",
   "platform.settings.reportsDayStartsAt.description": "For reports: orders before this time count to the day before.",
-  "platform.audit.actors.cliReports": "Reports command"
+  "platform.audit.actors.cliReports": "Reports command",
+  "platform.audit.entities.stockCount": "Stock count",
+  "platform.numbering.series.inventoryStockCount.name": "Stock counts",
+  "platform.numbering.series.inventoryStockCount.description": "Numbers of stock counts."
 }

@@ -685,6 +685,10 @@ export const INVENTORY_ERROR_CODES = [
   'inventory.too_many_variants',
   'inventory.bom_not_found',
   'inventory.bom_invalid',
+  'inventory.stock_count_not_found',
+  'inventory.stock_count_closed',
+  'inventory.stock_count_line_not_found',
+  'inventory.stock_count_empty',
 ] as const;
 
 export type InventoryErrorCode = (typeof INVENTORY_ERROR_CODES)[number];

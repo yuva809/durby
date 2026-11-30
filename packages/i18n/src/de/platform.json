@@ -1135,5 +1135,8 @@
   "platform.settings.reportsDailyReportAt.description": "Wann Inhaber den Umsatz von gestern als Push-Nachricht erhalten. Ohne Bestellungen wird nichts gesendet.",
   "platform.settings.reportsDayStartsAt.name": "Geschäftstag beginnt um",
   "platform.settings.reportsDayStartsAt.description": "Für Berichte: Bestellungen vor dieser Uhrzeit zählen zum Vortag.",
-  "platform.audit.actors.cliReports": "Berichte-Befehl"
+  "platform.audit.actors.cliReports": "Berichte-Befehl",
+  "platform.audit.entities.stockCount": "Inventur",
+  "platform.numbering.series.inventoryStockCount.name": "Inventuren",
+  "platform.numbering.series.inventoryStockCount.description": "Nummern der Inventuren."
 }

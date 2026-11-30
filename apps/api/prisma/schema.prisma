@@ -168,6 +168,9 @@ model Organization {
   reportReservationFacts ReportReservationFact[]
   reportDailyMessages    ReportDailyMessage[]
 
+  stockCounts     StockCount[]
+  stockCountLines StockCountLine[]
+
   @@index([partnerId])
   @@index([planId])
   @@map("organizations")
@@ -1922,6 +1925,7 @@ model Warehouse {
   requestsFrom        StockRequest[]  @relation("StockRequestFrom")
   requestsTo          StockRequest[]  @relation("StockRequestTo")
 
+  stockCounts    StockCount[]
   vendorInvoices VendorInvoice[]
 
   @@unique([tenantId, id])
@@ -1965,6 +1969,7 @@ model StockItem {
   bomLines      BomLine[]          @relation("BomComponent")
   salesLines    SalesOrderLine[]
   requestLines  StockRequestLine[]
+  countLines    StockCountLine[]
 
   vendorInvoiceLines VendorInvoiceLine[]
 
@@ -2002,6 +2007,7 @@ model StockDocument {
   movements       StockMovement[]
 
   vendorInvoice VendorInvoice?
+  stockCount    StockCount?
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -2037,6 +2043,68 @@ model StockMovement {
 }
 
 /// Current quantity and weighted average cost per warehouse and item: the ledger's projection (ADR 0027 §4).
+enum StockCountStatus {
+  open
+  submitted
+  approved
+  cancelled
+
+  @@map("stock_count_status")
+}
+
+/// A stock count of one warehouse (docs/modules/inventory.md → Stock counts): what was expected is frozen at the
+/// start; the approval books the differences as one adjustment (reason count).
+model StockCount {
+  id                   String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId             String           @map("tenant_id") @db.Uuid
+  number               String
+  warehouseId          String           @map("warehouse_id") @db.Uuid
+  status               StockCountStatus @default(open)
+  /// The categories counted; empty = every active item.
+  categoryIds          String[]         @default([]) @map("category_ids") @db.Uuid
+  note                 String?
+  createdByUserId      String           @map("created_by_user_id") @db.Uuid
+  submittedByUserId    String?          @map("submitted_by_user_id") @db.Uuid
+  submittedAt          DateTime?        @map("submitted_at") @db.Timestamptz(6)
+  decidedByUserId      String?          @map("decided_by_user_id") @db.Uuid
+  decidedAt            DateTime?        @map("decided_at") @db.Timestamptz(6)
+  /// The adjustment booked on approval; null when nothing differed.
+  adjustmentDocumentId String?          @map("adjustment_document_id") @db.Uuid
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization         Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse            Warehouse        @relation(fields: [tenantId, warehouseId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  adjustment           StockDocument?   @relation(fields: [tenantId, adjustmentDocumentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lines                StockCountLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, adjustmentDocumentId])
+  @@index([tenantId, warehouseId, createdAt])
+  @@map("stock_counts")
+}
+
+model StockCountLine {
+  id              String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId        String       @map("tenant_id") @db.Uuid
+  countId         String       @map("count_id") @db.Uuid
+  itemId          String       @map("item_id") @db.Uuid
+  /// Frozen at the start: the level and its average cost then.
+  expected        Decimal      @db.Decimal(14, 3)
+  unitCost        Decimal      @map("unit_cost") @db.Decimal(14, 4)
+  /// In the item's unit; null = not counted yet.
+  counted         Decimal?     @db.Decimal(14, 3)
+  countedByUserId String?      @map("counted_by_user_id") @db.Uuid
+  countedAt       DateTime?    @map("counted_at") @db.Timestamptz(6)
+  organization    Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  count           StockCount   @relation(fields: [tenantId, countId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  item            StockItem    @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, countId, itemId])
+  @@map("stock_count_lines")
+}
+
 model StockLevel {
   tenantId     String       @map("tenant_id") @db.Uuid
   warehouseId  String       @map("warehouse_id") @db.Uuid

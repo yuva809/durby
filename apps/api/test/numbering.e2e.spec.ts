@@ -94,6 +94,7 @@ describe('/api/v1/number-series', () => {
       expect(body.data.map((s) => s.key)).toEqual([
         'inventory.goodsReceipt',
         'inventory.stockAdjustment',
+        'inventory.stockCount',
         'inventory.stockTransfer',
         'inventory.stockConsumption',
         'inventory.stockProduction',
@@ -130,6 +131,7 @@ describe('/api/v1/number-series', () => {
       expect(keys).toEqual([
         'inventory.goodsReceipt',
         'inventory.stockAdjustment',
+        'inventory.stockCount',
         'inventory.stockTransfer',
         'inventory.stockConsumption',
         'inventory.stockProduction',

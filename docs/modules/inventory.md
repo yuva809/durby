@@ -283,3 +283,23 @@ snapshot.
 ## Vendor invoice corrections (ADR 0078)
 
 An approved invoice's line can be corrected: `POST /inventory/invoices/:id/lines/:lineId/corrections` (approvers, `inventory.invoices.approve`). It books an adjustment (reason `correction`) for the line's current quantity and a receipt for the corrected quantity at the corrected unit cost, then records the correction. Pending invoices are changed as before. Lines of new items can't be corrected yet (approval doesn't record the item it created), and a correction is refused when the stock to take out has been used since.
+
+## Stock counts (ADR 0086)
+
+`/inventory/counts` (nav: Stock counts, `inventory.stock.adjust`). Start a count for a warehouse (all active items that
+hold stock, or chosen categories with their sub-categories): each line freezes the level and average cost then.
+
+- **Count sheet** (phone first): search, "Not counted yet", one big input per item, plus a packs input for items
+  counted by the piece with a pack count ≥ 2 (`3 cases + 5` → 41 pieces). Each line saves when left; the expected
+  quantity stays hidden while counting.
+- **Submit** closes counting (at least one line counted). **Variance report**: expected, counted, difference, value
+  (difference × frozen cost; `0.00` without `inventory.prices.read`), largest value first, total, CSV download, and a
+  warning for uncounted lines.
+- **Approve** books one adjustment, reason `count`, note = the count's number, of counted − expected per counted line,
+  on today's levels (what moved meanwhile stays). Nothing differs: approved without a document. **Cancel** while open
+  or submitted.
+- Tables `stock_counts` (status `open|submitted|approved|cancelled`, `adjustment_document_id`) and
+  `stock_count_lines` (`expected`, `unit_cost`, `counted?`), RLS; number series `inventory.stockCount` (`CNT`).
+- API `/api/v1/inventory/counts`: `GET`, `GET :id`, `POST` (start), `PUT :id/lines/:itemId` (`{ quantity, packs? }`,
+  `quantity: null` clears), `POST :id/submit|approve|cancel`. Errors `inventory.stock_count_not_found`,
+  `…_closed` (409), `…_line_not_found`, `…_empty`. Audit `inventory.stock_count.started|submitted|approved|cancelled`.

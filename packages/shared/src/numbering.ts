@@ -45,6 +45,15 @@ export const NUMBER_SERIES = {
     pattern: '{prefix}-{YYYY}-{seq:6}',
     resetPolicy: 'yearly',
   },
+  // Stock counts (docs/modules/inventory.md → Stock counts); the approval's adjustment has its own ADJ number.
+  'inventory.stockCount': {
+    label: 'platform.numbering.series.inventoryStockCount.name',
+    description: 'platform.numbering.series.inventoryStockCount.description',
+    feature: 'inventory',
+    prefix: 'CNT',
+    pattern: '{prefix}-{YYYY}-{seq:6}',
+    resetPolicy: 'yearly',
+  },
   'inventory.stockTransfer': {
     label: 'platform.numbering.series.inventoryStockTransfer.name',
     description: 'platform.numbering.series.inventoryStockTransfer.description',

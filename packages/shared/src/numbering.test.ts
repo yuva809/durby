@@ -30,6 +30,7 @@ describe('number series registry', () => {
     expect(NUMBER_SERIES_KEYS).toEqual([
       'inventory.goodsReceipt',
       'inventory.stockAdjustment',
+      'inventory.stockCount',
       'inventory.stockTransfer',
       'inventory.stockConsumption',
       'inventory.stockProduction',
