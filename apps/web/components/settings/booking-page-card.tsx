@@ -149,8 +149,16 @@ function BookingPageForm({
           </Button>
         </div>
       )}
-      {data.page && (
-        <p className="text-xs text-muted-foreground">{t('reservations.bookingPage.comingSoon')}</p>
+      {data.page?.enabled && link && (
+        <a
+          href={link}
+          target="_blank"
+          rel="noopener"
+          className="text-sm text-primary underline"
+          data-testid="booking-page-open"
+        >
+          {t('reservations.bookingPage.open')}
+        </a>
       )}
       <Notice text={failure ? t(errorLabel(failure)) : null} tone="error" />
       {note && (
