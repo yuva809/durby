@@ -1,7 +1,8 @@
 name: Deploy
 
-# Every push to main or development deploys that branch's stack on the server (ADR 0034): main → production in
-# /opt/durby, development → dev in /opt/durby-dev. No CI gate: run `pnpm lint && pnpm typecheck && pnpm test`
+# Every push to main or development deploys that branch's stack (ADR 0034): main → production in /opt/durby on the
+# production server (STAGING_SSH_* secrets), development → dev in /opt/durby-dev on its own server (DEV_SSH_*
+# secrets, since 2026-12-01). No CI gate: run `pnpm lint && pnpm typecheck && pnpm test`
 # before merging. The server builds the images itself (bin/release.sh), so this job only connects over SSH.
 on:
   push:
@@ -30,7 +31,7 @@ jobs:
       DEPLOY_DIR: ${{ github.ref_name == 'main' && '/opt/durby' || '/opt/durby-dev' }}
       # Production's main domain since ADR 0039 (staging.durby.tech redirects to it).
       SITE_URL: ${{ github.ref_name == 'main' && 'https://app.durby.tech' || 'https://dev.durby.tech' }}
-      SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
+      SSH_HOST: ${{ github.ref_name == 'main' && secrets.STAGING_SSH_HOST || secrets.DEV_SSH_HOST }}
     steps:
       # Only the server scripts are needed here; the server fetches and builds the code itself.
       - uses: actions/checkout@v5
@@ -39,8 +40,8 @@ jobs:
 
       - name: Configure SSH
         env:
-          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+          SSH_KEY: ${{ github.ref_name == 'main' && secrets.STAGING_SSH_KEY || secrets.DEV_SSH_KEY }}
+          KNOWN_HOSTS: ${{ github.ref_name == 'main' && secrets.STAGING_SSH_KNOWN_HOSTS || secrets.DEV_SSH_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" >~/.ssh/id_ed25519
