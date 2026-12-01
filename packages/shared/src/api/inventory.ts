@@ -158,8 +158,22 @@ export const stockItemSchema = z.object({
   packCount: z.int().nullable().default(null),
   packSize: z.string().nullable().default(null),
   packUnit: z.enum(STOCK_UNITS).nullable().default(null),
+  /** Its barcodes (ADR 0088); default for older apis. */
+  barcodes: z.array(z.object({ code: z.string(), case: z.boolean() })).default([]),
   archivedAt: z.iso.datetime().nullable(),
 });
+
+/** A barcode's contents (ADR 0088): EAN, UPC or Code 128 text, 4–64 of digits, letters, "-" and ".". */
+export const BARCODE_PATTERN = /^[A-Za-z0-9.-]{4,64}$/;
+export const ITEM_BARCODES_MAX = 10;
+export const barcodeSchema = z.string().trim().regex(BARCODE_PATTERN, 'Invalid barcode');
+/** An item's barcodes, replacing the list; `case`: the code on its case (items with a pack count only). */
+const barcodes = z
+  .array(z.strictObject({ code: barcodeSchema, case: z.boolean().optional() }))
+  .max(ITEM_BARCODES_MAX)
+  .refine((list) => new Set(list.map((b) => b.code)).size === list.length, {
+    message: 'A barcode can be on an item only once',
+  });
 
 export const createStockItemRequestSchema = z
   .strictObject({
@@ -170,6 +184,7 @@ export const createStockItemRequestSchema = z
     salePrice: priceSchema.optional(),
     categoryId: z.uuid().nullable().optional(),
     ...packFields,
+    barcodes: barcodes.optional(),
   })
   .refine(packTogether, PACK_TOGETHER);
 
@@ -187,6 +202,7 @@ export const updateStockItemRequestSchema = z
     packCount: packCount.nullable().optional(),
     packSize: packSize.nullable().optional(),
     packUnit: z.enum(STOCK_UNITS).nullable().optional(),
+    barcodes: barcodes.optional(),
     archived: z.boolean().optional(),
   })
   .refine((body) => Object.values(body).some((v) => v !== undefined), {
@@ -710,6 +726,8 @@ export const INVENTORY_ERROR_CODES = [
   'inventory.bom_not_found',
   'inventory.bom_invalid',
   'inventory.content_in_recipe',
+  'inventory.barcode_taken',
+  'inventory.barcode_not_found',
   'inventory.stock_count_not_found',
   'inventory.stock_count_closed',
   'inventory.stock_count_line_not_found',
@@ -730,3 +748,11 @@ export const correctVendorInvoiceLineRequestSchema = z.strictObject({
   reason: z.string().trim().min(1).max(200),
 });
 export type CorrectVendorInvoiceLineRequest = z.infer<typeof correctVendorInvoiceLineRequestSchema>;
+
+/** What a scanned barcode is (ADR 0088): the item, and whether it was its case's code. */
+export const barcodeLookupSchema = z.object({
+  itemId: z.uuid(),
+  itemName: z.string(),
+  case: z.boolean(),
+});
+export type BarcodeLookup = z.infer<typeof barcodeLookupSchema>;

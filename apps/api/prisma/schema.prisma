@@ -171,6 +171,8 @@ model Organization {
   stockCounts     StockCount[]
   stockCountLines StockCountLine[]
 
+  stockItemBarcodes StockItemBarcode[]
+
   @@index([partnerId])
   @@index([planId])
   @@map("organizations")
@@ -1970,6 +1972,7 @@ model StockItem {
   salesLines    SalesOrderLine[]
   requestLines  StockRequestLine[]
   countLines    StockCountLine[]
+  barcodes      StockItemBarcode[]
 
   vendorInvoiceLines VendorInvoiceLine[]
 
@@ -2043,6 +2046,23 @@ model StockMovement {
 }
 
 /// Current quantity and weighted average cost per warehouse and item: the ledger's projection (ADR 0027 §4).
+/// An item's barcodes (ADR 0088): a piece's, or its case's (`isCase`, items with a pack count only).
+model StockItemBarcode {
+  id           String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  itemId       String       @map("item_id") @db.Uuid
+  code         String
+  isCase       Boolean      @default(false) @map("is_case")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  item         StockItem    @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, itemId])
+  @@map("stock_item_barcodes")
+}
+
 enum StockCountStatus {
   open
   submitted

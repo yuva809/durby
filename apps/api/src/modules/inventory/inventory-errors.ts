@@ -150,6 +150,15 @@ export const inventoryErrors = {
       'A recipe uses this item by its content, so its content per piece must stay a weight or volume as it is.',
       { productIds },
     ),
+  barcodeTaken: (code: string, itemName: string) =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'inventory.barcode_taken',
+      'Another item already has this barcode.',
+      { code, itemName },
+    ),
+  barcodeNotFound: () =>
+    new ApiError(HttpStatus.NOT_FOUND, 'inventory.barcode_not_found', 'No item has this barcode.'),
   stockCountNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'inventory.stock_count_not_found', 'Stock count not found.'),
   /** Submitted, approved or cancelled (or changed) meanwhile: reload. */

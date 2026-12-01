@@ -1138,5 +1138,6 @@
   "platform.audit.actors.cliReports": "Reports command",
   "platform.audit.entities.stockCount": "Stock count",
   "platform.numbering.series.inventoryStockCount.name": "Stock counts",
-  "platform.numbering.series.inventoryStockCount.description": "Numbers of stock counts."
+  "platform.numbering.series.inventoryStockCount.description": "Numbers of stock counts.",
+  "platform.audit.fields.barcodes": "Barcodes"
 }

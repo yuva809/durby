@@ -14,6 +14,7 @@ import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
 import { postAdjustment, postReceipt, postTransfer } from '../../lib/inventory/api';
+import { lookupBarcode } from '../../lib/inventory/barcode';
 import {
   isQuantity,
   isSignedQuantity,
@@ -30,6 +31,7 @@ import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Select } from '../ui/select';
+import { BarcodeScanButton } from './barcode-scanner';
 import { type InventoryData, warehouseLabel } from './inventory-page';
 
 type Kind = 'receive' | 'adjust' | 'transfer';
@@ -127,6 +129,30 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
     const w = warehouses.find((x) => x.id === warehouseId);
     return w ? warehouseLabel(data, w) : '';
   };
+
+  /** A scanned barcode (ADR 0088): its item on the empty last line, else on a new one; a case code in cases. */
+  async function scanned(code: string) {
+    const r = await lookupBarcode(store, code);
+    if (!r.ok) {
+      setError(t(errorLabel(r.code)));
+      return;
+    }
+    if (!items.some((i) => i.id === r.data.itemId)) {
+      setError(t('inventory.errors.barcodeNotFound'));
+      return;
+    }
+    setError(null);
+    const patch = {
+      itemId: r.data.itemId,
+      unitId: r.data.case && packFor(r.data.itemId) !== null ? PACK : '',
+    };
+    const last = lines.at(-1);
+    if (last && last.itemId === '') change(last.key, patch);
+    else {
+      setLines((ls) => [...ls, { ...emptyLine(nextKey), ...patch }]);
+      setNextKey((k) => k + 1);
+    }
+  }
 
   const change = (key: number, patch: Partial<Line>) => {
     setPosted(null);
@@ -455,6 +481,7 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
             <Plus aria-hidden />
             {t('inventory.page.addLine')}
           </Button>
+          {kind !== 'adjust' && <BarcodeScanButton onCode={(code) => void scanned(code)} />}
           {total !== null && (
             <p className="font-semibold tabular-nums" data-testid="doc-total">
               {t('inventory.page.lineTotal', { value: money(total) })}

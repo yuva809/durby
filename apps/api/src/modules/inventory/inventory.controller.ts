@@ -50,6 +50,7 @@ import {
   type ImportOpeningStockRequest,
   importOpeningStockRequestSchema,
   type ItemMovements,
+  type BarcodeLookup,
 } from '@durby/shared';
 import { CatalogService } from '../catalog';
 import { RequireFeature } from '../../platform/config/entitlements';
@@ -117,6 +118,13 @@ export class InventoryController {
     @Body(new ZodBody(updateWarehouseRequestSchema)) body: UpdateWarehouseRequest,
   ): Promise<Warehouse> {
     return this.setup.updateWarehouse(warehouseId, body);
+  }
+
+  /** What a scanned barcode is (ADR 0088): an active item, and whether it was its case's code. */
+  @RequirePermission('inventory.stock.read')
+  @Get('barcodes/:code')
+  barcode(@Param('code') code: string): Promise<BarcodeLookup> {
+    return this.setup.lookupBarcode(code);
   }
 
   @RequirePermission('inventory.stock.read')

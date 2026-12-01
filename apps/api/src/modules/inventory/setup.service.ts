@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import type {
+  BarcodeLookup,
   CreateStockItemRequest,
   CreateWarehouseRequest,
   ListStockItemsQuery,
@@ -11,7 +12,7 @@ import type {
   UpdateWarehouseRequest,
   Warehouse,
 } from '@durby/shared';
-import { unitChangeAllowed } from '@durby/shared';
+import { BARCODE_PATTERN, countPackSize, unitChangeAllowed } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { IdempotencyService } from '../../platform/idempotency';
 import { createWarehouseSite, renameWarehouseSite } from '../../platform/organization';
@@ -52,6 +53,7 @@ export const ITEM_SELECT = {
   packCount: true,
   packSize: true,
   packUnit: true,
+  barcodes: { select: { code: true, isCase: true }, orderBy: { code: 'asc' } },
   archivedAt: true,
 } as const;
 
@@ -70,12 +72,18 @@ export type ItemRow = {
   packCount: number | null;
   packSize: { toFixed(digits: number): string } | null;
   packUnit: StockUnit | null;
+  barcodes: { code: string; isCase: boolean }[];
   archivedAt: Date | null;
 };
 
 /** The audit snapshot of an item: variant values joined in order (snapshots sort string arrays). */
 export const itemSnapshot = (item: StockItem) =>
-  snapshot('stock_item', { ...item, variantValues: item.variantValues.join(' / ') });
+  snapshot('stock_item', {
+    ...item,
+    variantValues: item.variantValues.join(' / '),
+    // Codes as text, case codes marked (ADR 0088).
+    barcodes: item.barcodes.map((b) => (b.case ? `${b.code} (case)` : b.code)).join(', '),
+  });
 
 /**
  * Warehouses per location and organization-wide stock items (docs/modules/inventory.md). Archived,
@@ -369,6 +377,16 @@ export class InventorySetupService {
     return at === 'all' || at.length > 0;
   }
 
+  async lookupBarcode(code: string): Promise<BarcodeLookup> {
+    if (!BARCODE_PATTERN.test(code)) throw inventoryErrors.barcodeNotFound();
+    const row = await this.db.stockItemBarcode.findUnique({
+      where: { tenantId_code: { tenantId: this.tenantContext.require().tenantId, code } },
+      select: { isCase: true, item: { select: { id: true, name: true, archivedAt: true } } },
+    });
+    if (!row || row.item.archivedAt) throw inventoryErrors.barcodeNotFound();
+    return { itemId: row.item.id, itemName: row.item.name, case: row.isCase };
+  }
+
   async createItem(body: CreateStockItemRequest): Promise<StockItem> {
     const { tenantId, userId } = this.tenantContext.require();
     if (body.categoryId) await this.catalog.assertActiveCategory(body.categoryId);
@@ -392,6 +410,14 @@ export class InventorySetupService {
           },
           select: ITEM_SELECT,
         });
+        if (body.barcodes?.length) {
+          await setBarcodes(tx, tenantId, row, body.barcodes);
+          row.barcodes = await tx.stockItemBarcode.findMany({
+            where: { itemId: row.id },
+            select: { code: true, isCase: true },
+            orderBy: { code: 'asc' },
+          });
+        }
         const item = itemResponse(row);
         await this.audit.record(tx, {
           action: 'inventory.stock_item.created',
@@ -425,7 +451,7 @@ export class InventorySetupService {
         action: 'inventory.stock_item.deleted',
         actor: auditActor.user(userId),
         entityId: id,
-        before: snapshot('stock_item', itemResponse(current)),
+        before: itemSnapshot(itemResponse(current)),
       });
     });
   }
@@ -452,7 +478,7 @@ export class InventorySetupService {
         action: 'inventory.stock_item.purged',
         actor: auditActor.user(userId),
         entityId: id,
-        before: snapshot('stock_item', itemResponse(current)),
+        before: itemSnapshot(itemResponse(current)),
       });
     });
   }
@@ -504,6 +530,12 @@ export class InventorySetupService {
                 ? null
                 : fixed3(body.packSize),
           packUnit: body.packUnit === undefined ? before.packUnit : body.packUnit,
+          barcodes:
+            body.barcodes === undefined
+              ? before.barcodes
+              : [...body.barcodes]
+                  .map((b) => ({ code: b.code, case: b.case === true }))
+                  .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)),
           archivedAt: archivedAt(current.archivedAt, body.archived)?.toISOString() ?? null,
         };
         // Recipes taking it by content need that content to stay convertible (ADR 0087).
@@ -529,6 +561,20 @@ export class InventorySetupService {
         }
         if (JSON.stringify(itemSnapshot(before)) === JSON.stringify(itemSnapshot(next))) {
           return priced(before, prices);
+        }
+        if (body.barcodes !== undefined) {
+          await setBarcodes(
+            tx,
+            this.tenantContext.require().tenantId,
+            { id, unit: next.unit, packCount: next.packCount },
+            next.barcodes,
+          );
+        } else if (
+          before.barcodes.some((b) => b.case) &&
+          countPackSize({ unit: next.unit, packCount: next.packCount }) === null
+        ) {
+          // Its case codes need a pack count (ADR 0088).
+          throw inventoryErrors.unitMismatch([id]);
         }
         const row = await tx.stockItem.update({
           where: { id },
@@ -606,6 +652,36 @@ export function itemResponse(row: ItemRow): StockItem {
     packCount: row.packCount,
     packSize: row.packSize?.toFixed(3) ?? null,
     packUnit: row.packUnit,
+    barcodes: row.barcodes.map((b) => ({ code: b.code, case: b.isCase })),
     archivedAt: row.archivedAt?.toISOString() ?? null,
   };
+}
+
+/**
+ * Replaces an item's barcodes (ADR 0088): codes are unique in the organization (409 with the item that has one),
+ * case codes only on an item counted in its own cases.
+ */
+export async function setBarcodes(
+  tx: TenantTransactionClient,
+  tenantId: string,
+  item: { id: string; unit: StockUnit; packCount: number | null },
+  barcodes: { code: string; case?: boolean }[],
+): Promise<void> {
+  if (barcodes.some((b) => b.case) && countPackSize(item) === null) {
+    throw inventoryErrors.unitMismatch([item.id]);
+  }
+  const taken = await tx.stockItemBarcode.findFirst({
+    where: { code: { in: barcodes.map((b) => b.code) }, itemId: { not: item.id } },
+    select: { code: true, item: { select: { name: true } } },
+  });
+  if (taken) throw inventoryErrors.barcodeTaken(taken.code, taken.item.name);
+  await tx.stockItemBarcode.deleteMany({ where: { itemId: item.id } });
+  await tx.stockItemBarcode.createMany({
+    data: barcodes.map((b) => ({
+      tenantId,
+      itemId: item.id,
+      code: b.code,
+      isCase: b.case === true,
+    })),
+  });
 }

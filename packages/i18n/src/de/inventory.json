@@ -575,5 +575,13 @@
   "inventory.packs.cases": "Kisten",
   "inventory.packs.equals": "1 Kiste = {count} {unit}",
   "inventory.packs.perCase": "pro Kiste",
-  "inventory.packs.casesAndPieces": "{packs} Kisten + {pieces}"
+  "inventory.packs.casesAndPieces": "{packs} Kisten + {pieces}",
+  "inventory.errors.barcodeTaken": "Ein anderer Artikel hat diesen Barcode bereits.",
+  "inventory.errors.barcodeNotFound": "Kein Artikel hat diesen Barcode.",
+  "inventory.barcodes.scan": "Barcode scannen",
+  "inventory.barcodes.hint": "Halten Sie den Barcode vor die Kamera.",
+  "inventory.barcodes.noCamera": "Die Kamera ist hier nicht verfügbar. Geben Sie den Code ein oder nutzen Sie einen Barcode-Scanner.",
+  "inventory.barcodes.piece": "Barcodes",
+  "inventory.barcodes.case": "Barcodes der Kiste",
+  "inventory.barcodes.invalid": "Nur Ziffern und Buchstaben, 4 bis 64 Zeichen; mehrere Codes mit Komma trennen."
 }

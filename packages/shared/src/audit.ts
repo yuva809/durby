@@ -773,6 +773,7 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'packCount',
     'packSize',
     'packUnit',
+    'barcodes',
     'archivedAt',
   ],
   /** `factor`: decimal string, base units per unit. */

@@ -575,5 +575,13 @@
   "inventory.packs.cases": "cases",
   "inventory.packs.equals": "1 case = {count} {unit}",
   "inventory.packs.perCase": "per case",
-  "inventory.packs.casesAndPieces": "{packs} cases + {pieces}"
+  "inventory.packs.casesAndPieces": "{packs} cases + {pieces}",
+  "inventory.errors.barcodeTaken": "Another item already has this barcode.",
+  "inventory.errors.barcodeNotFound": "No item has this barcode.",
+  "inventory.barcodes.scan": "Scan barcode",
+  "inventory.barcodes.hint": "Hold the barcode in front of the camera.",
+  "inventory.barcodes.noCamera": "The camera is not available here. Type the code, or use a barcode scanner.",
+  "inventory.barcodes.piece": "Barcodes",
+  "inventory.barcodes.case": "Barcodes of the case",
+  "inventory.barcodes.invalid": "Use digits and letters only, 4 to 64 characters; separate codes with commas."
 }

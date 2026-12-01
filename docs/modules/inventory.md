@@ -314,3 +314,13 @@ hold stock, or chosen categories with their sub-categories): each line freezes t
   read-out as `itemQuantity`); a ticket's consumption per item is rounded to 3 decimals once. The item's unit and
   content can't change dimension while a recipe uses it by content (409 `inventory.content_in_recipe`). Recipes have
   no web editor yet, so this is API-only for now.
+
+## Barcodes (ADR 0088)
+
+- Items have up to 10 barcodes, each the piece's or the case's (case codes only for items counted in cases); set in
+  the item dialog (comma separated, with Scan) or as `barcodes: [{ code, case? }]` on item create/update. Unique per
+  organization (409 `inventory.barcode_taken`). `GET /inventory/barcodes/:code` → `{ itemId, itemName, case }`.
+- **Scan** (camera): `BarcodeDetector` where the browser has it, else zxing loaded on demand; no camera → type the
+  code. USB/Bluetooth scanners type into the count sheet's search + Enter.
+- Count sheet: jumps to the line (packs input for a case code). Receipts and transfers: adds the item's line, in
+  cases for a case code. Table `stock_item_barcodes` (RLS).
