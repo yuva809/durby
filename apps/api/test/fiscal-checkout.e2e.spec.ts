@@ -260,6 +260,30 @@ describe('fiscal: orders and checkout', () => {
     expect(after.tse).not.toBeNull();
   });
 
+  it('queues a safety retry with every receipt, which does nothing once it is signed', async () => {
+    const r = await restaurant();
+    const checkId = await billedCheck(r);
+    await post(r.owner, '/fiscal/checkout', {
+      guestCheckId: checkId,
+      payments: [{ method: 'cash', amount: '17.60' }],
+    }).expect(201);
+    const retry = await seed.as(r.org.id, (db) =>
+      db.outboxEvent.findFirstOrThrow({ where: { type: 'fiscal.transaction.retry' } }),
+    );
+    expect(retry.availableAt.getTime()).toBeGreaterThan(Date.now() + 60_000);
+    const before = fiskaly.calls.length;
+    await app.get(OutboxEventRunner).run({
+      eventId: retry.id,
+      tenantId: r.org.id,
+      type: 'fiscal.transaction.retry',
+      version: retry.version,
+      payload: retry.payload as Record<string, unknown>,
+      occurredAt: retry.occurredAt.toISOString(),
+      handler: 'fiscal.retry',
+    });
+    expect(fiskaly.calls.length).toBe(before);
+  });
+
   it('refuses checkout without a ready TSE, with wrong amounts, and for waiters elsewhere', async () => {
     const r = await restaurant({ tse: false });
     const checkId = await billedCheck(r);
