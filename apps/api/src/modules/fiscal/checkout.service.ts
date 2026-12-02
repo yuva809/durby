@@ -5,6 +5,7 @@ import type { CheckoutRequest, Receipt } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { ApiError } from '../../platform/http';
 import { NumberingService } from '../../platform/numbering';
+import { OutboxService } from '../../platform/outbox';
 import { AccessService } from '../../platform/rbac';
 import {
   TENANT_PRISMA,
@@ -16,6 +17,9 @@ import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
 import { fiscalErrors } from './fiscal-setup.service';
 import type { PaymentType, ReceiptSchema, VatRate } from './fiskaly.types';
+
+/** When the safety retry of a receipt runs if signing at checkout never happened. */
+export const SAFETY_RETRY_MS = 2 * 60_000;
 
 export const checkoutErrors = {
   checkNotFound: () =>
@@ -62,6 +66,7 @@ export class CheckoutService {
     private readonly numbering: NumberingService,
     private readonly signer: FiscalSigner,
     private readonly handlers: FiscalHandlers,
+    private readonly outbox: OutboxService,
   ) {}
 
   async checkout(body: CheckoutRequest): Promise<Receipt> {
@@ -147,6 +152,13 @@ export class CheckoutService {
           paymentCount: body.payments.length,
         }),
       });
+      // A safety net in the same transaction: if signing below never happens (the process stops in between), this
+      // signs the receipt later. Already signed by then, it does nothing.
+      await this.outbox.add(
+        tx,
+        { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
+        { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
+      );
       return fiscal.id;
     });
     // Signed right away for the printout; if fiskaly doesn't answer, it is retried in the background.
