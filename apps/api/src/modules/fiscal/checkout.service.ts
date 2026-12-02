@@ -1,0 +1,282 @@
+import { randomUUID } from 'node:crypto';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import Decimal from 'decimal.js';
+import type { CheckoutRequest, Receipt } from '@durby/shared';
+import { auditActor, AuditService, snapshot } from '../../platform/audit';
+import { ApiError } from '../../platform/http';
+import { NumberingService } from '../../platform/numbering';
+import { AccessService } from '../../platform/rbac';
+import {
+  TENANT_PRISMA,
+  TenantContext,
+  type TenantPrismaClient,
+  type TenantTransactionClient,
+} from '../../platform/tenancy';
+import { FiscalHandlers } from './fiscal.handlers';
+import { FiscalSigner } from './fiscal-signer';
+import { fiscalErrors } from './fiscal-setup.service';
+import type { PaymentType, ReceiptSchema, VatRate } from './fiskaly.types';
+
+export const checkoutErrors = {
+  checkNotFound: () =>
+    new ApiError(HttpStatus.NOT_FOUND, 'fiscal.check_not_found', 'Guest check not found.'),
+  checkPaid: () =>
+    new ApiError(HttpStatus.CONFLICT, 'fiscal.check_paid', 'This guest check is paid already.'),
+  checkCancelled: () =>
+    new ApiError(HttpStatus.CONFLICT, 'fiscal.check_cancelled', 'This bill was cancelled.'),
+  paymentMismatch: (expected: string) =>
+    new ApiError(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'fiscal.payment_mismatch',
+      'The payments must add up to the check total.',
+      { expected },
+    ),
+  receiptNotFound: () =>
+    new ApiError(HttpStatus.NOT_FOUND, 'fiscal.receipt_not_found', 'Receipt not found.'),
+};
+
+/** German VAT in SIGN DE's names (ADR 0090; VERIFY the reduced name against the test environment). */
+export function vatRateName(taxRate: string): VatRate {
+  const rate = new Decimal(taxRate);
+  if (rate.equals(19)) return 'NORMAL';
+  if (rate.equals(7)) return 'REDUCED_1';
+  if (rate.isZero()) return 'NULL';
+  throw new Error(`No SIGN DE VAT rate for ${taxRate} %`);
+}
+
+const PAYMENT_TYPE: Record<'cash' | 'card', PaymentType> = { cash: 'CASH', card: 'NON_CASH' };
+
+/**
+ * Checkout (docs/modules/fiscal.md, ADR 0090): a guest check paid in full becomes a receipt with its payments, and a
+ * "Kassenbeleg" transaction at the location's TSE. Receipt, payments and the pending transaction commit together;
+ * signing follows at once so the printed receipt carries the signature. If fiskaly can't be reached, the receipt is
+ * still valid business, prints "TSE ausgefallen", and is signed in the background as soon as fiskaly answers.
+ */
+@Injectable()
+export class CheckoutService {
+  constructor(
+    @Inject(TENANT_PRISMA) private readonly db: TenantPrismaClient,
+    private readonly tenantContext: TenantContext,
+    private readonly access: AccessService,
+    private readonly audit: AuditService,
+    private readonly numbering: NumberingService,
+    private readonly signer: FiscalSigner,
+    private readonly handlers: FiscalHandlers,
+  ) {}
+
+  async checkout(body: CheckoutRequest): Promise<Receipt> {
+    const { tenantId, userId } = this.tenantContext.require();
+    const check = await this.db.posGuestCheck.findUnique({
+      where: { id: body.guestCheckId },
+      select: {
+        id: true,
+        gross: true,
+        bill: {
+          select: { id: true, locationId: true, cancellation: { select: { billId: true } } },
+        },
+        shares: { select: { taxRate: true, gross: true } },
+        receipt: { select: { id: true } },
+      },
+    });
+    if (!check) throw checkoutErrors.checkNotFound();
+    await this.access.assert('pos.bills.print', { locationId: check.bill.locationId });
+    if (check.bill.cancellation) throw checkoutErrors.checkCancelled();
+    if (check.receipt) throw checkoutErrors.checkPaid();
+    const gross = new Decimal(check.gross.toFixed(2));
+    const paid = body.payments.reduce((sum, p) => sum.plus(p.amount), new Decimal(0));
+    if (!paid.equals(gross)) throw checkoutErrors.paymentMismatch(gross.toFixed(2));
+
+    const perRate =
+      check.shares.length > 0
+        ? check.shares.map((s) => ({ taxRate: s.taxRate.toFixed(2), gross: s.gross.toFixed(2) }))
+        : await this.billRates(check.bill.id);
+
+    const receiptId = randomUUID();
+    const pendingId = await this.db.$transaction(async (tx) => {
+      const schema: ReceiptSchema = {
+        receipt: {
+          receipt_type: 'RECEIPT',
+          amounts_per_vat_rate: perRate.map((r) => ({
+            vat_rate: vatRateName(r.taxRate),
+            amount: r.gross,
+          })),
+          amounts_per_payment_type: mergePayments(body.payments),
+        },
+      };
+      // The TSE transaction first (its source is the receipt's id), then the receipt pointing at it.
+      const fiscal = await this.signer.record(tx, {
+        tenantId,
+        locationId: check.bill.locationId,
+        kind: 'receipt',
+        sourceId: receiptId,
+        schema,
+      });
+      if (!fiscal) throw fiscalErrors.notReady();
+      const { number } = await this.numbering.next('pos.receipt', tx);
+      await tx.posReceipt.create({
+        data: {
+          id: receiptId,
+          tenantId,
+          locationId: check.bill.locationId,
+          unitId: fiscal.unitId,
+          guestCheckId: check.id,
+          number,
+          gross: gross.toFixed(2),
+          grossPerRate: Object.fromEntries(perRate.map((r) => [r.taxRate, r.gross])),
+          fiscalTransactionId: fiscal.id,
+          createdByUserId: userId,
+        },
+      });
+      await tx.posPayment.createMany({
+        data: body.payments.map((p) => ({
+          tenantId,
+          receiptId,
+          method: p.method,
+          amount: new Decimal(p.amount).toFixed(2),
+        })),
+      });
+      await this.audit.record(tx, {
+        action: 'pos.receipt.created',
+        actor: auditActor.user(userId),
+        entityId: receiptId,
+        after: snapshot('pos_receipt', {
+          id: receiptId,
+          number,
+          guestCheckId: check.id,
+          gross: gross.toFixed(2),
+          paymentCount: body.payments.length,
+        }),
+      });
+      return fiscal.id;
+    });
+    // Signed right away for the printout; if fiskaly doesn't answer, it is retried in the background.
+    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
+    return this.read(this.db, receiptId);
+  }
+
+  async get(id: string): Promise<Receipt> {
+    const row = await this.db.posReceipt.findUnique({
+      where: { id },
+      select: { locationId: true },
+    });
+    if (!row) throw checkoutErrors.receiptNotFound();
+    await this.access.assert('pos.bills.print', { locationId: row.locationId });
+    return this.read(this.db, id);
+  }
+
+  private async read(
+    db: TenantPrismaClient | TenantTransactionClient,
+    id: string,
+  ): Promise<Receipt> {
+    const r = await (db as TenantTransactionClient).posReceipt.findUniqueOrThrow({
+      where: { id },
+      select: {
+        id: true,
+        number: true,
+        locationId: true,
+        createdAt: true,
+        gross: true,
+        grossPerRate: true,
+        guestCheck: { select: { number: true, billId: true, shareIndex: true } },
+        payments: { select: { method: true, amount: true }, orderBy: { id: 'asc' } },
+        fiscalTransaction: true,
+        organization: { select: { name: true } },
+      },
+    });
+    const location = await (db as TenantTransactionClient).location.findUniqueOrThrow({
+      where: { id: r.locationId },
+      select: { name: true, address: true },
+    });
+    const items =
+      r.guestCheck.shareIndex > 0
+        ? []
+        : await (db as TenantTransactionClient).posBillItem.findMany({
+            where: { billId: r.guestCheck.billId },
+            select: { productName: true, quantity: true, unitPrice: true },
+            orderBy: { id: 'asc' },
+          });
+    const perRate = Object.entries(r.grossPerRate as Record<string, string>).sort(
+      ([a], [b]) => Number(a) - Number(b),
+    );
+    const t = r.fiscalTransaction;
+    return {
+      id: r.id,
+      number: r.number,
+      guestCheckNumber: r.guestCheck.number,
+      locationId: r.locationId,
+      operatorName: r.organization.name,
+      locationName: location.name,
+      operatorAddress: location.address,
+      createdAt: r.createdAt.toISOString(),
+      gross: r.gross.toFixed(2),
+      byTaxRate: perRate.map(([taxRate, rateGross]) => {
+        const g = new Decimal(rateGross);
+        const net = g
+          .dividedBy(new Decimal(taxRate).dividedBy(100).plus(1))
+          .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+        return { taxRate, gross: g.toFixed(2), net: net.toFixed(2), tax: g.minus(net).toFixed(2) };
+      }),
+      items: items.map((i) => ({
+        name: i.productName,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice.toFixed(2),
+        total: i.unitPrice.times(i.quantity).toFixed(2),
+      })),
+      payments: r.payments.map((p) => ({ method: p.method, amount: p.amount.toFixed(2) })),
+      tse:
+        t.state === 'signed'
+          ? {
+              transactionNumber: t.number!,
+              timeStart: t.timeStart!.toISOString(),
+              timeEnd: t.timeEnd!.toISOString(),
+              signatureCounter: t.signatureCounter!.toString(),
+              signatureValue: t.signatureValue!,
+              signatureAlgorithm: t.signatureAlgorithm,
+              tssSerial: t.tssSerial!,
+              clientSerial: t.clientSerial ?? '',
+              timestampFormat: t.timestampFormat,
+              publicKey: t.publicKey,
+              qrCodeData: t.qrCodeData,
+            }
+          : null,
+      tseFailed: t.state !== 'signed',
+    };
+  }
+
+  /** Per-rate gross of a whole bill: its items with their discounts, as the guest check computed them. */
+  private async billRates(billId: string) {
+    const items = await this.db.posBillItem.findMany({
+      where: { billId },
+      select: { unitPrice: true, taxRate: true, quantity: true, discountAmount: true },
+    });
+    // Gross per rate: price × portions plus the (negative) discount, as the guest check adds it up.
+    const byRate = new Map<string, Decimal>();
+    for (const i of items) {
+      const rate = new Decimal(i.taxRate.toFixed(2)).toFixed(2);
+      const line = new Decimal(i.unitPrice.toFixed(2))
+        .times(i.quantity)
+        .plus(i.discountAmount.toFixed(2));
+      byRate.set(rate, (byRate.get(rate) ?? new Decimal(0)).plus(line));
+    }
+    return [...byRate]
+      .filter(([, gross]) => !gross.isZero())
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([taxRate, gross]) => ({
+        taxRate,
+        gross: gross.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
+      }));
+  }
+}
+
+function mergePayments(payments: CheckoutRequest['payments']) {
+  const byType = new Map<PaymentType, Decimal>();
+  for (const p of payments) {
+    const type = PAYMENT_TYPE[p.method];
+    byType.set(type, (byType.get(type) ?? new Decimal(0)).plus(p.amount));
+  }
+  return [...byType].map(([payment_type, amount]) => ({
+    payment_type,
+    amount: amount.toFixed(2),
+    currency_code: 'EUR',
+  }));
+}

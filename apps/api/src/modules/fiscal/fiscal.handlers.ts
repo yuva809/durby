@@ -1,0 +1,79 @@
+import { Injectable, Logger } from '@nestjs/common';
+import Decimal from 'decimal.js';
+import type { EventPayload } from '@durby/shared';
+import { OnEvent, type OutboxEvent, OutboxService } from '../../platform/outbox';
+import { TenantContext, type TenantTransactionClient } from '../../platform/tenancy';
+import { FiscalSigner } from './fiscal-signer';
+import type { OrderSchema } from './fiskaly.types';
+
+/** Delays between tries while fiskaly can't be reached: 1, 2, 4 … minutes, at most an hour. */
+export function retryDelayMs(attempts: number): number {
+  return Math.min(60 * 60_000, 60_000 * 2 ** Math.max(0, attempts - 1));
+}
+
+/**
+ * The TSE in the background (ADR 0090): every kitchen or bar ticket is signed as an order ("Bestellung") once it was
+ * sent, so the waiter never waits for fiskaly; a transaction that did not finish is tried again later with growing
+ * delays. Locations without a ready TSE are skipped.
+ */
+@Injectable()
+export class FiscalHandlers {
+  private readonly logger = new Logger(FiscalHandlers.name);
+
+  constructor(
+    private readonly signer: FiscalSigner,
+    private readonly outbox: OutboxService,
+    private readonly tenantContext: TenantContext,
+  ) {}
+
+  @OnEvent('pos.kitchen_ticket.created', { handler: 'fiscal.signOrder' })
+  async signOrder(event: OutboxEvent, tx: TenantTransactionClient): Promise<void> {
+    const payload = event.payload as EventPayload<'pos.kitchen_ticket.created'>;
+    const lines = await tx.posOrderLine.findMany({
+      where: { id: { in: payload.lines.map((l) => l.lineId) } },
+      select: { id: true, productName: true, unitPrice: true, quantity: true },
+      orderBy: { id: 'asc' },
+    });
+    if (lines.length === 0) return;
+    const schema: OrderSchema = {
+      order: {
+        line_items: lines.map((l) => ({
+          quantity: new Decimal(l.quantity).toFixed(3),
+          text: l.productName.slice(0, 100),
+          price_per_unit: new Decimal(l.unitPrice.toFixed(2)).toFixed(2),
+        })),
+      },
+    };
+    const row = await this.signer.record(tx, {
+      tenantId: this.tenantContext.require().tenantId,
+      locationId: payload.locationId,
+      kind: 'order',
+      sourceId: payload.ticketId,
+      schema,
+    });
+    if (!row) return;
+    await this.signAndMaybeRetry(tx, row.id);
+  }
+
+  @OnEvent('fiscal.transaction.retry', { handler: 'fiscal.retry' })
+  async retry(event: OutboxEvent, tx: TenantTransactionClient): Promise<void> {
+    const { fiscalTransactionId } = event.payload as EventPayload<'fiscal.transaction.retry'>;
+    await this.signAndMaybeRetry(tx, fiscalTransactionId);
+  }
+
+  /** Signs; if fiskaly could not be reached, the next try is queued (the row stays pending meanwhile). */
+  async signAndMaybeRetry(tx: TenantTransactionClient, fiscalTransactionId: string): Promise<void> {
+    const outcome = await this.signer.sign(tx, fiscalTransactionId);
+    if (outcome !== 'pending') return;
+    const { attempts } = await tx.fiscalTransaction.findUniqueOrThrow({
+      where: { id: fiscalTransactionId },
+      select: { attempts: true },
+    });
+    await this.outbox.add(
+      tx,
+      { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId } },
+      { availableAt: new Date(Date.now() + retryDelayMs(attempts)) },
+    );
+    this.logger.warn({ fiscalTransactionId, attempts }, 'fiscal signing will be retried');
+  }
+}

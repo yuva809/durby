@@ -44,6 +44,7 @@ describe('number series registry', () => {
       'billing.invoice',
       'pos.order',
       'pos.guestCheck',
+      'pos.receipt',
       'reservations.booking',
     ]);
   });

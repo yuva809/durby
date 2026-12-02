@@ -5,9 +5,10 @@ import {
   type CheckSummary,
   type GuestCheck,
   type LocationSummary,
+  type Receipt,
 } from '@durby/shared';
 import Link from 'next/link';
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
@@ -31,7 +32,9 @@ import { Select } from '../ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { Loaded, NoAccess } from '../users/common';
 import { CheckReceipt } from './check-receipt';
+import { FiscalReceipt } from './fiscal-receipt';
 import { PrintRoot } from './kitchen-ticket';
+import { PayCheck } from './pay-check';
 import { MoneyProvider, useMoney } from './money';
 
 /**
@@ -350,12 +353,19 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
   const locationId = check.status === 'ready' ? check.data.locationId : null;
   const [layout] = useResource(locationId, () => loadBillLayout(store, locationId!));
   const [printing, setPrinting] = useState<{ check: GuestCheck; seq: number } | null>(null);
+  // A paid check's signed receipt to print (ADR 0090).
+  const [receiptPrint, setReceiptPrint] = useState<{ receipt: Receipt; seq: number } | null>(null);
+  const canPay = session?.activePermissions.includes('pos.bills.print') ?? false;
+  const printReceipt = useCallback(
+    (receipt: Receipt) => setReceiptPrint((prev) => ({ receipt, seq: (prev?.seq ?? 0) + 1 })),
+    [],
+  );
   const organizationName =
     session?.organizations.find((o) => o.id === session.activeOrganizationId)?.name ?? '';
   const canCancel = session?.activePermissions.includes('pos.bills.cancel') ?? false;
   useEffect(() => {
-    if (printing) printAs(organizationName);
-  }, [printing, organizationName]);
+    if (printing || receiptPrint) printAs(organizationName);
+  }, [printing, receiptPrint, organizationName]);
   const layoutData = layout.status === 'ready' ? layout.data : null;
 
   return (
@@ -389,10 +399,18 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
                   {t('pos.checkout.reprint')}
                 </Button>
               </div>
+              {canPay && !data.cancelled && <PayCheck check={data} onPrint={printReceipt} />}
             </div>
           )}
         </Loaded>
-        {printing && (
+        {receiptPrint && (
+          <PrintRoot>
+            <div key={`r${receiptPrint.seq}`} data-testid="printed-receipt">
+              <FiscalReceipt receipt={receiptPrint.receipt} />
+            </div>
+          </PrintRoot>
+        )}
+        {!receiptPrint && printing && (
           <PrintRoot>
             <div key={printing.seq} data-testid="printed-bill">
               <CheckReceipt
