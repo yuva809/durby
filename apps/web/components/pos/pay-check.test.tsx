@@ -51,6 +51,7 @@ const RECEIPT: Receipt = {
   operatorName: 'Bistro GmbH',
   locationName: 'Mitte',
   operatorAddress: 'Hauptstraße 1, 10115 Berlin',
+  timeZone: 'Europe/Berlin',
   createdAt: '2026-12-02T12:31:00.000Z',
   gross: '17.60',
   byTaxRate: CHECK.totals.byTaxRate,
@@ -141,6 +142,13 @@ describe('FiscalReceipt', () => {
     expect(screen.getByAltText('QR code for checking the receipt').getAttribute('src')).toBe(
       'data:image/svg+xml,qr',
     );
+  });
+
+  it('shows times in the restaurant\u2019s time zone, not the browser\u2019s', () => {
+    render(<FiscalReceipt receipt={RECEIPT} />);
+    // 12:31 UTC is 13:31 in Berlin (winter time).
+    const printed = screen.getByTestId('fiscal-receipt').textContent ?? '';
+    expect(printed).toMatch(/1:31:00\spm|13:31:00/i);
   });
 
   it('says "TSE ausgefallen" while unsigned', () => {

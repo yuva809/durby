@@ -4,6 +4,7 @@ import Decimal from 'decimal.js';
 import type { CheckoutRequest, Receipt } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { ApiError } from '../../platform/http';
+import { SettingsService } from '../../platform/config/settings';
 import { NumberingService } from '../../platform/numbering';
 import { OutboxService } from '../../platform/outbox';
 import { AccessService } from '../../platform/rbac';
@@ -67,6 +68,7 @@ export class CheckoutService {
     private readonly signer: FiscalSigner,
     private readonly handlers: FiscalHandlers,
     private readonly outbox: OutboxService,
+    private readonly settings: SettingsService,
   ) {}
 
   async checkout(body: CheckoutRequest): Promise<Receipt> {
@@ -219,6 +221,11 @@ export class CheckoutService {
       operatorName: r.organization.name,
       locationName: location.name,
       operatorAddress: location.address,
+      timeZone: await this.settings.get(
+        'timezone',
+        { locationId: r.locationId },
+        db as TenantTransactionClient,
+      ),
       createdAt: r.createdAt.toISOString(),
       gross: r.gross.toFixed(2),
       byTaxRate: perRate.map(([taxRate, rateGross]) => {
