@@ -32,7 +32,7 @@
   "fiscal.pay.mismatch": "Bar und Karte müssen zusammen {total} ergeben.",
   "fiscal.errors.notConfigured": "Die Fiskalisierung ist auf diesem Server noch nicht eingerichtet.",
   "fiscal.errors.locationNotFound": "Standort nicht gefunden.",
-  "fiscal.errors.addressMissing": "Tragen Sie zuerst Straße, PLZ und Ort des Standorts ein (Einstellungen → Standorte).",
+  "fiscal.errors.addressMissing": "Tragen Sie zuerst die Adresse des Standorts ein: Einstellungen → Standorte → bearbeiten → Adresse, z. B. „Hauptstraße 1, 10115 Berlin“.",
   "fiscal.errors.notReady": "Schalten Sie zuerst die TSE dieses Standorts ein (Einstellungen → Fiskal).",
   "fiscal.errors.checkNotFound": "Gästerechnung nicht gefunden.",
   "fiscal.errors.checkPaid": "Diese Gästerechnung ist bereits bezahlt.",

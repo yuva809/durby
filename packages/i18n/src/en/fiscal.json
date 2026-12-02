@@ -32,7 +32,7 @@
   "fiscal.pay.mismatch": "Cash and card must add up to {total}.",
   "fiscal.errors.notConfigured": "Fiscal signing is not set up on this server yet.",
   "fiscal.errors.locationNotFound": "Location not found.",
-  "fiscal.errors.addressMissing": "Add the location’s street, postcode and town first (Settings → Locations).",
+  "fiscal.errors.addressMissing": "Add the location’s address first: Settings → Locations → edit → Address, e.g. “Hauptstraße 1, 10115 Berlin”.",
   "fiscal.errors.notReady": "Switch the TSE of this location on first (Settings → Fiscal).",
   "fiscal.errors.checkNotFound": "Guest check not found.",
   "fiscal.errors.checkPaid": "This guest check is paid already.",
