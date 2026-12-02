@@ -148,7 +148,7 @@ describe('FiscalReceipt', () => {
     render(<FiscalReceipt receipt={RECEIPT} />);
     // 12:31 UTC is 13:31 in Berlin (winter time).
     const printed = screen.getByTestId('fiscal-receipt').textContent ?? '';
-    expect(printed).toMatch(/1:31:00\sPM|13:31:00/);
+    expect(printed).toMatch(/1:31:00\spm|13:31:00/i);
   });
 
   it('says "TSE ausgefallen" while unsigned', () => {
