@@ -38,6 +38,8 @@ export const receiptSchema = z.object({
   operatorName: z.string(),
   locationName: z.string(),
   operatorAddress: z.string().nullable(),
+  /** The location's time zone (setting `timezone`, e.g. Europe/Berlin): every time on the receipt is shown in it. */
+  timeZone: z.string(),
   createdAt: z.iso.datetime(),
   gross: z.string(),
   byTaxRate: z.array(

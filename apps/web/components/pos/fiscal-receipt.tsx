@@ -33,8 +33,13 @@ export function FiscalReceipt({
       current = false;
     };
   }, [tse?.qrCodeData, qrUrl]);
+  // In the restaurant's time zone, wherever the till's browser is set.
   const time = (iso: string) =>
-    new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' });
+    new Date(iso).toLocaleString(undefined, {
+      dateStyle: 'short',
+      timeStyle: 'medium',
+      timeZone: receipt.timeZone,
+    });
 
   return (
     <div
