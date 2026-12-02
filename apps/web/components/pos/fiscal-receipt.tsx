@@ -12,18 +12,27 @@ import { useMoney } from './money';
  * serials, signature counter and value, and the QR code fiskaly provides. While the TSE has not signed, it says so
  * ("TSE ausgefallen") instead of the TSE block. Layout to be reviewed by a tax advisor before live use.
  */
-export function FiscalReceipt({ receipt }: { receipt: Receipt }) {
+export function FiscalReceipt({
+  receipt,
+  qrUrl,
+}: {
+  receipt: Receipt;
+  /** The QR code made beforehand (printing): printed at once instead of after it was drawn. */
+  qrUrl?: string | null;
+}) {
   const t = useT();
   const money = useMoney();
-  const [qr, setQr] = useState<string | null>(null);
+  const [drawn, setQr] = useState<string | null>(null);
+  const qr = qrUrl ?? drawn;
   const tse = receipt.tse;
   useEffect(() => {
     let current = true;
-    if (tse?.qrCodeData) void qrDataUrl(tse.qrCodeData).then((url) => current && setQr(url));
+    if (tse?.qrCodeData && qrUrl === undefined)
+      void qrDataUrl(tse.qrCodeData).then((url) => current && setQr(url));
     return () => {
       current = false;
     };
-  }, [tse?.qrCodeData]);
+  }, [tse?.qrCodeData, qrUrl]);
   const time = (iso: string) =>
     new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' });
 
@@ -64,7 +73,9 @@ export function FiscalReceipt({ receipt }: { receipt: Receipt }) {
           className="flex justify-between gap-2"
           data-testid="fiscal-receipt-vat"
         >
-          <span>{t('fiscal.receipt.vat', { rate: Number(r.taxRate) })}</span>
+          <span className="whitespace-nowrap">
+            {t('fiscal.receipt.vat', { rate: Number(r.taxRate) })}
+          </span>
           <span className="tabular-nums">
             {t('fiscal.receipt.vatAmounts', {
               net: money(r.net),

@@ -136,6 +136,13 @@ describe('FiscalReceipt', () => {
     expect(await screen.findByAltText('QR code for checking the receipt')).toBeTruthy();
   });
 
+  it('prints a QR code made beforehand at once (no wait while printing)', () => {
+    render(<FiscalReceipt receipt={RECEIPT} qrUrl="data:image/svg+xml,qr" />);
+    expect(screen.getByAltText('QR code for checking the receipt').getAttribute('src')).toBe(
+      'data:image/svg+xml,qr',
+    );
+  });
+
   it('says "TSE ausgefallen" while unsigned', () => {
     render(<FiscalReceipt receipt={{ ...RECEIPT, tse: null, tseFailed: true }} />);
     expect(screen.getByTestId('fiscal-receipt-tse-failed').textContent).toMatch(/TSE ausgefallen/);
