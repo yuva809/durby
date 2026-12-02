@@ -135,6 +135,12 @@ export const appEnvSchema = z
     ),
     FISKALY_SIGN_URL: optionalText(z.url({ protocol: /^https$/ })),
     FISKALY_MANAGEMENT_URL: optionalText(z.url({ protocol: /^https$/ })),
+    /**
+     * Testing only: every location's TSE under the key's own fiskaly organization (no managed organization per
+     * location), for a key that belongs to a managed organization itself. Never for real restaurants: each needs
+     * its own fiskaly organization (ADR 0090).
+     */
+    FISKALY_SHARED_ORGANIZATION: z.stringbool().default(false),
 
     // Durby staff and the admin portal (docs/platform/admin-portal.md, ADR 0017).
     /** Only these domains can be invited as staff. */

@@ -26,6 +26,11 @@ export class FakeFiskaly implements FiskalyApi {
   private readonly clients = new Map<string, TssClient>();
   private readonly txs = new Map<string, Transaction>();
 
+  /** A key the fake accepts without creating it (e.g. Durby's own, for shared mode). */
+  registerKey(key: string, secret: string): void {
+    this.keys.set(key, secret);
+  }
+
   private guard(what: string, as?: FiskalyCredentials) {
     this.calls.push(what);
     if (this.down) throw new FiskalyError('fiskaly unreachable: TypeError', 0, null, true);

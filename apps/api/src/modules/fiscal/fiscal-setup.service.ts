@@ -9,7 +9,13 @@ import {
   type TenantPrismaClient,
   type TenantTransactionClient,
 } from '../../platform/tenancy';
-import { FISCAL_SECRETS, FISKALY, type FiscalSecrets } from './fiscal.tokens';
+import {
+  FISCAL_OPTIONS,
+  FISCAL_SECRETS,
+  FISKALY,
+  type FiscalOptions,
+  type FiscalSecrets,
+} from './fiscal.tokens';
 import { type FiskalyApi, type FiskalyCredentials, FiskalyError } from './fiskaly.types';
 
 export const fiscalErrors = {
@@ -57,6 +63,7 @@ export class FiscalSetupService {
     private readonly audit: AuditService,
     @Inject(FISKALY) private readonly fiskaly: FiskalyApi | null,
     @Inject(FISCAL_SECRETS) private readonly secrets: FiscalSecrets | null,
+    @Inject(FISCAL_OPTIONS) private readonly options: FiscalOptions,
   ) {}
 
   async list(): Promise<FiscalUnitView[]> {
@@ -109,7 +116,13 @@ export class FiscalSetupService {
     const save = (data: Parameters<TenantPrismaClient['fiscalUnit']['update']>[0]['data']) =>
       this.db.fiscalUnit.update({ where: { id: unit!.id }, data });
     try {
-      // 1. The location's own fiskaly organization and API key.
+      // 1. The location's own fiskaly organization and API key; in shared mode (testing) Durby's own.
+      if ((!unit.apiKey || !unit.apiSecretSealed) && this.options.shared) {
+        unit = await save({
+          apiKey: this.options.shared.apiKey,
+          apiSecretSealed: this.secrets.seal(this.options.shared.apiSecret),
+        });
+      }
       if (!unit.apiKey || !unit.apiSecretSealed) {
         const org = unit.fiskalyOrganizationId
           ? { _id: unit.fiskalyOrganizationId }

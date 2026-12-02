@@ -5,7 +5,7 @@ import { FiscalSetupService } from './fiscal-setup.service';
 import { FiscalController } from './fiscal.controller';
 import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
-import { FISCAL_SECRETS, FISKALY } from './fiscal.tokens';
+import { FISCAL_OPTIONS, FISCAL_SECRETS, FISKALY, type FiscalOptions } from './fiscal.tokens';
 import { FISKALY_MANAGEMENT_URL, FISKALY_SIGN_URL, FiskalyHttpClient } from './fiskaly.client';
 import { SecretBox } from './secret-box';
 
@@ -33,6 +33,16 @@ import { SecretBox } from './secret-box';
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig) =>
         config.FISCAL_ENCRYPTION_KEY ? new SecretBox(config.FISCAL_ENCRYPTION_KEY) : null,
+    },
+    {
+      provide: FISCAL_OPTIONS,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig): FiscalOptions => ({
+        shared:
+          config.FISKALY_SHARED_ORGANIZATION && config.FISKALY_API_KEY && config.FISKALY_API_SECRET
+            ? { apiKey: config.FISKALY_API_KEY, apiSecret: config.FISKALY_API_SECRET }
+            : null,
+      }),
     },
     FiscalSetupService,
     FiscalSigner,

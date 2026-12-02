@@ -50,6 +50,8 @@ x-api-env: &api-env
   FISKALY_API_KEY: ${FISKALY_API_KEY:-}
   FISKALY_API_SECRET: ${FISKALY_API_SECRET:-}
   FISCAL_ENCRYPTION_KEY: ${FISCAL_ENCRYPTION_KEY:-}
+  # Testing only: all locations under the key's own fiskaly organization (ADR 0090).
+  FISKALY_SHARED_ORGANIZATION: ${FISKALY_SHARED_ORGANIZATION:-false}
   # Durby staff and the admin portal (docs/platform/admin-portal.md, ADR 0017).
   STAFF_EMAIL_DOMAINS: ${STAFF_EMAIL_DOMAINS:-durby.tech}
 
