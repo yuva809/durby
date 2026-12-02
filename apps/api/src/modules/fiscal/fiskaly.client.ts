@@ -20,6 +20,21 @@ const TIMEOUT_MS = 15_000;
 interface Token {
   value: string;
   expiresAt: number;
+  /** The fiskaly organization the key belongs to (the token's `organization` claim). */
+  organizationId: string | null;
+}
+
+/** The `organization` claim of a fiskaly access token (a JWT); null when it has none. */
+export function tokenOrganization(token: string): string | null {
+  try {
+    const payload = token.split('.')[1] ?? '';
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      organization?: unknown;
+    };
+    return typeof claims.organization === 'string' ? claims.organization : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -44,6 +59,12 @@ export class FiskalyHttpClient implements FiskalyApi {
     zip: string;
     town: string;
   }): Promise<ManagedOrganization> {
+    // fiskaly lets an API key create managed organizations only: under Durby's own organization (from its token).
+    await this.token(this.managementUrl, this.management);
+    const owner = this.tokens.get(
+      this.tokenKey(this.managementUrl, this.management),
+    )?.organizationId;
+    if (!owner) throw new FiskalyError('fiskaly token has no organization', 502, null, false);
     return this.call<ManagedOrganization>(
       this.managementUrl,
       this.management,
@@ -55,6 +76,7 @@ export class FiskalyHttpClient implements FiskalyApi {
         zip: input.zip,
         town: input.town,
         country_code: 'DEU',
+        managed_by_organization_id: owner,
       },
     );
   }
@@ -173,6 +195,7 @@ export class FiskalyHttpClient implements FiskalyApi {
     this.tokens.set(key, {
       value,
       expiresAt: this.now() + (answer.access_token_expires_in ?? 3600) * 1000,
+      organizationId: tokenOrganization(value),
     });
     return value;
   }
