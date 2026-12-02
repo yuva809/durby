@@ -66,9 +66,11 @@ describe('FiskalyHttpClient (ADR 0090)', () => {
   });
 
   it('creates managed organizations and their API keys with Durby’s key', async () => {
+    // A JWT whose `organization` claim is Durby's own fiskaly organization.
+    const jwt = `h.${Buffer.from(JSON.stringify({ organization: 'durby-org' })).toString('base64url')}.s`;
     const { calls, fetchImpl } = server((url) =>
       url.endsWith('/auth')
-        ? [200, { access_token: 'm', access_token_expires_in: 86400 }]
+        ? [200, { access_token: jwt, access_token_expires_in: 86400 }]
         : url.endsWith('/api-keys')
           ? [200, { _id: 'k', key: 'sub-key', secret: 'sub-secret' }]
           : [200, { _id: 'org-1', name: 'Bistro' }],
@@ -87,7 +89,7 @@ describe('FiskalyHttpClient (ADR 0090)', () => {
     expect(calls[0]).toMatchObject({ url: `${MGMT}/auth`, body: { api_key: 'durby-key' } });
     expect(calls[1]).toMatchObject({
       url: `${MGMT}/organizations`,
-      body: { country_code: 'DEU', town: 'Berlin' },
+      body: { country_code: 'DEU', town: 'Berlin', managed_by_organization_id: 'durby-org' },
     });
   });
 
