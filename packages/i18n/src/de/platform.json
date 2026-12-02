@@ -1149,5 +1149,7 @@
   "platform.audit.actions.posReceiptCreated": "Beleg ausgestellt",
   "platform.audit.entities.posReceipt": "Beleg",
   "platform.audit.fields.guestCheckId": "Gästerechnung",
-  "platform.audit.fields.paymentCount": "Zahlungen"
+  "platform.audit.fields.paymentCount": "Zahlungen",
+  "platform.locationsPage.address": "Adresse",
+  "platform.locationsPage.addressPlaceholder": "Hauptstraße 1, 10115 Berlin"
 }
