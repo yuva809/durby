@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { FakeFiskaly } from '../src/modules/fiscal/fake-fiskaly';
-import { FISCAL_SECRETS, FISKALY } from '../src/modules/fiscal/fiscal.tokens';
+import { FISCAL_OPTIONS, FISCAL_SECRETS, FISKALY } from '../src/modules/fiscal/fiscal.tokens';
 import { SecretBox } from '../src/modules/fiscal/secret-box';
 import { EntitlementsAdmin } from '../src/platform/config/entitlements';
 import { RbacSeed, type SeededOrg } from './support/rbac';
@@ -93,5 +93,56 @@ describe('fiscal: setup', () => {
       .auth(r.owner, { type: 'bearer' })
       .expect(200);
     expect(list.body).toEqual({ data: [] });
+  });
+});
+
+/** Shared mode (testing only): Durby's own key serves every location, no managed organization is created. */
+describe('fiscal: setup in shared mode', () => {
+  let app: INestApplication;
+  let server: App;
+  let seed: RbacSeed;
+  const fiskaly = new FakeFiskaly();
+  fiskaly.registerKey('durby-key', 'durby-secret');
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(FISKALY)
+      .useValue(fiskaly)
+      .overrideProvider(FISCAL_SECRETS)
+      .useValue(new SecretBox('e'.repeat(64)))
+      .overrideProvider(FISCAL_OPTIONS)
+      .useValue({ shared: { apiKey: 'durby-key', apiSecret: 'durby-secret' } })
+      .compile();
+    app = configureApp(moduleRef.createNestApplication());
+    await app.init();
+    server = app.getHttpServer() as App;
+    seed = new RbacSeed(app);
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('sets the TSS up with Durby\u2019s key and creates no organization', async () => {
+    const org = await seed.org();
+    await app.get(EntitlementsAdmin).setPlan(org.id, 'full', 'cli.entitlements');
+    const userId = await seed.user();
+    await seed.member(org.id, userId, org.roles.owner);
+    const owner = await seed.token(userId, org.id);
+    await seed.as(org.id, (db) =>
+      db.location.update({
+        where: { id: org.locations[0] },
+        data: { address: 'Markt 2, 20095 Hamburg' },
+      }),
+    );
+    const res = await request(server)
+      .post('/api/v1/fiscal/units')
+      .auth(owner, { type: 'bearer' })
+      .send({ locationId: org.locations[0] })
+      .expect(200);
+    expect(res.body).toMatchObject({ state: 'ready' });
+    expect(fiskaly.calls).not.toContain('createOrganization');
+    const unit = await seed.as(org.id, (db) => db.fiscalUnit.findFirstOrThrow());
+    expect(unit).toMatchObject({ apiKey: 'durby-key', fiskalyOrganizationId: null });
   });
 });
