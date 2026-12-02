@@ -15,6 +15,7 @@ import { errorLabel } from '../../lib/auth/errors';
 import { loadBillLayout, loadFloor } from '../../lib/pos/api';
 import { cancelBill, loadCheck, loadChecks } from '../../lib/pos/bills';
 import { printAs } from '../../lib/pos/print';
+import { qrDataUrl } from '../../lib/pos/qr';
 import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
@@ -354,12 +355,19 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
   const [layout] = useResource(locationId, () => loadBillLayout(store, locationId!));
   const [printing, setPrinting] = useState<{ check: GuestCheck; seq: number } | null>(null);
   // A paid check's signed receipt to print (ADR 0090).
-  const [receiptPrint, setReceiptPrint] = useState<{ receipt: Receipt; seq: number } | null>(null);
+  const [receiptPrint, setReceiptPrint] = useState<{
+    receipt: Receipt;
+    qrUrl: string | null;
+    seq: number;
+  } | null>(null);
   const canPay = session?.activePermissions.includes('pos.bills.print') ?? false;
-  const printReceipt = useCallback(
-    (receipt: Receipt) => setReceiptPrint((prev) => ({ receipt, seq: (prev?.seq ?? 0) + 1 })),
-    [],
-  );
+  // The QR code is drawn first, so the printout has it (printing starts as soon as the receipt renders).
+  const printReceipt = useCallback((receipt: Receipt) => {
+    const code = receipt.tse?.qrCodeData;
+    void (code ? qrDataUrl(code) : Promise.resolve(null)).then((qrUrl) =>
+      setReceiptPrint((prev) => ({ receipt, qrUrl, seq: (prev?.seq ?? 0) + 1 })),
+    );
+  }, []);
   const organizationName =
     session?.organizations.find((o) => o.id === session.activeOrganizationId)?.name ?? '';
   const canCancel = session?.activePermissions.includes('pos.bills.cancel') ?? false;
@@ -406,7 +414,7 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
         {receiptPrint && (
           <PrintRoot>
             <div key={`r${receiptPrint.seq}`} data-testid="printed-receipt">
-              <FiscalReceipt receipt={receiptPrint.receipt} />
+              <FiscalReceipt receipt={receiptPrint.receipt} qrUrl={receiptPrint.qrUrl} />
             </div>
           </PrintRoot>
         )}
