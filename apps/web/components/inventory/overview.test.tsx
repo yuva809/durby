@@ -110,6 +110,33 @@ function api() {
     const path = input.replace(/\?.*$/, '');
     if (method !== 'GET') {
       writes.push({ method, path, body: init?.body ? JSON.parse(init.body as string) : undefined });
+      // A created item answers as an item (its opening stock is booked next); other writes as a category.
+      if (path === '/api/v1/inventory/items') {
+        return Promise.resolve(Response.json({ ...YAM, id: id(98) }, { status: 201 }));
+      }
+      if (path === '/api/v1/inventory/receipts') {
+        return Promise.resolve(
+          Response.json(
+            {
+              id: id(97),
+              number: 'GR-2026-000001',
+              kind: 'receipt',
+              warehouseId: WAREHOUSE.id,
+              warehouseName: WAREHOUSE.name,
+              toWarehouseId: null,
+              toWarehouseName: null,
+              reason: null,
+              supplier: null,
+              note: null,
+              lineCount: 1,
+              value: '0.00',
+              createdAt: '2026-12-02T20:00:00.000Z',
+              lines: [],
+            },
+            { status: 201 },
+          ),
+        );
+      }
       return Promise.resolve(Response.json({ ...FOOD, id: id(99) }, { status: 201 }));
     }
     return Promise.resolve(Response.json(answers[`${method} ${path}`] ?? { data: [] }));
@@ -281,6 +308,29 @@ describe('AsiaMight inventory overview (ADR 0048)', () => {
         categoryId: RICE.id,
       }),
     );
+  });
+
+  it('shows a new item’s opening stock at once (reloads the quantities, not only the items)', async () => {
+    signedIn();
+    const writes = api();
+    render(<InventoryPage />, { wrapper: operations });
+    await screen.findAllByTestId('category-tile');
+    const stockLoads = () =>
+      mockState.store.apiFetch.mock.calls.filter(
+        ([input, init]) =>
+          String(input).startsWith('/api/v1/inventory/stock') &&
+          ((init)?.method ?? 'GET') === 'GET',
+      ).length;
+    const before = stockLoads();
+    await userEvent.click(screen.getByTestId('item-create'));
+    await userEvent.type(await screen.findByLabelText('Name'), 'Torpedo shrimp');
+    await userEvent.type(screen.getByTestId('item-opening'), '2');
+    await userEvent.type(screen.getByTestId('item-unit-cost'), '0');
+    await userEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() =>
+      expect(writes.some((w) => w.path === '/api/v1/inventory/receipts')).toBe(true),
+    );
+    await waitFor(() => expect(stockLoads()).toBeGreaterThan(before));
   });
 
   it('keeps the tabbed page in the default menu', async () => {
