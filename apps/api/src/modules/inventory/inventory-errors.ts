@@ -150,6 +150,21 @@ export const inventoryErrors = {
       'A recipe uses this item by its content, so its content per piece must stay a weight or volume as it is.',
       { productIds },
     ),
+  /** Receipt lines of items that track lots need a best-before date (ADR 0089). */
+  expiryRequired: (itemIds: string[]) =>
+    new ApiError(
+      HttpStatus.BAD_REQUEST,
+      'inventory.expiry_required',
+      'Items that track lots need a best-before date on every receipt line.',
+      { itemIds },
+    ),
+  /** Lot tracking is turned off only once nothing is left in lots. */
+  itemHasStock: () =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'inventory.item_has_stock',
+      'The item still has stock in lots.',
+    ),
   barcodeTaken: (code: string, itemName: string) =>
     new ApiError(
       HttpStatus.CONFLICT,

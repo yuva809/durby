@@ -45,6 +45,8 @@ interface Line {
   unitId: string;
   /** Best before, "2027-03-31" or '' (receipts, ADR 0062). */
   expiresOn: string;
+  /** The supplier's lot number (receipts of items that track lots, ADR 0089). */
+  lotNumber: string;
 }
 
 /** `unitId` for "in the item's own cases" (ADR 0087): sent as `inPacks`. */
@@ -57,6 +59,7 @@ const emptyLine = (key: number): Line => ({
   unitCost: '',
   unitId: '',
   expiresOn: '',
+  lotNumber: '',
 });
 
 const KEYS: Record<Kind, PermissionKey> = {
@@ -106,6 +109,8 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
     item: l.itemId === '',
     quantity: !quantityOk(l.quantity),
     cost: kind === 'receive' && !isUnitCost(l.unitCost),
+    // Lots need a best-before date (ADR 0089).
+    expiry: kind === 'receive' && l.expiresOn === '' && tracksLots(l.itemId),
   });
   const filled = lines.filter((l) => l.itemId || l.quantity || l.unitCost);
   const invalid =
@@ -115,6 +120,9 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
       ? sumValues(filled.map((l) => lineValue(l.quantity.trim(), l.unitCost.trim()) ?? '0.00'))
       : null;
   const unitOf = (itemId: string) => items.find((i) => i.id === itemId)?.unit;
+  function tracksLots(itemId: string) {
+    return items.find((i) => i.id === itemId)?.tracksLots === true;
+  }
   /** The units a receipt line for the item can be entered in: those of the item's unit. */
   const unitsFor = (itemId: string) => {
     const unit = unitOf(itemId);
@@ -191,6 +199,9 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
                   ? { unitId: l.unitId }
                   : {}),
               ...(l.expiresOn ? { expiresOn: l.expiresOn } : {}),
+              ...(l.lotNumber.trim() && tracksLots(l.itemId)
+                ? { lotNumber: l.lotNumber.trim().slice(0, 64) }
+                : {}),
             })),
           })
         : kind === 'adjust'
@@ -309,7 +320,7 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
           {lines.map((line, index) => {
             const problems = checked
               ? lineProblems(line)
-              : { item: false, quantity: false, cost: false };
+              : { item: false, quantity: false, cost: false, expiry: false };
             const unit = unitOf(line.itemId);
             const lineUnits = unitsFor(line.itemId);
             const chosenUnit = lineUnits.find((u) => u.id === line.unitId);
@@ -441,9 +452,21 @@ export function DocumentForm({ kind, data }: { kind: Kind; data: InventoryData }
                       id={`${id}-expiry-${line.key}`}
                       type="date"
                       value={line.expiresOn}
+                      aria-invalid={problems.expiry || undefined}
+                      className={cn(problems.expiry && 'border-destructive')}
                       onChange={(e) => change(line.key, { expiresOn: e.target.value })}
                       data-testid="doc-expiry"
                     />
+                    {tracksLots(line.itemId) && (
+                      <Input
+                        value={line.lotNumber}
+                        maxLength={64}
+                        placeholder={t('inventory.lots.lotNumber')}
+                        aria-label={t('inventory.lots.lotNumber')}
+                        onChange={(e) => change(line.key, { lotNumber: e.target.value })}
+                        data-testid="doc-lot"
+                      />
+                    )}
                   </div>
                 )}
                 <div className="flex items-center justify-end gap-2">

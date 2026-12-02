@@ -39,6 +39,7 @@ import {
 import { CatalogService } from '../catalog';
 import { inventoryErrors } from './inventory-errors';
 import { ITEM_SELECT, itemResponse, itemSnapshot } from './setup.service';
+import { applyLots } from './lot-booking';
 import { componentNeeds, outputUnitCost, recipeItemQuantity, toBaseUnits } from './item-rules';
 import { bookIn, bookOut, costText, type Level, quantityText, valueOf } from './valuation';
 
@@ -117,6 +118,8 @@ interface PlannedMovement {
   quantity: Decimal;
   unitCost: Decimal;
   expiresOn?: string | null;
+  /** The supplier's lot number, for an item that tracks lots (ADR 0089). */
+  lotNumber?: string | null;
 }
 
 /** A date column as "2027-03-31" (Prisma reads DATE as UTC midnight). */
@@ -155,6 +158,7 @@ export class StockService {
   receive(body: ReceiptRequest): Promise<StockDocument> {
     // Best before per line, as given (ADR 0062).
     const expiry = body.lines.map((l) => l.expiresOn ?? null);
+    const lotNumbers = body.lines.map((l) => l.lotNumber ?? null);
     let lines = body.lines.map((l) => ({
       itemId: l.itemId,
       quantity: new Decimal(l.quantity),
@@ -166,6 +170,15 @@ export class StockService {
       warehouseId: body.warehouseId,
       itemIds: body.lines.map((l) => l.itemId),
       prepare: async (tx) => {
+        // Lots need a best-before date on every line (ADR 0089).
+        const undated = body.lines.filter((l) => !l.expiresOn).map((l) => l.itemId);
+        if (undated.length > 0) {
+          const lotItems = await tx.stockItem.findMany({
+            where: { id: { in: undated }, tracksLots: true },
+            select: { id: true },
+          });
+          if (lotItems.length > 0) throw inventoryErrors.expiryRequired(lotItems.map((i) => i.id));
+        }
         const unitIds = [...new Set(body.lines.flatMap((l) => (l.unitId ? [l.unitId] : [])))];
         if (unitIds.length === 0 && !body.lines.some((l) => l.inPacks)) return;
         const [units, items] = await Promise.all([
@@ -236,6 +249,7 @@ export class StockService {
             quantity,
             unitCost: booked.unitCost,
             expiresOn: booked.expiresOn,
+            lotNumber: lotNumbers[index],
           };
         }),
     });
@@ -1325,7 +1339,8 @@ export class StockService {
       },
       select: { id: true },
     });
-    await tx.stockMovement.createMany({
+    const written = await tx.stockMovement.createManyAndReturn({
+      select: { id: true },
       data: input.movements.map((m) => ({
         tenantId,
         documentId: document.id,
@@ -1337,6 +1352,21 @@ export class StockService {
         expiresOn: m.expiresOn ? new Date(`${m.expiresOn}T00:00:00.000Z`) : null,
       })),
     });
+    // Items that track lots (ADR 0089): FEFO out, lots in; their level's date is their earliest lot's.
+    const earliestLot = await applyLots(
+      tx,
+      tenantId,
+      input.kind,
+      input.movements.map((m, i) => ({ ...m, id: written[i]!.id })),
+    );
+    for (const [key, expiresOn] of earliestLot) {
+      const [warehouseId, itemId] = key.split(':') as [string, string];
+      const level = input.levels.get(warehouseId, itemId);
+      input.levels.set(warehouseId, itemId, {
+        ...level,
+        expiresOn: level.quantity.greaterThan(0) ? expiresOn : null,
+      });
+    }
     for (const [warehouseId, itemId, level] of input.levels.entries()) {
       await tx.$executeRaw`
         UPDATE stock_levels

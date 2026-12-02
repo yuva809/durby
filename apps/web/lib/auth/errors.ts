@@ -146,6 +146,8 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'inventory.bom_invalid': 'inventory.errors.bomInvalid',
   'inventory.content_in_recipe': 'inventory.errors.contentInRecipe',
   'inventory.barcode_taken': 'inventory.errors.barcodeTaken',
+  'inventory.expiry_required': 'inventory.errors.expiryRequired',
+  'inventory.item_has_stock': 'inventory.errors.itemHasStock',
   'inventory.barcode_not_found': 'inventory.errors.barcodeNotFound',
   'inventory.stock_count_not_found': 'inventory.errors.stockCountNotFound',
   'inventory.stock_count_closed': 'inventory.errors.stockCountClosed',
