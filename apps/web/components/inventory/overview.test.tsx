@@ -542,8 +542,16 @@ describe('category dialog (ADR 0048)', () => {
       return Promise.resolve(Response.json(answers[path] ?? { data: [] }));
     });
     render(<InventoryPage />, { wrapper: operations });
-    const tiles = await screen.findAllByTestId('category-tile');
-    await userEvent.click(tiles[1]!);
+    await screen.findAllByTestId('category-tile');
+
+    // Searching from the tiles offers Request too, not the plain table.
+    await userEvent.type(screen.getByTestId('overview-search'), 'yam');
+    const found = await screen.findAllByTestId('branch-shop-row');
+    expect(found.map((r) => r.getAttribute('data-name'))).toEqual(['Yam flour']);
+    expect(within(found[0]!).getByTestId('request-add')).toBeTruthy();
+    await userEvent.clear(screen.getByTestId('overview-search'));
+
+    await userEvent.click((await screen.findAllByTestId('category-tile'))[1]!);
     const rows = await screen.findAllByTestId('branch-shop-row');
     // The category's items only, with what the main warehouse has.
     expect(rows.map((r) => r.getAttribute('data-name'))).toEqual(['Yam flour', 'Basmati rice']);

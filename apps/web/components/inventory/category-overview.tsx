@@ -332,13 +332,18 @@ export function CategoryOverview({
                       <h2 className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
                         {t('inventory.overview.products')}
                       </h2>
-                      <ItemTable
-                        rows={found}
-                        categories={categories}
-                        money={money}
-                        prices={prices}
-                        data={rowData}
-                      />
+                      {/* A branch requests stock from the search too, like in a category. */}
+                      {branchShop ? (
+                        <BranchShop itemIds={found.map((r) => r.item.id)} />
+                      ) : (
+                        <ItemTable
+                          rows={found}
+                          categories={categories}
+                          money={money}
+                          prices={prices}
+                          data={rowData}
+                        />
+                      )}
                     </section>
                   )}
                 </div>
