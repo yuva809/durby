@@ -1,0 +1,44 @@
+import { Module } from '@nestjs/common';
+import { APP_CONFIG, type AppConfig } from '../../platform/config';
+import { CheckoutService } from './checkout.service';
+import { FiscalSetupService } from './fiscal-setup.service';
+import { FiscalController } from './fiscal.controller';
+import { FiscalHandlers } from './fiscal.handlers';
+import { FiscalSigner } from './fiscal-signer';
+import { FISCAL_SECRETS, FISKALY } from './fiscal.tokens';
+import { FISKALY_MANAGEMENT_URL, FISKALY_SIGN_URL, FiskalyHttpClient } from './fiskaly.client';
+import { SecretBox } from './secret-box';
+
+/**
+ * Fiscal (docs/modules/fiscal.md, ADR 0090): fiskaly SIGN DE cloud TSE. Without FISKALY_API_KEY, FISKALY_API_SECRET
+ * and FISCAL_ENCRYPTION_KEY the client is null and the module answers "not configured"; tests provide the fake.
+ */
+@Module({
+  controllers: [FiscalController],
+  providers: [
+    {
+      provide: FISKALY,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) =>
+        config.FISKALY_API_KEY && config.FISKALY_API_SECRET
+          ? new FiskalyHttpClient(
+              { apiKey: config.FISKALY_API_KEY, apiSecret: config.FISKALY_API_SECRET },
+              config.FISKALY_SIGN_URL ?? FISKALY_SIGN_URL,
+              config.FISKALY_MANAGEMENT_URL ?? FISKALY_MANAGEMENT_URL,
+            )
+          : null,
+    },
+    {
+      provide: FISCAL_SECRETS,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) =>
+        config.FISCAL_ENCRYPTION_KEY ? new SecretBox(config.FISCAL_ENCRYPTION_KEY) : null,
+    },
+    FiscalSetupService,
+    FiscalSigner,
+    FiscalHandlers,
+    CheckoutService,
+  ],
+  exports: [FiscalSetupService, FiscalSigner, FiscalHandlers, FISKALY, FISCAL_SECRETS],
+})
+export class FiscalModule {}

@@ -1140,5 +1140,14 @@
   "platform.numbering.series.inventoryStockCount.name": "Inventuren",
   "platform.numbering.series.inventoryStockCount.description": "Nummern der Inventuren.",
   "platform.audit.fields.barcodes": "Barcodes",
-  "platform.audit.fields.tracksLots": "Führt Chargen"
+  "platform.audit.fields.tracksLots": "Führt Chargen",
+  "platform.audit.actions.fiscalUnitEnabled": "TSE eingeschaltet",
+  "platform.audit.entities.fiscalUnit": "Fiskaleinheit (TSE)",
+  "platform.audit.fields.state": "Zustand",
+  "platform.numbering.series.posReceipt.name": "Belege",
+  "platform.numbering.series.posReceipt.description": "Nummern der TSE-signierten Belege.",
+  "platform.audit.actions.posReceiptCreated": "Beleg ausgestellt",
+  "platform.audit.entities.posReceipt": "Beleg",
+  "platform.audit.fields.guestCheckId": "Gästerechnung",
+  "platform.audit.fields.paymentCount": "Zahlungen"
 }

@@ -108,6 +108,7 @@ describe('/api/v1/number-series', () => {
         'billing.invoice',
         'pos.order',
         'pos.guestCheck',
+        'pos.receipt',
         'reservations.booking',
       ]);
       expect(body.data.find((s) => s.key === 'billing.invoice')).toEqual({

@@ -175,6 +175,8 @@ describe('route markers', () => {
       'POST /api/v1/auth/switch-organization',
       'POST /api/v1/auth/verify-email',
       'POST /api/v1/auth/verify-email/resend',
+      // ADR 0090: enabling a location's TSE again continues the same setup; nothing is created twice.
+      'POST /api/v1/fiscal/units',
       'POST /api/v1/invitations/:id/link',
       'POST /api/v1/invitations/accept',
       'POST /api/v1/invitations/accept-signed-in',
@@ -262,6 +264,7 @@ describe('route markers', () => {
       'POST /api/v1/catalog/products/number',
       'POST /api/v1/catalog/products/renumber',
       'POST /api/v1/feedback',
+      'POST /api/v1/fiscal/checkout',
       'POST /api/v1/inventory/adjustments',
       'POST /api/v1/inventory/attributes',
       'POST /api/v1/inventory/counts',

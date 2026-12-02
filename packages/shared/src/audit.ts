@@ -52,6 +52,8 @@ export const AUDIT_ENTITY_TYPES = [
   'stock_request',
   'vendor_invoice',
   'stock_count',
+  'fiscal_unit',
+  'pos_receipt',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
@@ -366,6 +368,14 @@ export const AUDIT_ACTIONS = {
   'inventory.vendor_invoice.line_corrected': {
     entityType: 'vendor_invoice',
     label: 'inventory.audit.actions.vendorInvoiceLineCorrected',
+  },
+  'pos.receipt.created': {
+    entityType: 'pos_receipt',
+    label: 'platform.audit.actions.posReceiptCreated',
+  },
+  'fiscal.unit.enabled': {
+    entityType: 'fiscal_unit',
+    label: 'platform.audit.actions.fiscalUnitEnabled',
   },
   'inventory.stock_count.started': {
     entityType: 'stock_count',
@@ -864,4 +874,6 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'documentId',
   ],
   stock_count: ['id', 'number', 'status', 'warehouseId', 'lineCount', 'documentId'],
+  fiscal_unit: ['id', 'locationId', 'state'],
+  pos_receipt: ['id', 'number', 'guestCheckId', 'gross', 'paymentCount'],
 } as const satisfies Record<AuditEntityType, readonly string[]>;

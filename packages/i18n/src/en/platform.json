@@ -1140,5 +1140,14 @@
   "platform.numbering.series.inventoryStockCount.name": "Stock counts",
   "platform.numbering.series.inventoryStockCount.description": "Numbers of stock counts.",
   "platform.audit.fields.barcodes": "Barcodes",
-  "platform.audit.fields.tracksLots": "Tracks lots"
+  "platform.audit.fields.tracksLots": "Tracks lots",
+  "platform.audit.actions.fiscalUnitEnabled": "TSE switched on",
+  "platform.audit.entities.fiscalUnit": "Fiscal unit (TSE)",
+  "platform.audit.fields.state": "State",
+  "platform.numbering.series.posReceipt.name": "Receipts",
+  "platform.numbering.series.posReceipt.description": "Numbers of TSE-signed receipts.",
+  "platform.audit.actions.posReceiptCreated": "Receipt issued",
+  "platform.audit.entities.posReceipt": "Receipt",
+  "platform.audit.fields.guestCheckId": "Guest check",
+  "platform.audit.fields.paymentCount": "Payments"
 }

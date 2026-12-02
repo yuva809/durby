@@ -176,6 +176,11 @@ model Organization {
   stockLots         StockLot[]
   stockLotMovements StockLotMovement[]
 
+  fiscalUnits        FiscalUnit[]
+  fiscalTransactions FiscalTransaction[]
+  posReceipts        PosReceipt[]
+  posPayments        PosPayment[]
+
   @@index([partnerId])
   @@index([planId])
   @@map("organizations")
@@ -232,6 +237,8 @@ model Location {
   reportOrderFacts        ReportOrderFact[]
   reportLineFacts         ReportLineFact[]
   reportReservationFacts  ReportReservationFact[]
+
+  fiscalUnit FiscalUnit?
 
   @@unique([tenantId, id])
   @@index([tenantId, brandId])
@@ -1256,6 +1263,8 @@ model PosGuestCheck {
   bill         PosBill              @relation(fields: [tenantId, billId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   shares       PosGuestCheckShare[]
   printJobs    PosPrintJob[]
+
+  receipt PosReceipt?
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -2925,4 +2934,166 @@ model ReportDailyMessage {
   @@unique([tenantId, id])
   @@unique([tenantId, day])
   @@map("report_daily_messages")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fiscal (docs/modules/fiscal.md, ADR 0090): fiskaly SIGN DE cloud TSE, payments and receipts.
+// ---------------------------------------------------------------------------------------------------------------
+
+enum FiscalUnitState {
+  /// Being set up at fiskaly (managed organization, TSS, client); retried until ready.
+  pending
+  ready
+  /// Setup stopped on an error that needs a person (last_error).
+  failed
+  /// Taken out of use (TSS disabled at fiskaly); kept for the records.
+  retired
+
+  @@map("fiscal_unit_state")
+}
+
+/// One location's TSE at fiskaly: its managed organization and API key, its TSS and one client (the till).
+model FiscalUnit {
+  id                    String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId              String              @map("tenant_id") @db.Uuid
+  locationId            String              @map("location_id") @db.Uuid
+  state                 FiscalUnitState     @default(pending)
+  fiskalyOrganizationId String?             @map("fiskaly_organization_id")
+  apiKey                String?             @map("api_key")
+  /// Sealed with FISCAL_ENCRYPTION_KEY (SecretBox).
+  apiSecretSealed       String?             @map("api_secret_sealed")
+  /// Chosen by Durby (UUIDv4 for fiskaly).
+  tssId                 String              @map("tss_id") @db.Uuid
+  tssSerial             String?             @map("tss_serial")
+  publicKey             String?             @map("public_key")
+  signatureAlgorithm    String?             @map("signature_algorithm")
+  timestampFormat       String?             @map("timestamp_format")
+  adminPinSealed        String?             @map("admin_pin_sealed")
+  clientId              String              @map("client_id") @db.Uuid
+  clientSerial          String              @map("client_serial")
+  lastError             String?             @map("last_error")
+  readyAt               DateTime?           @map("ready_at") @db.Timestamptz(6)
+  createdByUserId       String              @map("created_by_user_id") @db.Uuid
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization          Organization        @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location              Location            @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  transactions          FiscalTransaction[]
+  receipts              PosReceipt[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, locationId])
+  @@unique([tssId])
+  @@map("fiscal_units")
+}
+
+enum FiscalTransactionKind {
+  /// An order sent to the kitchen or bar ("Bestellung-V1").
+  order
+  /// A sale paid at checkout ("Kassenbeleg-V1").
+  receipt
+
+  @@map("fiscal_transaction_kind")
+}
+
+enum FiscalTransactionState {
+  /// Not yet signed: fiskaly unreachable or not answered yet; retried.
+  pending
+  signed
+  /// fiskaly refused it for good (last_error); needs a person.
+  failed
+
+  @@map("fiscal_transaction_state")
+}
+
+/// A TSE transaction at fiskaly. Signed rows never change (trigger fiscal_transactions_signed_frozen).
+model FiscalTransaction {
+  id                 String                 @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId           String                 @map("tenant_id") @db.Uuid
+  unitId             String                 @map("unit_id") @db.Uuid
+  kind               FiscalTransactionKind
+  /// The kitchen ticket (order) or the receipt (receipt) it signs; no FK, the pos tables are another module's.
+  sourceId           String                 @map("source_id") @db.Uuid
+  /// The fiskaly tx id (UUIDv4, chosen by Durby) and the last revision sent.
+  txId               String                 @map("tx_id") @db.Uuid
+  revision           Int                    @default(0)
+  state              FiscalTransactionState @default(pending)
+  /// What was sent to fiskaly's `standard_v1`, as JSON, so a retry sends exactly the same.
+  payload            Json
+  number             Int?
+  timeStart          DateTime?              @map("time_start") @db.Timestamptz(6)
+  timeEnd            DateTime?              @map("time_end") @db.Timestamptz(6)
+  signatureValue     String?                @map("signature_value")
+  signatureCounter   BigInt?                @map("signature_counter")
+  signatureAlgorithm String?                @map("signature_algorithm")
+  tssSerial          String?                @map("tss_serial")
+  clientSerial       String?                @map("client_serial")
+  publicKey          String?                @map("public_key")
+  timestampFormat    String?                @map("timestamp_format")
+  qrCodeData         String?                @map("qr_code_data")
+  attempts           Int                    @default(0)
+  lastError          String?                @map("last_error")
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  signedAt           DateTime?              @map("signed_at") @db.Timestamptz(6)
+  organization       Organization           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unit               FiscalUnit             @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  receipt            PosReceipt?
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, kind, sourceId])
+  @@unique([txId])
+  @@index([tenantId, state, createdAt])
+  @@map("fiscal_transactions")
+}
+
+enum PosPaymentMethod {
+  cash
+  card
+
+  @@map("pos_payment_method")
+}
+
+/// A paid guest check (ADR 0090): the receipt guests get, with its TSE transaction. Append-only.
+model PosReceipt {
+  id                  String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId            String            @map("tenant_id") @db.Uuid
+  locationId          String            @map("location_id") @db.Uuid
+  unitId              String            @map("unit_id") @db.Uuid
+  guestCheckId        String            @map("guest_check_id") @db.Uuid
+  /// Series pos.receipt.
+  number              String
+  gross               Decimal           @db.Decimal(12, 2)
+  /// Gross per VAT rate, e.g. {"19.00":"12.50","7.00":"8.40"}.
+  grossPerRate        Json              @map("gross_per_rate")
+  fiscalTransactionId String            @map("fiscal_transaction_id") @db.Uuid
+  createdByUserId     String            @map("created_by_user_id") @db.Uuid
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization        Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unit                FiscalUnit        @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  guestCheck          PosGuestCheck     @relation(fields: [tenantId, guestCheckId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  fiscalTransaction   FiscalTransaction @relation(fields: [tenantId, fiscalTransactionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  payments            PosPayment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, guestCheckId])
+  @@unique([tenantId, fiscalTransactionId])
+  @@index([tenantId, locationId, createdAt])
+  @@map("pos_receipts")
+}
+
+/// How a receipt was paid. Append-only.
+model PosPayment {
+  id           String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId     String           @map("tenant_id") @db.Uuid
+  receiptId    String           @map("receipt_id") @db.Uuid
+  method       PosPaymentMethod
+  amount       Decimal          @db.Decimal(12, 2)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  receipt      PosReceipt       @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, receiptId])
+  @@map("pos_payments")
 }

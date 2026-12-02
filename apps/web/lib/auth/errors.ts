@@ -21,6 +21,7 @@ import type {
   SettingErrorCode,
   StaffErrorCode,
   VendorInvoiceErrorCode,
+  FiscalErrorCode,
 } from '@durby/shared';
 import type { LabelKey } from '@durby/i18n';
 
@@ -47,6 +48,7 @@ export type ApiErrorCode =
   | ReservationErrorCode
   | StaffErrorCode
   | VendorInvoiceErrorCode
+  | FiscalErrorCode
   | PlatformErrorCode;
 
 /** Label shown for each api error code (CLAUDE.md rule 3: no hardcoded UI text). */
@@ -246,6 +248,15 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'reservations.table_not_in_service': 'reservations.errors.tableNotInService',
   'reservations.busy': 'reservations.errors.busy',
   'reservations.guest_not_found': 'reservations.errors.guestNotFound',
+  'fiscal.not_configured': 'fiscal.errors.notConfigured',
+  'fiscal.location_not_found': 'fiscal.errors.locationNotFound',
+  'fiscal.address_missing': 'fiscal.errors.addressMissing',
+  'fiscal.not_ready': 'fiscal.errors.notReady',
+  'fiscal.check_not_found': 'fiscal.errors.checkNotFound',
+  'fiscal.check_paid': 'fiscal.errors.checkPaid',
+  'fiscal.check_cancelled': 'fiscal.errors.checkCancelled',
+  'fiscal.payment_mismatch': 'fiscal.errors.paymentMismatch',
+  'fiscal.receipt_not_found': 'fiscal.errors.receiptNotFound',
   'staff.unauthenticated': 'staff.errors.unauthenticated',
   'staff.invalid_credentials': 'staff.errors.invalidCredentials',
   'staff.reauth_required': 'staff.errors.reauthRequired',
