@@ -39,6 +39,7 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Checkbox } from '../ui/checkbox';
+import { Label } from '../ui/label';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import { BarcodeScanButton } from './barcode-scanner';
@@ -330,6 +331,7 @@ export function ItemDialog({
   // Barcodes (ADR 0088), comma separated: the piece's and the case's.
   const [codes, setCodes] = useState('');
   const [caseCodes, setCaseCodes] = useState('');
+  const [lots, setLots] = useState(false);
   const [pack, setPack] = useState<PackSize>(EMPTY_PACK);
   const [warehouseId, setWarehouseId] = useState('');
   const [opening, setOpening] = useState('');
@@ -420,6 +422,7 @@ export function ItemDialog({
         setSalePrice(item?.salePrice ?? '');
         setCategoryId(item ? (item.categoryId ?? '') : (defaultCategoryId ?? ''));
         setBrand(item?.brand ?? '');
+        setLots(item?.tracksLots ?? false);
         setCodes(
           (item?.barcodes ?? [])
             .filter((b) => !b.case)
@@ -501,6 +504,7 @@ export function ItemDialog({
                   packSize: packed.packSize ?? null,
                   packUnit: packed.packUnit ?? null,
                   barcodes,
+                  tracksLots: lots,
                 });
             if (!updated.ok || !adding) return updated;
             const note = remarks.trim() ? { note: remarks.trim().slice(0, 500) } : {};
@@ -540,6 +544,7 @@ export function ItemDialog({
             ...(brand.trim() ? { brand: brand.trim().slice(0, 100) } : {}),
             ...packed,
             ...(barcodes.length > 0 ? { barcodes } : {}),
+            ...(lots ? { tracksLots: true } : {}),
           });
           // Opening stock goes into the chosen warehouse only, as a receipt.
           if (!created.ok || !created.data || openingQty === '' || Number(openingQty) <= 0) {
@@ -647,6 +652,20 @@ export function ItemDialog({
               data-testid="item-brand"
             />
           </Field>
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id={`${id}-lots`}
+              checked={lots}
+              onCheckedChange={(v) => setLots(v === true)}
+              data-testid="item-tracks-lots"
+            />
+            <div className="grid gap-0.5">
+              <Label htmlFor={`${id}-lots`} className="font-normal">
+                {t('inventory.lots.tracks')}
+              </Label>
+              <p className="text-xs text-muted-foreground">{t('inventory.lots.tracksHint')}</p>
+            </div>
+          </div>
           <BarcodeField
             id={`${id}-codes`}
             label={t('inventory.barcodes.piece')}

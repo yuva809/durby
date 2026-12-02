@@ -324,3 +324,15 @@ hold stock, or chosen categories with their sub-categories): each line freezes t
   code. USB/Bluetooth scanners type into the count sheet's search + Enter.
 - Count sheet: jumps to the line (packs input for a case code). Receipts and transfers: adds the item's line, in
   cases for a case code. Table `stock_item_barcodes` (RLS).
+
+## Lots (ADR 0089)
+
+- An item may **track lots** (item dialog). Receipts of such items need a best-before date and take an optional lot
+  number; each delivery joins the lot with the same number and date or becomes a new one.
+- Everything that goes out (sales, waste, transfers, issues, production, count losses) takes the earliest
+  best-before first; transfers arrive in the same lots. The level's date is the earliest lot's. Shortfalls are booked
+  without a lot. Vendor-invoice receipts without a date make a dateless lot (it leaves last).
+- **Expiring soon** (`/inventory/lots`, `inventory.stock.read`): lots by date within 7/14/30 days or all, past
+  dates marked. API `GET /inventory/lots?warehouseId&itemId&expiringWithinDays`.
+- Turning lots on makes one lot of what each warehouse holds; off only when no lot holds stock (409
+  `inventory.item_has_stock`). Tables `stock_lots`, `stock_lot_movements` (RLS).

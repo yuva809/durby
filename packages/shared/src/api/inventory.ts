@@ -158,6 +158,8 @@ export const stockItemSchema = z.object({
   packCount: z.int().nullable().default(null),
   packSize: z.string().nullable().default(null),
   packUnit: z.enum(STOCK_UNITS).nullable().default(null),
+  /** Kept in lots with a best-before date, taken earliest first (ADR 0089); default for older apis. */
+  tracksLots: z.boolean().default(false),
   /** Its barcodes (ADR 0088); default for older apis. */
   barcodes: z.array(z.object({ code: z.string(), case: z.boolean() })).default([]),
   archivedAt: z.iso.datetime().nullable(),
@@ -185,6 +187,7 @@ export const createStockItemRequestSchema = z
     categoryId: z.uuid().nullable().optional(),
     ...packFields,
     barcodes: barcodes.optional(),
+    tracksLots: z.boolean().optional(),
   })
   .refine(packTogether, PACK_TOGETHER);
 
@@ -203,6 +206,7 @@ export const updateStockItemRequestSchema = z
     packSize: packSize.nullable().optional(),
     packUnit: z.enum(STOCK_UNITS).nullable().optional(),
     barcodes: barcodes.optional(),
+    tracksLots: z.boolean().optional(),
     archived: z.boolean().optional(),
   })
   .refine((body) => Object.values(body).some((v) => v !== undefined), {
@@ -254,6 +258,8 @@ export const receiptRequestSchema = z.strictObject({
       inPacks: z.literal(true).optional(),
       /** Best before, as printed (ADR 0062): the warehouse keeps the earliest date of what it holds. */
       expiresOn: expiryDateSchema.optional(),
+      /** The supplier's lot number (ADR 0089), for items that track lots. */
+      lotNumber: z.string().trim().min(1).max(64).optional(),
     }),
   ),
 });
@@ -727,6 +733,8 @@ export const INVENTORY_ERROR_CODES = [
   'inventory.bom_invalid',
   'inventory.content_in_recipe',
   'inventory.barcode_taken',
+  'inventory.expiry_required',
+  'inventory.item_has_stock',
   'inventory.barcode_not_found',
   'inventory.stock_count_not_found',
   'inventory.stock_count_closed',
@@ -756,3 +764,28 @@ export const barcodeLookupSchema = z.object({
   case: z.boolean(),
 });
 export type BarcodeLookup = z.infer<typeof barcodeLookupSchema>;
+
+/** Lots (ADR 0089): what is in stock per lot, earliest best-before first. */
+export const listLotsQuerySchema = z.strictObject({
+  warehouseId: z.uuid().optional(),
+  itemId: z.uuid().optional(),
+  /** Only lots whose best-before is at most this many days away (past ones included). */
+  expiringWithinDays: z.coerce.number().int().min(0).max(3650).optional(),
+});
+
+export const stockLotSchema = z.object({
+  id: z.uuid(),
+  warehouseId: z.uuid(),
+  warehouseName: z.string(),
+  itemId: z.uuid(),
+  itemName: z.string(),
+  unit: z.enum(STOCK_UNITS),
+  lotNumber: z.string().nullable(),
+  expiresOn: z.string().nullable(),
+  quantity: z.string(),
+});
+export const stockLotListResponseSchema = z.object({ data: z.array(stockLotSchema) });
+export const STOCK_LOT_LIST_LIMIT = 500;
+
+export type ListLotsQuery = z.infer<typeof listLotsQuerySchema>;
+export type StockLot = z.infer<typeof stockLotSchema>;

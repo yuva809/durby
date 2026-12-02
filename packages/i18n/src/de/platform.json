@@ -1139,5 +1139,6 @@
   "platform.audit.entities.stockCount": "Inventur",
   "platform.numbering.series.inventoryStockCount.name": "Inventuren",
   "platform.numbering.series.inventoryStockCount.description": "Nummern der Inventuren.",
-  "platform.audit.fields.barcodes": "Barcodes"
+  "platform.audit.fields.barcodes": "Barcodes",
+  "platform.audit.fields.tracksLots": "Führt Chargen"
 }

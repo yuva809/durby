@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import type {
   BarcodeLookup,
+  ListLotsQuery,
+  StockLot,
   CreateStockItemRequest,
   CreateWarehouseRequest,
   ListStockItemsQuery,
@@ -12,7 +14,12 @@ import type {
   UpdateWarehouseRequest,
   Warehouse,
 } from '@durby/shared';
-import { BARCODE_PATTERN, countPackSize, unitChangeAllowed } from '@durby/shared';
+import {
+  BARCODE_PATTERN,
+  countPackSize,
+  STOCK_LOT_LIST_LIMIT,
+  unitChangeAllowed,
+} from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { IdempotencyService } from '../../platform/idempotency';
 import { createWarehouseSite, renameWarehouseSite } from '../../platform/organization';
@@ -54,6 +61,7 @@ export const ITEM_SELECT = {
   packSize: true,
   packUnit: true,
   barcodes: { select: { code: true, isCase: true }, orderBy: { code: 'asc' } },
+  tracksLots: true,
   archivedAt: true,
 } as const;
 
@@ -73,6 +81,7 @@ export type ItemRow = {
   packSize: { toFixed(digits: number): string } | null;
   packUnit: StockUnit | null;
   barcodes: { code: string; isCase: boolean }[];
+  tracksLots: boolean;
   archivedAt: Date | null;
 };
 
@@ -377,6 +386,85 @@ export class InventorySetupService {
     return at === 'all' || at.length > 0;
   }
 
+  /**
+   * Turns lot tracking on or off (ADR 0089). On: what each warehouse holds becomes one lot with the level's date. Off:
+   * only once no lot holds anything (409), and the empty lots go.
+   */
+  private async switchLots(
+    tx: TenantTransactionClient,
+    itemId: string,
+    on: boolean,
+  ): Promise<void> {
+    const { tenantId } = this.tenantContext.require();
+    if (on) {
+      const levels = await tx.stockLevel.findMany({
+        where: { itemId, quantity: { gt: 0 } },
+        select: { warehouseId: true, quantity: true, expiresOn: true },
+      });
+      if (levels.length > 0) {
+        await tx.stockLot.createMany({
+          data: levels.map((l) => ({
+            tenantId,
+            warehouseId: l.warehouseId,
+            itemId,
+            expiresOn: l.expiresOn,
+            quantity: l.quantity,
+          })),
+        });
+      }
+      return;
+    }
+    const held = await tx.stockLot.findFirst({
+      where: { itemId, quantity: { gt: 0 } },
+      select: { id: true },
+    });
+    if (held) throw inventoryErrors.itemHasStock();
+  }
+
+  async listLots(query: ListLotsQuery): Promise<StockLot[]> {
+    const locations = await this.access.locationIdsFor('inventory.stock.read');
+    if (locations !== 'all' && locations.length === 0) return [];
+    const own = await this.access.warehouseIds();
+    const until =
+      query.expiringWithinDays === undefined
+        ? undefined
+        : new Date(Date.now() + query.expiringWithinDays * 86_400_000);
+    const rows = await this.db.stockLot.findMany({
+      where: {
+        quantity: { gt: 0 },
+        item: { archivedAt: null, tracksLots: true },
+        ...(query.itemId ? { itemId: query.itemId } : {}),
+        ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
+        ...(own ? { warehouseId: { in: [...own] } } : {}),
+        ...(locations === 'all' ? {} : { warehouse: { locationId: { in: locations } } }),
+        ...(until ? { expiresOn: { not: null, lte: until } } : {}),
+      },
+      select: {
+        id: true,
+        warehouseId: true,
+        itemId: true,
+        lotNumber: true,
+        expiresOn: true,
+        quantity: true,
+        warehouse: { select: { name: true } },
+        item: { select: { name: true, unit: true } },
+      },
+      orderBy: [{ expiresOn: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
+      take: STOCK_LOT_LIST_LIMIT,
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      warehouseId: r.warehouseId,
+      warehouseName: r.warehouse.name,
+      itemId: r.itemId,
+      itemName: r.item.name,
+      unit: r.item.unit,
+      lotNumber: r.lotNumber,
+      expiresOn: r.expiresOn ? r.expiresOn.toISOString().slice(0, 10) : null,
+      quantity: r.quantity.toFixed(3),
+    }));
+  }
+
   async lookupBarcode(code: string): Promise<BarcodeLookup> {
     if (!BARCODE_PATTERN.test(code)) throw inventoryErrors.barcodeNotFound();
     const row = await this.db.stockItemBarcode.findUnique({
@@ -407,6 +495,7 @@ export class InventorySetupService {
             packCount: body.packCount ?? null,
             packSize: body.packSize ?? null,
             packUnit: body.packUnit ?? null,
+            tracksLots: body.tracksLots ?? false,
           },
           select: ITEM_SELECT,
         });
@@ -536,8 +625,10 @@ export class InventorySetupService {
               : [...body.barcodes]
                   .map((b) => ({ code: b.code, case: b.case === true }))
                   .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)),
+          tracksLots: body.tracksLots ?? before.tracksLots,
           archivedAt: archivedAt(current.archivedAt, body.archived)?.toISOString() ?? null,
         };
+        if (next.tracksLots !== before.tracksLots) await this.switchLots(tx, id, next.tracksLots);
         // Recipes taking it by content need that content to stay convertible (ADR 0087).
         if (
           next.unit !== before.unit ||
@@ -589,6 +680,7 @@ export class InventorySetupService {
             packCount: next.packCount,
             packSize: next.packSize,
             packUnit: next.packUnit,
+            tracksLots: next.tracksLots,
             archivedAt: archivedAt(current.archivedAt, body.archived),
           },
           select: ITEM_SELECT,
@@ -653,6 +745,7 @@ export function itemResponse(row: ItemRow): StockItem {
     packSize: row.packSize?.toFixed(3) ?? null,
     packUnit: row.packUnit,
     barcodes: row.barcodes.map((b) => ({ code: b.code, case: b.isCase })),
+    tracksLots: row.tracksLots,
     archivedAt: row.archivedAt?.toISOString() ?? null,
   };
 }

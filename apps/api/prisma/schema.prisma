@@ -173,6 +173,9 @@ model Organization {
 
   stockItemBarcodes StockItemBarcode[]
 
+  stockLots         StockLot[]
+  stockLotMovements StockLotMovement[]
+
   @@index([partnerId])
   @@index([planId])
   @@map("organizations")
@@ -1930,6 +1933,8 @@ model Warehouse {
   stockCounts    StockCount[]
   vendorInvoices VendorInvoice[]
 
+  lots StockLot[]
+
   @@unique([tenantId, id])
   @@index([tenantId, locationId])
   @@map("warehouses")
@@ -1957,6 +1962,8 @@ model StockItem {
   packCount     Int?               @map("pack_count")
   packSize      Decimal?           @map("pack_size") @db.Decimal(14, 3)
   packUnit      StockUnit?         @map("pack_unit")
+  /// Stock is kept in lots with a best-before date, taken earliest first (ADR 0089).
+  tracksLots    Boolean            @default(false) @map("tracks_lots")
   archivedAt    DateTime?          @map("archived_at") @db.Timestamptz(6)
   createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1973,6 +1980,7 @@ model StockItem {
   requestLines  StockRequestLine[]
   countLines    StockCountLine[]
   barcodes      StockItemBarcode[]
+  lots          StockLot[]
 
   vendorInvoiceLines VendorInvoiceLine[]
 
@@ -2039,6 +2047,8 @@ model StockMovement {
   warehouse    Warehouse     @relation(fields: [tenantId, warehouseId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   item         StockItem     @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
+  lots StockLotMovement[]
+
   @@unique([tenantId, id])
   @@index([tenantId, documentId])
   @@index([tenantId, itemId, warehouseId])
@@ -2061,6 +2071,45 @@ model StockItemBarcode {
   @@unique([tenantId, code])
   @@index([tenantId, itemId])
   @@map("stock_item_barcodes")
+}
+
+/// A lot of an item in a warehouse (ADR 0089): what came in with one lot number and best-before date.
+model StockLot {
+  id           String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  warehouseId  String             @map("warehouse_id") @db.Uuid
+  itemId       String             @map("item_id") @db.Uuid
+  lotNumber    String?            @map("lot_number")
+  expiresOn    DateTime?          @map("expires_on") @db.Date
+  /// What is left; never below zero (shortfalls are booked without a lot).
+  quantity     Decimal            @db.Decimal(14, 3)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization Organization       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse    Warehouse          @relation(fields: [tenantId, warehouseId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  item         StockItem          @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  movements    StockLotMovement[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, warehouseId, itemId, expiresOn])
+  @@index([tenantId, expiresOn])
+  @@map("stock_lots")
+}
+
+/// How much of a stock movement went in or out of which lot (ADR 0089); signed like the movement.
+model StockLotMovement {
+  id           String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  lotId        String        @map("lot_id") @db.Uuid
+  movementId   String        @map("movement_id") @db.Uuid
+  quantity     Decimal       @db.Decimal(14, 3)
+  organization Organization  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lot          StockLot      @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  movement     StockMovement @relation(fields: [tenantId, movementId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, movementId])
+  @@index([tenantId, lotId])
+  @@map("stock_lot_movements")
 }
 
 enum StockCountStatus {

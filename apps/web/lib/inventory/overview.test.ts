@@ -49,6 +49,7 @@ const item = (n: number, name: string, categoryId: string | null, extra: Partial
     packSize: null,
     packUnit: null,
     barcodes: [],
+    tracksLots: false,
     archivedAt: null,
     ...extra,
   }) satisfies StockItem;

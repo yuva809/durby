@@ -51,6 +51,9 @@ import {
   importOpeningStockRequestSchema,
   type ItemMovements,
   type BarcodeLookup,
+  type ListLotsQuery,
+  listLotsQuerySchema,
+  type StockLot,
 } from '@durby/shared';
 import { CatalogService } from '../catalog';
 import { RequireFeature } from '../../platform/config/entitlements';
@@ -118,6 +121,15 @@ export class InventoryController {
     @Body(new ZodBody(updateWarehouseRequestSchema)) body: UpdateWarehouseRequest,
   ): Promise<Warehouse> {
     return this.setup.updateWarehouse(warehouseId, body);
+  }
+
+  /** Lots in stock, earliest best-before first (ADR 0089); `expiringWithinDays` for what expires soon. */
+  @RequirePermission('inventory.stock.read')
+  @Get('lots')
+  async lots(
+    @Query(new ZodQuery(listLotsQuerySchema)) query: ListLotsQuery,
+  ): Promise<{ data: StockLot[] }> {
+    return { data: await this.setup.listLots(query) };
   }
 
   /** What a scanned barcode is (ADR 0088): an active item, and whether it was its case's code. */
