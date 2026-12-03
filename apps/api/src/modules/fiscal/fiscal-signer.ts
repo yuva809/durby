@@ -47,7 +47,7 @@ export class FiscalSigner {
     input: {
       tenantId: string;
       locationId: string;
-      kind: 'order' | 'receipt';
+      kind: 'order' | 'receipt' | 'cash_movement';
       sourceId: string;
       schema: ReceiptSchema | OrderSchema;
     },

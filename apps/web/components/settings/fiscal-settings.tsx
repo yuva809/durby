@@ -1,13 +1,18 @@
 'use client';
 
-import type { FiscalUnit, LocationSummary } from '@durby/shared';
+import type { FiscalTransactionIssue, FiscalUnit, LocationSummary } from '@durby/shared';
 import { ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
-import { enableFiscal, loadFiscalUnits } from '../../lib/fiscal/api';
+import {
+  enableFiscal,
+  loadFiscalIssues,
+  loadFiscalUnits,
+  retryFiscal,
+} from '../../lib/fiscal/api';
 import { ActionKey } from '../../lib/idempotency';
 import { loadLocations } from '../../lib/users/api';
 import { useResource } from '../../lib/use-resource';
@@ -111,6 +116,86 @@ export function FiscalSettingsPage() {
           </Loaded>
         )}
       </Loaded>
+      {canManage && <FiscalIssues />}
     </div>
+  );
+}
+
+/**
+ * The outage view (ADR 0091): every TSE transaction fiskaly has not signed yet, with its last error; "Retry now"
+ * signs it at once (they are also retried in the background).
+ */
+function FiscalIssues() {
+  const t = useT();
+  const { store, session } = useAuth();
+  const [issues, reload] = useResource(`fiscal-issues:${session?.activeOrganizationId ?? ''}`, () =>
+    loadFiscalIssues(store),
+  );
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  async function retry(id: string) {
+    setBusy(id);
+    setFailure(null);
+    const r = await retryFiscal(store, new ActionKey(), id);
+    setBusy(null);
+    if (!r.ok) setFailure(t(errorLabel(r.code)));
+    reload();
+  }
+
+  return (
+    <section className="flex flex-col gap-2" data-testid="fiscal-issues">
+      <h3 className="font-semibold">{t('fiscal.issues.title')}</h3>
+      <Notice text={failure} tone="error" />
+      <Loaded resource={issues} reload={reload}>
+        {(list: FiscalTransactionIssue[]) =>
+          list.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t('fiscal.issues.none')}</p>
+          ) : (
+            <Card className="divide-y divide-border p-0">
+              {list.map((issue) => (
+                <div
+                  key={issue.id}
+                  className="flex flex-wrap items-center gap-3 px-4 py-3"
+                  data-testid="fiscal-issue"
+                >
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className="flex flex-wrap items-center gap-2 font-medium">
+                      {t(
+                        issue.kind === 'cash_movement'
+                          ? 'fiscal.issues.kind.cashMovement'
+                          : `fiscal.issues.kind.${issue.kind}`,
+                      )}
+                      <Badge
+                        className={
+                          issue.state === 'failed'
+                            ? 'bg-destructive text-white'
+                            : 'border border-border bg-transparent text-foreground'
+                        }
+                      >
+                        {t(`fiscal.issues.state.${issue.state}`)}
+                      </Badge>
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(issue.createdAt).toLocaleString()} ·{' '}
+                      {t('fiscal.issues.attempts', { count: issue.attempts })}
+                      {issue.lastError ? ` · ${issue.lastError}` : ''}
+                    </span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    disabled={busy === issue.id}
+                    onClick={() => void retry(issue.id)}
+                    data-testid="fiscal-issue-retry"
+                  >
+                    {t('fiscal.issues.retry')}
+                  </Button>
+                </div>
+              ))}
+            </Card>
+          )
+        }
+      </Loaded>
+    </section>
   );
 }

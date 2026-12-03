@@ -1151,5 +1151,11 @@
   "platform.audit.fields.guestCheckId": "Gästerechnung",
   "platform.audit.fields.paymentCount": "Zahlungen",
   "platform.locationsPage.address": "Adresse",
-  "platform.locationsPage.addressPlaceholder": "Hauptstraße 1, 10115 Berlin"
+  "platform.locationsPage.addressPlaceholder": "Hauptstraße 1, 10115 Berlin",
+  "platform.audit.actions.posReceiptCancelled": "Beleg storniert",
+  "platform.audit.actions.posCashMovementCreated": "Einlage/Entnahme gebucht",
+  "platform.audit.entities.posCashMovement": "Einlage/Entnahme",
+  "platform.audit.fields.direction": "Richtung",
+  "platform.audit.fields.training": "Training",
+  "platform.audit.fields.cancelsReceiptId": "Stornierter Beleg"
 }

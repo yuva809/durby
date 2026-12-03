@@ -8,6 +8,7 @@ import { FiscalSigner } from './fiscal-signer';
 import { FISCAL_OPTIONS, FISCAL_SECRETS, FISKALY, type FiscalOptions } from './fiscal.tokens';
 import { FISKALY_MANAGEMENT_URL, FISKALY_SIGN_URL, FiskalyHttpClient } from './fiskaly.client';
 import { SecretBox } from './secret-box';
+import { TillService } from './till.service';
 
 /**
  * Fiscal (docs/modules/fiscal.md, ADR 0090): fiskaly SIGN DE cloud TSE. Without FISKALY_API_KEY, FISKALY_API_SECRET
@@ -48,6 +49,7 @@ import { SecretBox } from './secret-box';
     FiscalSigner,
     FiscalHandlers,
     CheckoutService,
+    TillService,
   ],
   exports: [FiscalSetupService, FiscalSigner, FiscalHandlers, FISKALY, FISCAL_SECRETS],
 })

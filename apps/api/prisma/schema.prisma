@@ -179,6 +179,7 @@ model Organization {
   fiscalUnits        FiscalUnit[]
   fiscalTransactions FiscalTransaction[]
   posReceipts        PosReceipt[]
+  posCashMovements   PosCashMovement[]
   posPayments        PosPayment[]
 
   @@index([partnerId])
@@ -238,7 +239,8 @@ model Location {
   reportLineFacts         ReportLineFact[]
   reportReservationFacts  ReportReservationFact[]
 
-  fiscalUnit FiscalUnit?
+  fiscalUnit       FiscalUnit?
+  posCashMovements PosCashMovement[]
 
   @@unique([tenantId, id])
   @@index([tenantId, brandId])
@@ -1264,7 +1266,7 @@ model PosGuestCheck {
   shares       PosGuestCheckShare[]
   printJobs    PosPrintJob[]
 
-  receipt PosReceipt?
+  receipts PosReceipt[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -2980,6 +2982,7 @@ model FiscalUnit {
   location              Location            @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   transactions          FiscalTransaction[]
   receipts              PosReceipt[]
+  cashMovements         PosCashMovement[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, locationId])
@@ -2990,8 +2993,10 @@ model FiscalUnit {
 enum FiscalTransactionKind {
   /// An order sent to the kitchen or bar ("Bestellung-V1").
   order
-  /// A sale paid at checkout ("Kassenbeleg-V1").
+  /// A sale paid at checkout, or its storno ("Kassenbeleg-V1").
   receipt
+  /// Cash put into or taken out of the till (ADR 0091, receipt_type TRANSFER).
+  cash_movement
 
   @@map("fiscal_transaction_kind")
 }
@@ -3038,6 +3043,7 @@ model FiscalTransaction {
   organization       Organization           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   unit               FiscalUnit             @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   receipt            PosReceipt?
+  cashMovement       PosCashMovement?
 
   @@unique([tenantId, id])
   @@unique([tenantId, kind, sourceId])
@@ -3053,7 +3059,16 @@ enum PosPaymentMethod {
   @@map("pos_payment_method")
 }
 
-/// A paid guest check (ADR 0090): the receipt guests get, with its TSE transaction. Append-only.
+enum PosReceiptKind {
+  sale
+  /// A storno of a sale (ADR 0091): negative amounts, `cancelsReceiptId` and a reason.
+  cancellation
+
+  @@map("pos_receipt_kind")
+}
+
+/// A paid guest check (ADR 0090), or its storno (ADR 0091): the receipt guests get, with its TSE transaction.
+/// Append-only.
 model PosReceipt {
   id                  String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
   tenantId            String            @map("tenant_id") @db.Uuid
@@ -3066,18 +3081,28 @@ model PosReceipt {
   /// Gross per VAT rate, e.g. {"19.00":"12.50","7.00":"8.40"}.
   grossPerRate        Json              @map("gross_per_rate")
   fiscalTransactionId String            @map("fiscal_transaction_id") @db.Uuid
+  kind                PosReceiptKind    @default(sale)
+  /// The sale this storno cancels; each sale at most once.
+  cancelsReceiptId    String?           @map("cancels_receipt_id") @db.Uuid
+  /// A training booking (receipt_type TRAINING): printed as such, not a sale.
+  training            Boolean           @default(false)
+  /// Why a storno was made.
+  reason              String?
   createdByUserId     String            @map("created_by_user_id") @db.Uuid
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   organization        Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   unit                FiscalUnit        @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   guestCheck          PosGuestCheck     @relation(fields: [tenantId, guestCheckId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   fiscalTransaction   FiscalTransaction @relation(fields: [tenantId, fiscalTransactionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  cancels             PosReceipt?       @relation("PosReceiptStorno", fields: [tenantId, cancelsReceiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  cancelledBy         PosReceipt?       @relation("PosReceiptStorno")
   payments            PosPayment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
-  @@unique([tenantId, guestCheckId])
+  @@unique([tenantId, cancelsReceiptId])
   @@unique([tenantId, fiscalTransactionId])
+  @@index([tenantId, guestCheckId])
   @@index([tenantId, locationId, createdAt])
   @@map("pos_receipts")
 }
@@ -3096,4 +3121,34 @@ model PosPayment {
   @@unique([tenantId, id])
   @@index([tenantId, receiptId])
   @@map("pos_payments")
+}
+
+enum PosCashDirection {
+  in
+  out
+
+  @@map("pos_cash_direction")
+}
+
+/// Cash put into or taken out of a location's till (ADR 0091), signed as a TRANSFER. Append-only.
+model PosCashMovement {
+  id                  String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId            String            @map("tenant_id") @db.Uuid
+  locationId          String            @map("location_id") @db.Uuid
+  unitId              String            @map("unit_id") @db.Uuid
+  direction           PosCashDirection
+  amount              Decimal           @db.Decimal(12, 2)
+  reason              String
+  fiscalTransactionId String            @map("fiscal_transaction_id") @db.Uuid
+  createdByUserId     String            @map("created_by_user_id") @db.Uuid
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization        Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location            Location          @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit                FiscalUnit        @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  fiscalTransaction   FiscalTransaction @relation(fields: [tenantId, fiscalTransactionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, fiscalTransactionId])
+  @@index([tenantId, locationId, createdAt])
+  @@map("pos_cash_movements")
 }

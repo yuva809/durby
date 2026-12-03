@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
-import type { CheckoutRequest, Receipt } from '@durby/shared';
+import type {
+  CancelReceiptRequest,
+  CheckoutRequest,
+  Receipt,
+  ReceiptSummary,
+} from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { ApiError } from '../../platform/http';
 import { SettingsService } from '../../platform/config/settings';
@@ -38,7 +43,17 @@ export const checkoutErrors = {
     ),
   receiptNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'fiscal.receipt_not_found', 'Receipt not found.'),
+  receiptCancelled: () =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'fiscal.receipt_cancelled',
+      'This receipt is cancelled already.',
+    ),
+  cannotCancel: () =>
+    new ApiError(HttpStatus.CONFLICT, 'fiscal.cannot_cancel', 'A storno cannot be cancelled.'),
 };
+
+const neg = (amount: string) => new Decimal(amount).negated().toFixed(2);
 
 /** German VAT in SIGN DE's names (ADR 0090; VERIFY the reduced name against the test environment). */
 export function vatRateName(taxRate: string): VatRate {
@@ -82,13 +97,13 @@ export class CheckoutService {
           select: { id: true, locationId: true, cancellation: { select: { billId: true } } },
         },
         shares: { select: { taxRate: true, gross: true } },
-        receipt: { select: { id: true } },
+        receipts: { where: { kind: 'sale', cancelledBy: null }, select: { id: true } },
       },
     });
     if (!check) throw checkoutErrors.checkNotFound();
     await this.access.assert('pos.bills.print', { locationId: check.bill.locationId });
     if (check.bill.cancellation) throw checkoutErrors.checkCancelled();
-    if (check.receipt) throw checkoutErrors.checkPaid();
+    if (check.receipts.length > 0) throw checkoutErrors.checkPaid();
     const gross = new Decimal(check.gross.toFixed(2));
     const paid = body.payments.reduce((sum, p) => sum.plus(p.amount), new Decimal(0));
     if (!paid.equals(gross)) throw checkoutErrors.paymentMismatch(gross.toFixed(2));
@@ -99,10 +114,17 @@ export class CheckoutService {
         : await this.billRates(check.bill.id);
 
     const receiptId = randomUUID();
+    const training = body.training === true;
     const pendingId = await this.db.$transaction(async (tx) => {
+      // One payment of a check at a time; a storno may have opened it again (ADR 0091).
+      await lock(tx, check.id);
+      const open = await tx.posReceipt.count({
+        where: { guestCheckId: check.id, kind: 'sale', cancelledBy: null },
+      });
+      if (open > 0) throw checkoutErrors.checkPaid();
       const schema: ReceiptSchema = {
         receipt: {
-          receipt_type: 'RECEIPT',
+          receipt_type: training ? 'TRAINING' : 'RECEIPT',
           amounts_per_vat_rate: perRate.map((r) => ({
             vat_rate: vatRateName(r.taxRate),
             amount: r.gross,
@@ -131,6 +153,7 @@ export class CheckoutService {
           gross: gross.toFixed(2),
           grossPerRate: Object.fromEntries(perRate.map((r) => [r.taxRate, r.gross])),
           fiscalTransactionId: fiscal.id,
+          training,
           createdByUserId: userId,
         },
       });
@@ -152,6 +175,7 @@ export class CheckoutService {
           guestCheckId: check.id,
           gross: gross.toFixed(2),
           paymentCount: body.payments.length,
+          training,
         }),
       });
       // A safety net in the same transaction: if signing below never happens (the process stops in between), this
@@ -166,6 +190,139 @@ export class CheckoutService {
     // Signed right away for the printout; if fiskaly doesn't answer, it is retried in the background.
     await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
     return this.read(this.db, receiptId);
+  }
+
+  /**
+   * Storno of a whole receipt (ADR 0091): a new receipt with every amount negated, signed as CANCELLATION, pointing
+   * at the original. The guest check can then be paid again.
+   */
+  async cancel(id: string, body: CancelReceiptRequest): Promise<Receipt> {
+    const { tenantId, userId } = this.tenantContext.require();
+    const original = await this.db.posReceipt.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        kind: true,
+        locationId: true,
+        guestCheckId: true,
+        gross: true,
+        grossPerRate: true,
+        training: true,
+        cancelledBy: { select: { id: true } },
+        payments: { select: { method: true, amount: true }, orderBy: { id: 'asc' } },
+      },
+    });
+    if (!original) throw checkoutErrors.receiptNotFound();
+    await this.access.assert('pos.bills.cancel', { locationId: original.locationId });
+    if (original.kind === 'cancellation') throw checkoutErrors.cannotCancel();
+    if (original.cancelledBy) throw checkoutErrors.receiptCancelled();
+
+    const perRate = Object.entries(original.grossPerRate as Record<string, string>)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([taxRate, gross]) => ({ taxRate, gross: neg(gross) }));
+    const payments = original.payments.map((p) => ({
+      method: p.method,
+      amount: neg(p.amount.toFixed(2)),
+    }));
+    const gross = neg(original.gross.toFixed(2));
+    const stornoId = randomUUID();
+    const pendingId = await this.db.$transaction(async (tx) => {
+      await lock(tx, original.id);
+      const done = await tx.posReceipt.count({ where: { cancelsReceiptId: original.id } });
+      if (done > 0) throw checkoutErrors.receiptCancelled();
+      const schema: ReceiptSchema = {
+        receipt: {
+          receipt_type: 'CANCELLATION',
+          amounts_per_vat_rate: perRate.map((r) => ({
+            vat_rate: vatRateName(r.taxRate),
+            amount: r.gross,
+          })),
+          amounts_per_payment_type: mergePayments(payments),
+        },
+      };
+      const fiscal = await this.signer.record(tx, {
+        tenantId,
+        locationId: original.locationId,
+        kind: 'receipt',
+        sourceId: stornoId,
+        schema,
+      });
+      if (!fiscal) throw fiscalErrors.notReady();
+      const { number } = await this.numbering.next('pos.receipt', tx);
+      await tx.posReceipt.create({
+        data: {
+          id: stornoId,
+          tenantId,
+          locationId: original.locationId,
+          unitId: fiscal.unitId,
+          guestCheckId: original.guestCheckId,
+          number,
+          gross,
+          grossPerRate: Object.fromEntries(perRate.map((r) => [r.taxRate, r.gross])),
+          fiscalTransactionId: fiscal.id,
+          kind: 'cancellation',
+          cancelsReceiptId: original.id,
+          training: original.training,
+          reason: body.reason,
+          createdByUserId: userId,
+        },
+      });
+      await tx.posPayment.createMany({
+        data: payments.map((p) => ({ tenantId, receiptId: stornoId, ...p })),
+      });
+      await this.audit.record(tx, {
+        action: 'pos.receipt.cancelled',
+        actor: auditActor.user(userId),
+        entityId: stornoId,
+        after: snapshot('pos_receipt', {
+          id: stornoId,
+          number,
+          guestCheckId: original.guestCheckId,
+          gross,
+          paymentCount: payments.length,
+          cancelsReceiptId: original.id,
+          reason: body.reason,
+        }),
+      });
+      await this.outbox.add(
+        tx,
+        { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
+        { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
+      );
+      return fiscal.id;
+    });
+    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
+    return this.read(this.db, stornoId);
+  }
+
+  /** A location's latest receipts, newest first: to reprint or cancel one (ADR 0091). */
+  async list(locationId: string): Promise<ReceiptSummary[]> {
+    await this.access.assert('pos.bills.print', { locationId });
+    const rows = await this.db.posReceipt.findMany({
+      where: { locationId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 100,
+      select: {
+        id: true,
+        number: true,
+        kind: true,
+        training: true,
+        gross: true,
+        createdAt: true,
+        guestCheck: { select: { number: true } },
+        cancelledBy: { select: { number: true } },
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      number: r.number,
+      kind: r.kind,
+      training: r.training,
+      guestCheckNumber: r.guestCheck.number,
+      gross: r.gross.toFixed(2),
+      createdAt: r.createdAt.toISOString(),
+      cancelledBy: r.cancelledBy?.number ?? null,
+    }));
   }
 
   async get(id: string): Promise<Receipt> {
@@ -195,6 +352,11 @@ export class CheckoutService {
         payments: { select: { method: true, amount: true }, orderBy: { id: 'asc' } },
         fiscalTransaction: true,
         organization: { select: { name: true } },
+        kind: true,
+        training: true,
+        reason: true,
+        cancels: { select: { number: true } },
+        cancelledBy: { select: { number: true } },
       },
     });
     const location = await (db as TenantTransactionClient).location.findUniqueOrThrow({
@@ -213,11 +375,18 @@ export class CheckoutService {
       ([a], [b]) => Number(a) - Number(b),
     );
     const t = r.fiscalTransaction;
+    // A storno lists the items it takes back, negated.
+    const sign = r.kind === 'cancellation' ? -1 : 1;
     return {
       id: r.id,
       number: r.number,
       guestCheckNumber: r.guestCheck.number,
       locationId: r.locationId,
+      kind: r.kind,
+      training: r.training,
+      cancels: r.cancels?.number ?? null,
+      reason: r.reason,
+      cancelledBy: r.cancelledBy?.number ?? null,
       operatorName: r.organization.name,
       locationName: location.name,
       operatorAddress: location.address,
@@ -237,9 +406,9 @@ export class CheckoutService {
       }),
       items: items.map((i) => ({
         name: i.productName,
-        quantity: i.quantity,
+        quantity: sign * i.quantity,
         unitPrice: i.unitPrice.toFixed(2),
-        total: i.unitPrice.times(i.quantity).toFixed(2),
+        total: i.unitPrice.times(sign * i.quantity).toFixed(2),
       })),
       payments: r.payments.map((p) => ({ method: p.method, amount: p.amount.toFixed(2) })),
       tse:
@@ -287,7 +456,12 @@ export class CheckoutService {
   }
 }
 
-function mergePayments(payments: CheckoutRequest['payments']) {
+/** Serialises payments of one check (or stornos of one receipt) for the rest of the transaction. */
+async function lock(tx: TenantTransactionClient, key: string) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))::text`;
+}
+
+function mergePayments(payments: readonly { method: 'cash' | 'card'; amount: string }[]) {
   const byType = new Map<PaymentType, Decimal>();
   for (const p of payments) {
     const type = PAYMENT_TYPE[p.method];

@@ -37,5 +37,5 @@ fields (§146a AO). Durby had table service and guest checks but no payment, rec
 
 ## Next steps
 
-- Step 2: voids/refunds as their own receipts, cash in/out, training mode, outage reporting.
+- Step 2 (done, [ADR 0091](0091-fiscal-storno-cash-training.md)): storno receipts, cash in/out, training, outage view.
 - Step 3: daily closing (Kassenabschluss) and DSFinV-K export via fiskaly.

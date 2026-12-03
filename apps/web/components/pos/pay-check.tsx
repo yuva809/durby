@@ -38,6 +38,8 @@ export function PayCheck({
   const totalCents = Math.round(Number(check.totals.gross) * 100);
   const [cash, setCash] = useState(amount(totalCents));
   const [card, setCard] = useState('0.00');
+  // A training booking (ADR 0091): signed as TRAINING, printed as such.
+  const [training, setTraining] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -57,7 +59,11 @@ export function PayCheck({
       ...(cashCents > 0 ? [{ method: 'cash' as const, amount: amount(cashCents) }] : []),
       ...(cardCents > 0 ? [{ method: 'card' as const, amount: amount(cardCents) }] : []),
     ];
-    const r = await checkout(store, action, { guestCheckId: check.id, payments });
+    const r = await checkout(store, action, {
+      guestCheckId: check.id,
+      payments,
+      ...(training ? { training: true } : {}),
+    });
     setBusy(false);
     if (r.ok && r.data) setReceipt(r.data);
     else if (!r.ok) setFailure(t(errorLabel(r.code)));
@@ -105,6 +111,15 @@ export function PayCheck({
           {t('fiscal.pay.mismatch', { total: amount(totalCents) })}
         </p>
       )}
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={training}
+          onChange={(e) => setTraining(e.target.checked)}
+          data-testid="pay-training"
+        />
+        {t('fiscal.pay.training')}
+      </label>
       <Notice text={failure} tone="error" />
       <Button onClick={() => void pay()} disabled={busy || !matches} data-testid="pay-submit">
         {t('fiscal.pay.submit', { total: amount(totalCents) })}
