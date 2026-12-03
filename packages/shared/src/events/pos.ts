@@ -72,3 +72,6 @@ export const posKitchenTicketStatusChangedV1 = z.strictObject({
  * signing did not finish; the handler signs again and, if still pending, writes the next one later.
  */
 export const fiscalTransactionRetryV1 = z.strictObject({ fiscalTransactionId: z.uuid() });
+
+/** A day's closing is due for (another) upload to fiskaly DSFinV-K (ADR 0092); delayed while fiskaly is down. */
+export const fiscalClosingUploadV1 = z.strictObject({ closingId: z.uuid() });

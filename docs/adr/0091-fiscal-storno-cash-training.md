@@ -29,5 +29,5 @@ keep training bookings apart from sales, and make TSE outages visible.
 
 ## Next steps
 
-- Step 3: daily closing (Kassenabschluss) and DSFinV-K export via fiskaly.
+- Step 3 (done, [ADR 0092](0092-fiscal-closing-dsfinvk.md)): daily closing and DSFinV-K export.
 - Partial refunds; aborting signed orders of a cancelled bill (`ABORT`).

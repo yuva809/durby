@@ -132,7 +132,66 @@ export const receiptSchema = z.object({
   tseFailed: z.boolean(),
 });
 
+/** A day's closing (Kassenabschluss, ADR 0092) of a location's till. */
+export const closingRequestSchema = z.strictObject({ locationId: z.uuid() });
+
+const amountsByRate = z.array(z.object({ taxRate: z.string(), gross: z.string() }));
+/** What the Z-Bon prints. Amounts are decimal strings; training bookings are counted but not summed. */
+export const closingTotalsSchema = z.object({
+  gross: z.string(),
+  byTaxRate: amountsByRate,
+  cash: z.string(),
+  card: z.string(),
+  cashIn: z.string(),
+  cashOut: z.string(),
+  stornoGross: z.string(),
+  receiptCount: z.int(),
+  stornoCount: z.int(),
+  trainingCount: z.int(),
+  firstReceipt: z.string().nullable(),
+  lastReceipt: z.string().nullable(),
+  from: z.iso.datetime().nullable(),
+  to: z.iso.datetime(),
+});
+export const closingSchema = z.object({
+  id: z.uuid(),
+  locationId: z.uuid(),
+  number: z.int(),
+  businessDate: z.iso.date(),
+  state: z.enum(['pending', 'uploaded', 'failed']),
+  lastError: z.string().nullable(),
+  totals: closingTotalsSchema,
+  operatorName: z.string(),
+  locationName: z.string(),
+  operatorAddress: z.string().nullable(),
+  tssSerial: z.string().nullable(),
+  clientSerial: z.string(),
+  timeZone: z.string(),
+  createdAt: z.iso.datetime(),
+});
+export const closingListResponseSchema = z.object({ data: z.array(closingSchema) });
+
+/** A DSFinV-K export for the tax office (ADR 0092): business dates, both included. */
+export const exportRequestSchema = z
+  .strictObject({ locationId: z.uuid(), from: z.iso.date(), to: z.iso.date() })
+  .refine((v) => v.from <= v.to, { message: 'from after to', path: ['to'] });
+export const fiscalExportSchema = z.object({
+  id: z.uuid(),
+  locationId: z.uuid(),
+  from: z.iso.date(),
+  to: z.iso.date(),
+  state: z.enum(['pending', 'ready', 'failed']),
+  lastError: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export const fiscalExportListResponseSchema = z.object({ data: z.array(fiscalExportSchema) });
+
 export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
+export type ClosingRequest = z.infer<typeof closingRequestSchema>;
+export type ClosingTotals = z.infer<typeof closingTotalsSchema>;
+export type Closing = z.infer<typeof closingSchema>;
+export type ExportRequest = z.infer<typeof exportRequestSchema>;
+export type FiscalExport = z.infer<typeof fiscalExportSchema>;
 export type FiscalUnit = z.infer<typeof fiscalUnitSchema>;
 export type Receipt = z.infer<typeof receiptSchema>;
 export type CancelReceiptRequest = z.infer<typeof cancelReceiptRequestSchema>;
@@ -154,5 +213,10 @@ export const FISCAL_ERROR_CODES = [
   'fiscal.receipt_cancelled',
   'fiscal.cannot_cancel',
   'fiscal.transaction_not_found',
+  'fiscal.closing_unsigned',
+  'fiscal.closing_empty',
+  'fiscal.closing_not_found',
+  'fiscal.export_not_found',
+  'fiscal.export_not_ready',
 ] as const;
 export type FiscalErrorCode = (typeof FISCAL_ERROR_CODES)[number];

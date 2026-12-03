@@ -1,5 +1,8 @@
 import {
   type ApiKey,
+  type DsfinvkCashRegister,
+  type DsfinvkClosing,
+  type DsfinvkExport,
   type FiskalyApi,
   type FiskalyCredentials,
   FiskalyError,
@@ -12,6 +15,7 @@ import {
 
 export const FISKALY_SIGN_URL = 'https://kassensichv-middleware.fiskaly.com/api/v2';
 export const FISKALY_MANAGEMENT_URL = 'https://dashboard.fiskaly.com/api/v0';
+export const FISKALY_DSFINVK_URL = 'https://dsfinvk.fiskaly.com/api/v1';
 
 /** Re-authenticate this long before the token runs out. */
 const EARLY_MS = 60_000;
@@ -51,6 +55,7 @@ export class FiskalyHttpClient implements FiskalyApi {
     private readonly managementUrl: string = FISKALY_MANAGEMENT_URL,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
+    private readonly dsfinvkUrl: string = FISKALY_DSFINVK_URL,
   ) {}
 
   async createOrganization(input: {
@@ -157,6 +162,56 @@ export class FiskalyHttpClient implements FiskalyApi {
     );
   }
 
+  async upsertCashRegister(
+    as: FiskalyCredentials,
+    clientId: string,
+    body: DsfinvkCashRegister,
+  ): Promise<void> {
+    await this.call(this.dsfinvkUrl, as, 'PUT', `/cash_registers/${clientId}`, body);
+  }
+
+  async insertCashPointClosing(
+    as: FiskalyCredentials,
+    closingId: string,
+    body: DsfinvkClosing,
+  ): Promise<void> {
+    await this.call(this.dsfinvkUrl, as, 'PUT', `/cash_point_closings/${closingId}`, body);
+  }
+
+  triggerExport(
+    as: FiskalyCredentials,
+    exportId: string,
+    range: { business_date_start: string; business_date_end: string },
+  ): Promise<DsfinvkExport> {
+    return this.call<DsfinvkExport>(this.dsfinvkUrl, as, 'PUT', `/exports/${exportId}`, range);
+  }
+
+  getExport(as: FiskalyCredentials, exportId: string): Promise<DsfinvkExport> {
+    return this.call<DsfinvkExport>(this.dsfinvkUrl, as, 'GET', `/exports/${exportId}`, undefined);
+  }
+
+  async downloadExport(as: FiskalyCredentials, exportId: string): Promise<Buffer> {
+    const res = await this.raw(this.dsfinvkUrl, as, 'GET', `/exports/${exportId}/download`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  private async raw(
+    base: string,
+    as: FiskalyCredentials,
+    method: string,
+    path: string,
+    retried = false,
+  ): Promise<Response> {
+    const token = await this.token(base, as);
+    const res = await this.send(`${base}${path}`, method, undefined, token);
+    if (res.status === 401 && !retried) {
+      this.tokens.delete(this.tokenKey(base, as));
+      return this.raw(base, as, method, path, true);
+    }
+    if (!res.ok) throw await errorOf(res);
+    return res;
+  }
+
   private async call<T>(
     base: string,
     as: FiskalyCredentials,
@@ -213,7 +268,7 @@ export class FiskalyHttpClient implements FiskalyApi {
           'content-type': 'application/json',
           ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify(body),
+        body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {

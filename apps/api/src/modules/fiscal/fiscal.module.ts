@@ -1,12 +1,18 @@
 import { Module } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../../platform/config';
 import { CheckoutService } from './checkout.service';
+import { ClosingService } from './closing.service';
 import { FiscalSetupService } from './fiscal-setup.service';
 import { FiscalController } from './fiscal.controller';
 import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
 import { FISCAL_OPTIONS, FISCAL_SECRETS, FISKALY, type FiscalOptions } from './fiscal.tokens';
-import { FISKALY_MANAGEMENT_URL, FISKALY_SIGN_URL, FiskalyHttpClient } from './fiskaly.client';
+import {
+  FISKALY_DSFINVK_URL,
+  FISKALY_MANAGEMENT_URL,
+  FISKALY_SIGN_URL,
+  FiskalyHttpClient,
+} from './fiskaly.client';
 import { SecretBox } from './secret-box';
 import { TillService } from './till.service';
 
@@ -26,6 +32,9 @@ import { TillService } from './till.service';
               { apiKey: config.FISKALY_API_KEY, apiSecret: config.FISKALY_API_SECRET },
               config.FISKALY_SIGN_URL ?? FISKALY_SIGN_URL,
               config.FISKALY_MANAGEMENT_URL ?? FISKALY_MANAGEMENT_URL,
+              fetch,
+              Date.now,
+              config.FISKALY_DSFINVK_URL ?? FISKALY_DSFINVK_URL,
             )
           : null,
     },
@@ -50,6 +59,7 @@ import { TillService } from './till.service';
     FiscalHandlers,
     CheckoutService,
     TillService,
+    ClosingService,
   ],
   exports: [FiscalSetupService, FiscalSigner, FiscalHandlers, FISKALY, FISCAL_SECRETS],
 })

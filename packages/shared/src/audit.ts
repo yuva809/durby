@@ -55,6 +55,8 @@ export const AUDIT_ENTITY_TYPES = [
   'fiscal_unit',
   'pos_receipt',
   'pos_cash_movement',
+  'fiscal_closing',
+  'fiscal_export',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
@@ -381,6 +383,14 @@ export const AUDIT_ACTIONS = {
   'pos.cash_movement.created': {
     entityType: 'pos_cash_movement',
     label: 'platform.audit.actions.posCashMovementCreated',
+  },
+  'fiscal.closing.created': {
+    entityType: 'fiscal_closing',
+    label: 'platform.audit.actions.fiscalClosingCreated',
+  },
+  'fiscal.export.requested': {
+    entityType: 'fiscal_export',
+    label: 'platform.audit.actions.fiscalExportRequested',
   },
   'fiscal.unit.enabled': {
     entityType: 'fiscal_unit',
@@ -895,4 +905,6 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'reason',
   ],
   pos_cash_movement: ['id', 'locationId', 'direction', 'amount', 'reason'],
+  fiscal_closing: ['id', 'locationId', 'number', 'businessDate', 'gross', 'receiptCount'],
+  fiscal_export: ['id', 'locationId', 'from', 'to'],
 } as const satisfies Record<AuditEntityType, readonly string[]>;

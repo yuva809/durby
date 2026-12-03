@@ -1157,5 +1157,13 @@
   "platform.audit.entities.posCashMovement": "Cash in/out",
   "platform.audit.fields.direction": "Direction",
   "platform.audit.fields.training": "Training",
-  "platform.audit.fields.cancelsReceiptId": "Cancelled receipt"
+  "platform.audit.fields.cancelsReceiptId": "Cancelled receipt",
+  "platform.audit.actions.fiscalClosingCreated": "Day closed (Z-Bon)",
+  "platform.audit.actions.fiscalExportRequested": "DSFinV-K export requested",
+  "platform.audit.entities.fiscalClosing": "Daily closing",
+  "platform.audit.entities.fiscalExport": "DSFinV-K export",
+  "platform.audit.fields.businessDate": "Business date",
+  "platform.audit.fields.receiptCount": "Receipts",
+  "platform.audit.fields.from": "From",
+  "platform.audit.fields.to": "To"
 }
