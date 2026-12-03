@@ -34,7 +34,8 @@ export interface TssClient {
 /** `standard_v1` amounts are decimal strings with 2 places. */
 export interface ReceiptSchema {
   receipt: {
-    receipt_type: 'RECEIPT';
+    /** TRANSFER: cash in/out; CANCELLATION: a storno; TRAINING: a training booking (ADR 0091). */
+    receipt_type: 'RECEIPT' | 'CANCELLATION' | 'TRAINING' | 'TRANSFER';
     amounts_per_vat_rate: { vat_rate: VatRate; amount: string }[];
     amounts_per_payment_type: {
       payment_type: PaymentType;

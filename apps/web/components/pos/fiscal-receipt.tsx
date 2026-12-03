@@ -52,6 +52,19 @@ export function FiscalReceipt({
         {receipt.operatorAddress && <p>{receipt.operatorAddress}</p>}
       </div>
       <hr className="my-2 border-dashed border-foreground" />
+      {receipt.training && (
+        <p className="text-center text-sm font-bold" data-testid="fiscal-receipt-training">
+          {t('fiscal.receipt.training')}
+        </p>
+      )}
+      {receipt.cancels && (
+        <div className="text-center" data-testid="fiscal-receipt-storno">
+          <p className="text-sm font-bold">
+            {t('fiscal.receipt.storno', { number: receipt.cancels })}
+          </p>
+          {receipt.reason && <p>{receipt.reason}</p>}
+        </div>
+      )}
       <p>
         {t('fiscal.receipt.number')}: {receipt.number}
       </p>

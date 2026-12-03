@@ -109,6 +109,7 @@ describe('TENANT_MODELS', () => {
       'PosBillCancellation',
       'PosBillItem',
       'PosBillOrder',
+      'PosCashMovement',
       'PosFloorPlanPublication',
       'PosFloorPlanVersion',
       'PosGuestCheck',

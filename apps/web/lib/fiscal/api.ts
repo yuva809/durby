@@ -1,5 +1,12 @@
 import {
+  type CancelReceiptRequest,
+  cashMovementSchema,
+  type CashMovementRequest,
   type CheckoutRequest,
+  type FiscalTransactionIssue,
+  fiscalTransactionIssueListResponseSchema,
+  receiptListResponseSchema,
+  type ReceiptSummary,
   type FiscalUnit,
   fiscalUnitListResponseSchema,
   fiscalUnitSchema,
@@ -25,3 +32,29 @@ export const checkout = (store: Api, action: ActionKey, body: CheckoutRequest) =
 
 export const loadReceipt = (store: Api, id: string): Promise<Result<Receipt>> =>
   read(store, `${BASE}/receipts/${id}`, receiptSchema);
+
+/** A location's latest receipts, newest first (ADR 0091). */
+export const loadReceipts = (store: Api, locationId: string): Promise<Result<ReceiptSummary[]>> =>
+  read(
+    store,
+    `${BASE}/receipts?locationId=${encodeURIComponent(locationId)}`,
+    list(receiptListResponseSchema),
+  );
+
+/** Storno of a whole receipt: answers the signed cancellation receipt. */
+export const cancelReceipt = (
+  store: Api,
+  action: ActionKey,
+  id: string,
+  body: CancelReceiptRequest,
+) => write(store, action, `${BASE}/receipts/${id}/cancel`, 'POST', body, receiptSchema);
+
+export const moveCash = (store: Api, action: ActionKey, body: CashMovementRequest) =>
+  write(store, action, `${BASE}/cash-movements`, 'POST', body, cashMovementSchema);
+
+/** TSE transactions fiskaly has not signed yet. */
+export const loadFiscalIssues = (store: Api): Promise<Result<FiscalTransactionIssue[]>> =>
+  read(store, `${BASE}/transactions`, list(fiscalTransactionIssueListResponseSchema));
+
+export const retryFiscal = (store: Api, action: ActionKey, id: string) =>
+  write(store, action, `${BASE}/transactions/${id}/retry`, 'POST', {});

@@ -1,6 +1,7 @@
 # Fiscal module (TSE, payments, receipts)
 
-German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090-fiskaly-tse.md)). Step 1 of 3.
+German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090-fiskaly-tse.md),
+[ADR 0091](../adr/0091-fiscal-storno-cash-training.md)). Steps 1 and 2 of 3.
 
 ## Setup (Settings → Fiscal (TSE))
 
@@ -23,6 +24,17 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
 - Not signed yet (fiskaly unreachable): `tseFailed: true`, printed as "TSE ausgefallen"; `fiscal.transaction.retry`
   signs it later. A final refusal marks the transaction failed for a person to look at.
 
+## Storno, cash in/out, training, outages (step 2)
+
+- **Storno**: `POST /api/v1/fiscal/receipts/:id/cancel { reason }` (`pos.bills.cancel`): a new receipt with every
+  amount negated, signed as `CANCELLATION`; once per sale; the check can be paid again. Printed "STORNO zu Beleg …".
+- **Receipts list**: `GET /api/v1/fiscal/receipts?locationId=` (latest 100), the counter's Receipts tab.
+- **Cash in/out**: `POST /api/v1/fiscal/cash-movements { locationId, direction: in|out, amount, reason }`
+  (`pos.bills.print`), signed as `TRANSFER` (VAT `NULL`, `CASH`, negative out).
+- **Training**: checkout with `training: true` signs `TRAINING`; printed "TRAININGSBUCHUNG – kein Beleg".
+- **Outages**: `GET /api/v1/fiscal/transactions` (pending or refused) and `POST /api/v1/fiscal/transactions/:id/retry`
+  (`platform.settings.manage`), in Settings → Fiscal.
+
 ## Receipt (80 mm)
 
 Operator name, location and address; receipt and guest check numbers; items; total and VAT per rate (net, tax,
@@ -31,7 +43,8 @@ algorithm, signature value; QR code from fiskaly's `qr_code_data`.
 
 ## Data
 
-`fiscal_units`, `fiscal_transactions` (frozen once signed), `pos_receipts` and `pos_payments` (append-only); RLS on
-all. Errors: `fiscal.not_configured`, `fiscal.location_not_found`, `fiscal.address_missing`, `fiscal.not_ready`,
+`fiscal_units`, `fiscal_transactions` (frozen once signed), `pos_receipts`, `pos_payments` and `pos_cash_movements`
+(append-only); RLS on all. Errors: `fiscal.not_configured`, `fiscal.location_not_found`, `fiscal.address_missing`, `fiscal.not_ready`,
 `fiscal.check_not_found`, `fiscal.check_paid`, `fiscal.check_cancelled`, `fiscal.payment_mismatch`,
-`fiscal.receipt_not_found`. Audit: `fiscal.unit.enabled`, `pos.receipt.created`.
+`fiscal.receipt_not_found`, `fiscal.receipt_cancelled`, `fiscal.cannot_cancel`, `fiscal.transaction_not_found`.
+Audit: `fiscal.unit.enabled`, `pos.receipt.created`, `pos.receipt.cancelled`, `pos.cash_movement.created`.

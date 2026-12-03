@@ -54,6 +54,7 @@ export const AUDIT_ENTITY_TYPES = [
   'stock_count',
   'fiscal_unit',
   'pos_receipt',
+  'pos_cash_movement',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
@@ -372,6 +373,14 @@ export const AUDIT_ACTIONS = {
   'pos.receipt.created': {
     entityType: 'pos_receipt',
     label: 'platform.audit.actions.posReceiptCreated',
+  },
+  'pos.receipt.cancelled': {
+    entityType: 'pos_receipt',
+    label: 'platform.audit.actions.posReceiptCancelled',
+  },
+  'pos.cash_movement.created': {
+    entityType: 'pos_cash_movement',
+    label: 'platform.audit.actions.posCashMovementCreated',
   },
   'fiscal.unit.enabled': {
     entityType: 'fiscal_unit',
@@ -875,5 +884,15 @@ export const AUDIT_SNAPSHOT_FIELDS = {
   ],
   stock_count: ['id', 'number', 'status', 'warehouseId', 'lineCount', 'documentId'],
   fiscal_unit: ['id', 'locationId', 'state'],
-  pos_receipt: ['id', 'number', 'guestCheckId', 'gross', 'paymentCount'],
+  pos_receipt: [
+    'id',
+    'number',
+    'guestCheckId',
+    'gross',
+    'paymentCount',
+    'training',
+    'cancelsReceiptId',
+    'reason',
+  ],
+  pos_cash_movement: ['id', 'locationId', 'direction', 'amount', 'reason'],
 } as const satisfies Record<AuditEntityType, readonly string[]>;

@@ -17,7 +17,62 @@ export const checkoutRequestSchema = z.strictObject({
     .array(z.strictObject({ method: z.enum(POS_PAYMENT_METHODS), amount: money }))
     .min(1)
     .max(4),
+  /** A training booking (ADR 0091): signed as TRAINING and printed as such, not a sale. */
+  training: z.boolean().optional(),
 });
+
+export const FISCAL_REASON_MAX_LENGTH = 200;
+const reason = z.string().trim().min(1).max(FISCAL_REASON_MAX_LENGTH);
+
+/** Storno of a whole receipt (ADR 0091). */
+export const cancelReceiptRequestSchema = z.strictObject({ reason });
+
+export const POS_CASH_DIRECTIONS = ['in', 'out'] as const;
+export type PosCashDirection = (typeof POS_CASH_DIRECTIONS)[number];
+/** Cash put into or taken out of the till (ADR 0091). */
+export const cashMovementRequestSchema = z.strictObject({
+  locationId: z.uuid(),
+  direction: z.enum(POS_CASH_DIRECTIONS),
+  amount: money.refine((v) => Number(v) > 0, 'Invalid amount'),
+  reason,
+});
+export const cashMovementSchema = z.object({
+  id: z.uuid(),
+  locationId: z.uuid(),
+  direction: z.enum(POS_CASH_DIRECTIONS),
+  amount: z.string(),
+  reason: z.string(),
+  createdAt: z.iso.datetime(),
+  tseFailed: z.boolean(),
+  transactionNumber: z.int().nullable(),
+});
+
+/** A TSE transaction not signed yet (ADR 0091 outage view). */
+export const fiscalTransactionIssueSchema = z.object({
+  id: z.uuid(),
+  locationId: z.uuid(),
+  kind: z.enum(['order', 'receipt', 'cash_movement']),
+  state: z.enum(['pending', 'failed']),
+  attempts: z.int(),
+  lastError: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export const fiscalTransactionIssueListResponseSchema = z.object({
+  data: z.array(fiscalTransactionIssueSchema),
+});
+
+/** A receipt in the list (ADR 0091): to reprint or cancel it. */
+export const receiptSummarySchema = z.object({
+  id: z.uuid(),
+  number: z.string(),
+  kind: z.enum(['sale', 'cancellation']),
+  training: z.boolean(),
+  guestCheckNumber: z.string(),
+  gross: z.string(),
+  createdAt: z.iso.datetime(),
+  cancelledBy: z.string().nullable(),
+});
+export const receiptListResponseSchema = z.object({ data: z.array(receiptSummarySchema) });
 
 export const fiscalUnitSchema = z.object({
   locationId: z.uuid(),
@@ -34,6 +89,14 @@ export const receiptSchema = z.object({
   number: z.string(),
   guestCheckNumber: z.string(),
   locationId: z.uuid(),
+  /** A sale, or the storno of `cancels` (ADR 0091). */
+  kind: z.enum(['sale', 'cancellation']),
+  training: z.boolean(),
+  /** For a storno: the number of the receipt it cancels, and why. */
+  cancels: z.string().nullable(),
+  reason: z.string().nullable(),
+  /** For a sale: the number of its storno, if any. */
+  cancelledBy: z.string().nullable(),
   /** §6 KassenSichV: who sells, and where. */
   operatorName: z.string(),
   locationName: z.string(),
@@ -72,6 +135,11 @@ export const receiptSchema = z.object({
 export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
 export type FiscalUnit = z.infer<typeof fiscalUnitSchema>;
 export type Receipt = z.infer<typeof receiptSchema>;
+export type CancelReceiptRequest = z.infer<typeof cancelReceiptRequestSchema>;
+export type CashMovementRequest = z.infer<typeof cashMovementRequestSchema>;
+export type CashMovement = z.infer<typeof cashMovementSchema>;
+export type FiscalTransactionIssue = z.infer<typeof fiscalTransactionIssueSchema>;
+export type ReceiptSummary = z.infer<typeof receiptSummarySchema>;
 
 export const FISCAL_ERROR_CODES = [
   'fiscal.not_configured',
@@ -83,5 +151,8 @@ export const FISCAL_ERROR_CODES = [
   'fiscal.check_cancelled',
   'fiscal.payment_mismatch',
   'fiscal.receipt_not_found',
+  'fiscal.receipt_cancelled',
+  'fiscal.cannot_cancel',
+  'fiscal.transaction_not_found',
 ] as const;
 export type FiscalErrorCode = (typeof FISCAL_ERROR_CODES)[number];

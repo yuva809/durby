@@ -10,6 +10,7 @@ export const APPEND_ONLY_TABLES = [
   'pos_bills',
   'pos_order_discounts',
   'pos_order_discount_lines',
+  'pos_cash_movements',
   'pos_floor_plan_publications',
   'pos_floor_plan_versions',
   'pos_guest_check_shares',
