@@ -3,6 +3,13 @@ import {
   cashMovementSchema,
   type CashMovementRequest,
   type CheckoutRequest,
+  type Closing,
+  closingListResponseSchema,
+  closingSchema,
+  type ExportRequest,
+  type FiscalExport,
+  fiscalExportListResponseSchema,
+  fiscalExportSchema,
   type FiscalTransactionIssue,
   fiscalTransactionIssueListResponseSchema,
   receiptListResponseSchema,
@@ -55,6 +62,30 @@ export const moveCash = (store: Api, action: ActionKey, body: CashMovementReques
 /** TSE transactions fiskaly has not signed yet. */
 export const loadFiscalIssues = (store: Api): Promise<Result<FiscalTransactionIssue[]>> =>
   read(store, `${BASE}/transactions`, list(fiscalTransactionIssueListResponseSchema));
+
+/** Closes the day of the location's till (ADR 0092): answers the Z-Bon. */
+export const closeDay = (store: Api, action: ActionKey, locationId: string) =>
+  write(store, action, `${BASE}/closings`, 'POST', { locationId }, closingSchema);
+
+export const loadClosings = (store: Api, locationId: string): Promise<Result<Closing[]>> =>
+  read(
+    store,
+    `${BASE}/closings?locationId=${encodeURIComponent(locationId)}`,
+    list(closingListResponseSchema),
+  );
+
+export const requestExport = (store: Api, action: ActionKey, body: ExportRequest) =>
+  write(store, action, `${BASE}/exports`, 'POST', body, fiscalExportSchema);
+
+export const loadExports = (store: Api, locationId: string): Promise<Result<FiscalExport[]>> =>
+  read(
+    store,
+    `${BASE}/exports?locationId=${encodeURIComponent(locationId)}`,
+    list(fiscalExportListResponseSchema),
+  );
+
+/** The export file's path (fetched with the session, then saved by the browser). */
+export const exportFilePath = (id: string) => `${BASE}/exports/${id}/file`;
 
 export const retryFiscal = (store: Api, action: ActionKey, id: string) =>
   write(store, action, `${BASE}/transactions/${id}/retry`, 'POST', {});

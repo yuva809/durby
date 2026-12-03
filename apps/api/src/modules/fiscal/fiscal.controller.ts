@@ -1,4 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
+import type { Response } from 'express';
 import {
   type CancelReceiptRequest,
   cancelReceiptRequestSchema,
@@ -7,6 +19,12 @@ import {
   cashMovementRequestSchema,
   type CheckoutRequest,
   checkoutRequestSchema,
+  type Closing,
+  type ClosingRequest,
+  closingRequestSchema,
+  type ExportRequest,
+  exportRequestSchema,
+  type FiscalExport,
   type FiscalTransactionIssue,
   type Receipt,
   type ReceiptSummary,
@@ -17,6 +35,7 @@ import { ZodBody, ZodQuery } from '../../platform/http';
 import { Idempotent, IdempotencyExempt } from '../../platform/idempotency';
 import { RequirePermission } from '../../platform/rbac';
 import { CheckoutService, checkoutErrors } from './checkout.service';
+import { ClosingService, closingErrors } from './closing.service';
 import { FiscalSetupService, type FiscalUnitView } from './fiscal-setup.service';
 import { TillService, tillErrors } from './till.service';
 
@@ -37,6 +56,7 @@ export class FiscalController {
     private readonly setup: FiscalSetupService,
     private readonly checkouts: CheckoutService,
     private readonly till: TillService,
+    private readonly closings: ClosingService,
   ) {}
 
   @RequirePermission('platform.settings.read')
@@ -95,6 +115,62 @@ export class FiscalController {
     @Body(new ZodBody(cashMovementRequestSchema)) body: CashMovementRequest,
   ): Promise<CashMovement> {
     return this.till.moveCash(body);
+  }
+
+  /** Closes the day of a location's till (Kassenabschluss, ADR 0092) and answers its Z-Bon. */
+  @RequirePermission('pos.bills.print')
+  @Idempotent()
+  @Post('closings')
+  close(@Body(new ZodBody(closingRequestSchema)) body: ClosingRequest): Promise<Closing> {
+    return this.closings.close(body.locationId);
+  }
+
+  @RequirePermission('pos.bills.print')
+  @Get('closings')
+  async closingList(
+    @Query(new ZodQuery(receiptListQuerySchema)) query: { locationId: string },
+  ): Promise<{ data: Closing[] }> {
+    return { data: await this.closings.list(query.locationId) };
+  }
+
+  @RequirePermission('pos.bills.print')
+  @Get('closings/:id')
+  closing(
+    @Param('id', new ParseUUIDPipe({ exceptionFactory: () => closingErrors.notFound() }))
+    id: string,
+  ): Promise<Closing> {
+    return this.closings.get(id);
+  }
+
+  /** A DSFinV-K export for the tax office, made by fiskaly (ADR 0092). */
+  @RequirePermission('platform.settings.manage')
+  @Idempotent()
+  @Post('exports')
+  requestExport(
+    @Body(new ZodBody(exportRequestSchema)) body: ExportRequest,
+  ): Promise<FiscalExport> {
+    return this.closings.requestExport(body);
+  }
+
+  @RequirePermission('platform.settings.manage')
+  @Get('exports')
+  async exportList(
+    @Query(new ZodQuery(receiptListQuerySchema)) query: { locationId: string },
+  ): Promise<{ data: FiscalExport[] }> {
+    return { data: await this.closings.exports(query.locationId) };
+  }
+
+  @RequirePermission('platform.settings.manage')
+  @Get('exports/:id/file')
+  async exportFile(
+    @Param('id', new ParseUUIDPipe({ exceptionFactory: () => closingErrors.exportNotFound() }))
+    id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const file = await this.closings.download(id);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.name}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(file.data, { type: 'application/x-tar', length: file.data.length });
   }
 
   /** TSE transactions fiskaly has not signed yet (ADR 0091). */

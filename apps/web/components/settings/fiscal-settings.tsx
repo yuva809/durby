@@ -21,6 +21,7 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Loaded, NoAccess } from '../users/common';
+import { FiscalExports } from './fiscal-export';
 
 /**
  * Settings → Fiscal (docs/modules/fiscal.md, ADR 0090): each location's TSE at fiskaly. Owners switch a location on;
@@ -95,6 +96,9 @@ export function FiscalSettingsPage() {
                         )}
                         {unit?.lastError && (
                           <p className="text-xs text-destructive">{unit.lastError}</p>
+                        )}
+                        {canManage && unit?.state === 'ready' && (
+                          <FiscalExports locationId={location.id} />
                         )}
                         {canManage && unit?.state !== 'ready' && (
                           <div>

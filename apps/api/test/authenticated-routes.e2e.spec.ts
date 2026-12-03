@@ -267,6 +267,8 @@ describe('route markers', () => {
       'POST /api/v1/feedback',
       'POST /api/v1/fiscal/cash-movements',
       'POST /api/v1/fiscal/checkout',
+      'POST /api/v1/fiscal/closings',
+      'POST /api/v1/fiscal/exports',
       'POST /api/v1/fiscal/receipts/:id/cancel',
       'POST /api/v1/inventory/adjustments',
       'POST /api/v1/inventory/attributes',

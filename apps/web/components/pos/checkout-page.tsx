@@ -36,6 +36,7 @@ import { CheckReceipt } from './check-receipt';
 import { FiscalReceipt } from './fiscal-receipt';
 import { PrintRoot } from './kitchen-ticket';
 import { PayCheck } from './pay-check';
+import { CloseDayDialog, TillClosings } from './till-closings';
 import { CashMovementDialog, TillReceipts } from './till-receipts';
 import { MoneyProvider, useMoney } from './money';
 
@@ -106,7 +107,10 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
             </Select>
           </div>
         )}
-        <CashMovementDialog locationId={locationId} />
+        <div className="flex flex-wrap gap-2">
+          <CashMovementDialog locationId={locationId} />
+          <CloseDayDialog locationId={locationId} />
+        </div>
       </div>
       <Tabs defaultValue="open" className="flex flex-col gap-4">
         <TabsList className="self-start">
@@ -122,6 +126,9 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
           <TabsTrigger value="receipts" data-testid="checkout-tab-receipts">
             {t('fiscal.receipts.tab')}
           </TabsTrigger>
+          <TabsTrigger value="closings" data-testid="checkout-tab-closings">
+            {t('fiscal.closing.tab')}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="open">
           <OpenTables locationId={locationId} />
@@ -134,6 +141,9 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
         </TabsContent>
         <TabsContent value="receipts">
           <TillReceipts locationId={locationId} />
+        </TabsContent>
+        <TabsContent value="closings">
+          <TillClosings locationId={locationId} />
         </TabsContent>
       </Tabs>
       <CheckDialog checkId={open} onClose={() => setOpen(null)} />

@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/require-await -- the fake answers at once but keeps the async shape of the real client, so a refusal is a rejected promise like fiskaly's. */
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  type DsfinvkCashRegister,
+  type DsfinvkClosing,
+  type DsfinvkExport,
   type FiskalyApi,
   type FiskalyCredentials,
   FiskalyError,
@@ -25,6 +28,10 @@ export class FakeFiskaly implements FiskalyApi {
   >();
   private readonly clients = new Map<string, TssClient>();
   private readonly txs = new Map<string, Transaction>();
+  /** DSFinV-K (ADR 0092): registers by client id, closings and exports by id. */
+  readonly cashRegisters = new Map<string, DsfinvkCashRegister>();
+  readonly closings = new Map<string, DsfinvkClosing>();
+  private readonly exports = new Map<string, DsfinvkExport & { polls: number }>();
 
   /** A key the fake accepts without creating it (e.g. Durby's own, for shared mode). */
   registerKey(key: string, secret: string): void {
@@ -208,6 +215,55 @@ export class FakeFiskaly implements FiskalyApi {
     }
     this.txs.set(key, next);
     return next;
+  }
+
+  async upsertCashRegister(
+    as: FiskalyCredentials,
+    clientId: string,
+    body: DsfinvkCashRegister,
+  ): Promise<void> {
+    this.guard('upsertCashRegister', as);
+    if (!this.tss.has(body.cash_register_type.tss_id))
+      throw new FiskalyError('fiskaly answered 400', 400, 'E_TSS_NOT_FOUND', false);
+    this.cashRegisters.set(clientId, body);
+  }
+
+  async insertCashPointClosing(
+    as: FiskalyCredentials,
+    closingId: string,
+    body: DsfinvkClosing,
+  ): Promise<void> {
+    this.guard('insertCashPointClosing', as);
+    if (!this.cashRegisters.has(body.client_id))
+      throw new FiskalyError('fiskaly answered 400', 400, 'E_CASH_REGISTER_NOT_FOUND', false);
+    const existing = this.closings.get(closingId);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(body))
+      throw new FiskalyError('fiskaly answered 409', 409, 'E_CONFLICT', false);
+    this.closings.set(closingId, body);
+  }
+
+  /** The export is ready on the second read (fiskaly needs seconds to an hour). */
+  async triggerExport(as: FiskalyCredentials, exportId: string): Promise<DsfinvkExport> {
+    this.guard('triggerExport', as);
+    const existing = this.exports.get(exportId) ?? { _id: exportId, state: 'PENDING', polls: 0 };
+    this.exports.set(exportId, existing);
+    return { _id: existing._id, state: existing.state };
+  }
+
+  async getExport(as: FiskalyCredentials, exportId: string): Promise<DsfinvkExport> {
+    this.guard('getExport', as);
+    const e = this.exports.get(exportId);
+    if (!e) throw new FiskalyError('fiskaly answered 404', 404, 'E_EXPORT_NOT_FOUND', false);
+    e.polls += 1;
+    if (e.polls >= 1) e.state = 'COMPLETED';
+    return { _id: e._id, state: e.state };
+  }
+
+  async downloadExport(as: FiskalyCredentials, exportId: string): Promise<Buffer> {
+    this.guard('downloadExport', as);
+    if (this.exports.get(exportId)?.state !== 'COMPLETED')
+      throw new FiskalyError('fiskaly answered 409', 409, 'E_EXPORT_NOT_READY', false);
+    return Buffer.from(`dsfinvk-export-${exportId}`);
   }
 
   private find(tssId: string) {

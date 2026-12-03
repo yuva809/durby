@@ -86,6 +86,89 @@ export interface ApiKey {
   secret?: string;
 }
 
+/**
+ * fiskaly DSFinV-K API v1 (ADR 0092), from its OpenAPI spec (dsfinvk.fiskaly.com/api/v1/_spec.json). Amounts are
+ * JSON numbers there, unlike SIGN DE.
+ */
+export interface DsfinvkCashRegister {
+  cash_register_type: { type: 'MASTER'; tss_id: string };
+  brand: string;
+  model: string;
+  software: { brand: string; version?: string };
+  base_currency_code: 'EUR';
+}
+export interface DsfinvkVatAmount {
+  vat_definition_export_id: number;
+  incl_vat: number;
+  excl_vat: number;
+  vat: number;
+}
+export type DsfinvkPaymentType = 'Bar' | 'Unbar';
+export interface DsfinvkPayment {
+  type: DsfinvkPaymentType;
+  currency_code: 'EUR';
+  amount: number;
+}
+export type DsfinvkBusinessCase = 'Umsatz' | 'Einzahlung' | 'Auszahlung';
+export interface DsfinvkTransaction {
+  head: {
+    type: 'Beleg' | 'AVTransfer' | 'AVBestellung' | 'AVTraining' | 'AVBelegstorno';
+    storno: boolean;
+    number: number;
+    timestamp_start: number;
+    timestamp_end: number;
+    user?: { user_export_id: string };
+    tx_id?: string;
+    transaction_export_id: string;
+    closing_client_id: string;
+  };
+  data: {
+    full_amount_incl_vat: number;
+    payment_types: DsfinvkPayment[];
+    amounts_per_vat_id: DsfinvkVatAmount[];
+    lines: {
+      business_case: { type: DsfinvkBusinessCase; amounts_per_vat_id: DsfinvkVatAmount[] };
+      storno: boolean;
+      text: string;
+      lineitem_export_id: string;
+    }[];
+  };
+  security: { tss_tx_id: string } | { error_message: string };
+}
+export interface DsfinvkClosing {
+  client_id: string;
+  cash_point_closing_export_id: number;
+  head: {
+    business_date: string;
+    first_transaction_export_id: string;
+    last_transaction_export_id: string;
+    export_creation_date: number;
+  };
+  cash_statement: {
+    business_cases: { type: DsfinvkBusinessCase; amounts_per_vat_id: DsfinvkVatAmount[] }[];
+    payment: {
+      full_amount: number;
+      cash_amount: number;
+      cash_amounts_by_currency: { currency_code: 'EUR'; amount: number }[];
+      payment_types: DsfinvkPayment[];
+    };
+  };
+  transactions: DsfinvkTransaction[];
+}
+export type DsfinvkExportState =
+  | 'PENDING'
+  | 'WORKING'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+  | 'DELETED'
+  | 'ERROR';
+export interface DsfinvkExport {
+  _id: string;
+  state: DsfinvkExportState;
+  error?: { code?: string; message?: string };
+}
+
 /** What Durby needs from fiskaly; the real HTTP client and the test fake both implement it. */
 export interface FiskalyApi {
   createOrganization(input: {
@@ -127,6 +210,26 @@ export interface FiskalyApi {
     revision: number,
     body: TxRequest,
   ): Promise<Transaction>;
+
+  /** DSFinV-K (ADR 0092): the till as a cash register (its client id), linked to its TSS. Upsert. */
+  upsertCashRegister(
+    as: FiskalyCredentials,
+    clientId: string,
+    body: DsfinvkCashRegister,
+  ): Promise<void>;
+  /** Uploads a day's closing; the same id again answers the same. */
+  insertCashPointClosing(
+    as: FiskalyCredentials,
+    closingId: string,
+    body: DsfinvkClosing,
+  ): Promise<void>;
+  triggerExport(
+    as: FiskalyCredentials,
+    exportId: string,
+    range: { business_date_start: string; business_date_end: string },
+  ): Promise<DsfinvkExport>;
+  getExport(as: FiskalyCredentials, exportId: string): Promise<DsfinvkExport>;
+  downloadExport(as: FiskalyCredentials, exportId: string): Promise<Buffer>;
 }
 
 /** A fiskaly answer Durby can't go on with; `retryable` for network errors, 5xx and 429. */

@@ -1,7 +1,7 @@
 # Fiscal module (TSE, payments, receipts)
 
 German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090-fiskaly-tse.md),
-[ADR 0091](../adr/0091-fiscal-storno-cash-training.md)). Steps 1 and 2 of 3.
+[ADR 0091](../adr/0091-fiscal-storno-cash-training.md), [ADR 0092](../adr/0092-fiscal-closing-dsfinvk.md)).
 
 ## Setup (Settings → Fiscal (TSE))
 
@@ -35,6 +35,16 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
 - **Outages**: `GET /api/v1/fiscal/transactions` (pending or refused) and `POST /api/v1/fiscal/transactions/:id/retry`
   (`platform.settings.manage`), in Settings → Fiscal.
 
+## Daily closing and DSFinV-K (step 3)
+
+- **Close day**: `POST /api/v1/fiscal/closings { locationId }` (`pos.bills.print`): everything since the last closing
+  of the till; answers the Z-Bon (totals per VAT rate and payment type, cash in/out, stornos, receipt range) and
+  uploads the DSFinV-K cash point closing to fiskaly (retried). `GET /api/v1/fiscal/closings?locationId=`,
+  `GET /api/v1/fiscal/closings/:id`. Counter: "Close day" and the Closings tab.
+- **Export**: `POST /api/v1/fiscal/exports { locationId, from, to }`, `GET /api/v1/fiscal/exports?locationId=`,
+  `GET /api/v1/fiscal/exports/:id/file` (tar), `platform.settings.manage`, in Settings → Fiscal.
+- Optional server setting `FISKALY_DSFINVK_URL` (default `https://dsfinvk.fiskaly.com/api/v1`).
+
 ## Receipt (80 mm)
 
 Operator name, location and address; receipt and guest check numbers; items; total and VAT per rate (net, tax,
@@ -44,7 +54,9 @@ algorithm, signature value; QR code from fiskaly's `qr_code_data`.
 ## Data
 
 `fiscal_units`, `fiscal_transactions` (frozen once signed), `pos_receipts`, `pos_payments` and `pos_cash_movements`
-(append-only); RLS on all. Errors: `fiscal.not_configured`, `fiscal.location_not_found`, `fiscal.address_missing`, `fiscal.not_ready`,
+(append-only), `fiscal_closings` (frozen except the upload state), `fiscal_exports`; RLS on all. Errors: `fiscal.not_configured`, `fiscal.location_not_found`, `fiscal.address_missing`, `fiscal.not_ready`,
 `fiscal.check_not_found`, `fiscal.check_paid`, `fiscal.check_cancelled`, `fiscal.payment_mismatch`,
-`fiscal.receipt_not_found`, `fiscal.receipt_cancelled`, `fiscal.cannot_cancel`, `fiscal.transaction_not_found`.
-Audit: `fiscal.unit.enabled`, `pos.receipt.created`, `pos.receipt.cancelled`, `pos.cash_movement.created`.
+`fiscal.receipt_not_found`, `fiscal.receipt_cancelled`, `fiscal.cannot_cancel`, `fiscal.transaction_not_found`, `fiscal.closing_unsigned`, `fiscal.closing_empty`,
+`fiscal.closing_not_found`, `fiscal.export_not_found`, `fiscal.export_not_ready`.
+Audit: `fiscal.unit.enabled`, `pos.receipt.created`, `pos.receipt.cancelled`, `pos.cash_movement.created`, `fiscal.closing.created`,
+`fiscal.export.requested`.

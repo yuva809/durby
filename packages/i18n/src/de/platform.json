@@ -1157,5 +1157,13 @@
   "platform.audit.entities.posCashMovement": "Einlage/Entnahme",
   "platform.audit.fields.direction": "Richtung",
   "platform.audit.fields.training": "Training",
-  "platform.audit.fields.cancelsReceiptId": "Stornierter Beleg"
+  "platform.audit.fields.cancelsReceiptId": "Stornierter Beleg",
+  "platform.audit.actions.fiscalClosingCreated": "Tagesabschluss (Z-Bon)",
+  "platform.audit.actions.fiscalExportRequested": "DSFinV-K-Export angefordert",
+  "platform.audit.entities.fiscalClosing": "Tagesabschluss",
+  "platform.audit.entities.fiscalExport": "DSFinV-K-Export",
+  "platform.audit.fields.businessDate": "Geschäftstag",
+  "platform.audit.fields.receiptCount": "Belege",
+  "platform.audit.fields.from": "Von",
+  "platform.audit.fields.to": "Bis"
 }

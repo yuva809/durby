@@ -87,6 +87,8 @@ describe('TENANT_MODELS', () => {
       'Brand',
       'DiningArea',
       'DiningTable',
+      'FiscalClosing',
+      'FiscalExport',
       'FiscalTransaction',
       'FiscalUnit',
       'GuestMarketingConsent',

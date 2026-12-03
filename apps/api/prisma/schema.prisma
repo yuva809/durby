@@ -178,6 +178,8 @@ model Organization {
 
   fiscalUnits        FiscalUnit[]
   fiscalTransactions FiscalTransaction[]
+  fiscalClosings     FiscalClosing[]
+  fiscalExports      FiscalExport[]
   posReceipts        PosReceipt[]
   posCashMovements   PosCashMovement[]
   posPayments        PosPayment[]
@@ -2975,6 +2977,8 @@ model FiscalUnit {
   clientSerial          String              @map("client_serial")
   lastError             String?             @map("last_error")
   readyAt               DateTime?           @map("ready_at") @db.Timestamptz(6)
+  /// When the till was registered as a DSFinV-K cash register at fiskaly (ADR 0092).
+  cashRegisterAt        DateTime?           @map("cash_register_at") @db.Timestamptz(6)
   createdByUserId       String              @map("created_by_user_id") @db.Uuid
   createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2983,6 +2987,8 @@ model FiscalUnit {
   transactions          FiscalTransaction[]
   receipts              PosReceipt[]
   cashMovements         PosCashMovement[]
+  closings              FiscalClosing[]
+  exports               FiscalExport[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, locationId])
@@ -3044,6 +3050,7 @@ model FiscalTransaction {
   unit               FiscalUnit             @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   receipt            PosReceipt?
   cashMovement       PosCashMovement?
+  closings           FiscalClosing[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, kind, sourceId])
@@ -3057,6 +3064,75 @@ enum PosPaymentMethod {
   card
 
   @@map("pos_payment_method")
+}
+
+enum FiscalClosingState {
+  /// Saved; being uploaded to fiskaly DSFinV-K (retried).
+  pending
+  uploaded
+  /// fiskaly refused it for good (last_error).
+  failed
+
+  @@map("fiscal_closing_state")
+}
+
+/// A day's closing (Kassenabschluss, Z-Bon) of one till (ADR 0092): every TSE transaction after the previous closing,
+/// with the DSFinV-K payload uploaded to fiskaly. Its content never changes (trigger fiscal_closings_frozen).
+model FiscalClosing {
+  id                String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId          String             @map("tenant_id") @db.Uuid
+  unitId            String             @map("unit_id") @db.Uuid
+  /// Per till: 1, 2, 3 … (DSFinV-K cash_point_closing_export_id; printed Z-1, Z-2 …).
+  number            Int
+  businessDate      DateTime           @map("business_date") @db.Date
+  /// The last TSE transaction it covers (uuidv7 order); the next closing starts after it.
+  lastTransactionId String?            @map("last_transaction_id") @db.Uuid
+  /// What the Z-Bon prints: sums per VAT rate and payment type, cash in/out, storno, counts, receipt range.
+  totals            Json
+  /// The DSFinV-K cash point closing as sent to fiskaly.
+  payload           Json
+  state             FiscalClosingState @default(pending)
+  attempts          Int                @default(0)
+  lastError         String?            @map("last_error")
+  uploadedAt        DateTime?          @map("uploaded_at") @db.Timestamptz(6)
+  createdByUserId   String             @map("created_by_user_id") @db.Uuid
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization      Organization       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unit              FiscalUnit         @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lastTransaction   FiscalTransaction? @relation(fields: [tenantId, lastTransactionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId, number])
+  @@index([tenantId, state])
+  @@map("fiscal_closings")
+}
+
+enum FiscalExportState {
+  pending
+  ready
+  failed
+
+  @@map("fiscal_export_state")
+}
+
+/// A DSFinV-K export requested at fiskaly for the tax office (ADR 0092); its id is fiskaly's export id.
+model FiscalExport {
+  id                String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId          String            @map("tenant_id") @db.Uuid
+  unitId            String            @map("unit_id") @db.Uuid
+  dateFrom          DateTime          @map("date_from") @db.Date
+  dateTo            DateTime          @map("date_to") @db.Date
+  state             FiscalExportState @default(pending)
+  lastError         String?           @map("last_error")
+  requestedByUserId String            @map("requested_by_user_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization      Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unit              FiscalUnit        @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, createdAt])
+  @@map("fiscal_exports")
 }
 
 enum PosReceiptKind {
