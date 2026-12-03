@@ -109,7 +109,7 @@ export interface DsfinvkPayment {
   currency_code: 'EUR';
   amount: number;
 }
-export type DsfinvkBusinessCase = 'Umsatz' | 'Einzahlung' | 'Auszahlung';
+export type DsfinvkBusinessCase = 'Umsatz' | 'TrinkgeldAN' | 'Einzahlung' | 'Auszahlung';
 export interface DsfinvkTransaction {
   head: {
     type: 'Beleg' | 'AVTransfer' | 'AVBestellung' | 'AVTraining' | 'AVBelegstorno';
@@ -156,13 +156,7 @@ export interface DsfinvkClosing {
   transactions: DsfinvkTransaction[];
 }
 export type DsfinvkExportState =
-  | 'PENDING'
-  | 'WORKING'
-  | 'COMPLETED'
-  | 'CANCELLED'
-  | 'EXPIRED'
-  | 'DELETED'
-  | 'ERROR';
+  'PENDING' | 'WORKING' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED' | 'DELETED' | 'ERROR';
 export interface DsfinvkExport {
   _id: string;
   state: DsfinvkExportState;

@@ -14,6 +14,9 @@ import {
   FiskalyHttpClient,
 } from './fiskaly.client';
 import { SecretBox } from './secret-box';
+import { PublicReceiptController } from './public-receipt.controller';
+import { ReceiptLinkService } from './receipt-link.service';
+import { RefundService } from './refund.service';
 import { TillService } from './till.service';
 
 /**
@@ -21,7 +24,7 @@ import { TillService } from './till.service';
  * and FISCAL_ENCRYPTION_KEY the client is null and the module answers "not configured"; tests provide the fake.
  */
 @Module({
-  controllers: [FiscalController],
+  controllers: [FiscalController, PublicReceiptController],
   providers: [
     {
       provide: FISKALY,
@@ -60,6 +63,8 @@ import { TillService } from './till.service';
     CheckoutService,
     TillService,
     ClosingService,
+    RefundService,
+    ReceiptLinkService,
   ],
   exports: [FiscalSetupService, FiscalSigner, FiscalHandlers, FISKALY, FISCAL_SECRETS],
 })

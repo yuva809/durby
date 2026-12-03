@@ -127,6 +127,7 @@ describe('TENANT_MODELS', () => {
       'PosPrinterCommand',
       'PosPrinterStation',
       'PosReceipt',
+      'PosReceiptLink',
       'PosTicketPlacement',
       'PosTicketStatusChange',
       'PriceRule',

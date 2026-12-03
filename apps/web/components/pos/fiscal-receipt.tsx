@@ -65,6 +65,14 @@ export function FiscalReceipt({
           {receipt.reason && <p>{receipt.reason}</p>}
         </div>
       )}
+      {receipt.refunds && (
+        <div className="text-center" data-testid="fiscal-receipt-refund">
+          <p className="text-sm font-bold">
+            {t('fiscal.receipt.refund', { number: receipt.refunds })}
+          </p>
+          {receipt.reason && <p>{receipt.reason}</p>}
+        </div>
+      )}
       <p>
         {t('fiscal.receipt.number')}: {receipt.number}
       </p>
@@ -103,6 +111,12 @@ export function FiscalReceipt({
           </span>
         </div>
       ))}
+      {Number(receipt.tip) !== 0 && (
+        <div className="flex justify-between" data-testid="fiscal-receipt-tip">
+          <span>{t('fiscal.receipt.tip')}</span>
+          <span className="tabular-nums">{money(receipt.tip)}</span>
+        </div>
+      )}
       <hr className="my-2 border-dashed border-foreground" />
       {receipt.payments.map((p, i) => (
         <div key={i} className="flex justify-between">

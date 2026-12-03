@@ -58,9 +58,11 @@ export function ClosingReceipt({ closing }: { closing: Closing }) {
       {row(t('fiscal.receipt.method.card'), money(s.card))}
       {row(t('fiscal.cash.in'), money(s.cashIn))}
       {row(t('fiscal.cash.out'), money(s.cashOut))}
+      {row(t('fiscal.closing.tips'), money(s.tips))}
       <hr className="my-2 border-dashed border-foreground" />
       {row(t('fiscal.closing.saleCount'), String(s.receiptCount))}
       {row(t('fiscal.closing.storno', { count: s.stornoCount }), money(s.stornoGross))}
+      {row(t('fiscal.closing.refunds', { count: s.refundCount }), money(s.refundGross))}
       {row(t('fiscal.closing.trainingCount'), String(s.trainingCount))}
       <hr className="my-2 border-dashed border-foreground" />
       <div className="break-all">

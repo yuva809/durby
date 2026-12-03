@@ -32,4 +32,4 @@ request. fiskaly offers this as its DSFinV-K API v1 (`https://dsfinvk.fiskaly.co
 ## Next steps
 
 - Item-level lines (article, quantity, price) and storno references to the original transaction.
-- Partial refunds, tips, vouchers.
+- Partial refunds and tips: done in [ADR 0093](0093-fiscal-refunds-tips-links-elster.md); vouchers still open.

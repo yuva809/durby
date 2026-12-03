@@ -35,10 +35,13 @@ export class FiscalHandlers {
       orderBy: { id: 'asc' },
     });
     if (lines.length === 0) return;
+    // The ticket's own quantities; a void takes them back, so it is signed negative (ADR 0093).
+    const sign = payload.kind === 'void' ? -1 : 1;
+    const sent = new Map(payload.lines.map((l) => [l.lineId, l.quantity]));
     const schema: OrderSchema = {
       order: {
         line_items: lines.map((l) => ({
-          quantity: new Decimal(l.quantity).toFixed(3),
+          quantity: new Decimal(sign * Math.abs(sent.get(l.id) ?? l.quantity)).toFixed(3),
           text: l.productName.slice(0, 100),
           price_per_unit: new Decimal(l.unitPrice.toFixed(2)).toFixed(2),
         })),

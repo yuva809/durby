@@ -34,6 +34,7 @@ const SALE: ReceiptSummary = {
   gross: '17.60',
   createdAt: '2026-12-03T12:00:00.000Z',
   cancelledBy: null,
+  refunded: '0.00',
 };
 
 const STORNO: Receipt = {
@@ -45,6 +46,9 @@ const STORNO: Receipt = {
   cancels: 'RE-2026-000001',
   reason: 'Wrong table',
   cancelledBy: null,
+  refunds: null,
+  refundedBy: [],
+  tip: '0.00',
   locationId: LOCATION,
   operatorName: 'Bistro GmbH',
   locationName: 'Mitte',
