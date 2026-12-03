@@ -12,6 +12,8 @@ import {
   posOrderClosedV1,
   posOrderOpenedV1,
   posOrderUpdatedV1,
+  fiscalClosingUploadV1,
+  fiscalTransactionRetryV1,
 } from './pos';
 import {
   reservationsReservationCreatedV1,
@@ -63,6 +65,14 @@ export const EVENTS = {
   'reservations.reservation.status_changed': {
     current: 1,
     versions: { 1: reservationsReservationStatusChangedV1 },
+  },
+  'fiscal.closing.upload': {
+    current: 1,
+    versions: { 1: fiscalClosingUploadV1 },
+  },
+  'fiscal.transaction.retry': {
+    current: 1,
+    versions: { 1: fiscalTransactionRetryV1 },
   },
   'reservations.pending.expiry_due': {
     current: 1,

@@ -5,15 +5,17 @@ import {
   type CheckSummary,
   type GuestCheck,
   type LocationSummary,
+  type Receipt,
 } from '@durby/shared';
 import Link from 'next/link';
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
 import { loadBillLayout, loadFloor } from '../../lib/pos/api';
 import { cancelBill, loadCheck, loadChecks } from '../../lib/pos/bills';
 import { printAs } from '../../lib/pos/print';
+import { qrDataUrl } from '../../lib/pos/qr';
 import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
@@ -31,7 +33,11 @@ import { Select } from '../ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { Loaded, NoAccess } from '../users/common';
 import { CheckReceipt } from './check-receipt';
+import { FiscalReceipt } from './fiscal-receipt';
 import { PrintRoot } from './kitchen-ticket';
+import { PayCheck } from './pay-check';
+import { CloseDayDialog, TillClosings } from './till-closings';
+import { CashMovementDialog, TillReceipts } from './till-receipts';
 import { MoneyProvider, useMoney } from './money';
 
 /**
@@ -101,6 +107,10 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
             </Select>
           </div>
         )}
+        <div className="flex flex-wrap gap-2">
+          <CashMovementDialog locationId={locationId} />
+          <CloseDayDialog locationId={locationId} />
+        </div>
       </div>
       <Tabs defaultValue="open" className="flex flex-col gap-4">
         <TabsList className="self-start">
@@ -113,6 +123,12 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
           <TabsTrigger value="history" data-testid="checkout-tab-history">
             {t('pos.checkout.tabs.history')}
           </TabsTrigger>
+          <TabsTrigger value="receipts" data-testid="checkout-tab-receipts">
+            {t('fiscal.receipts.tab')}
+          </TabsTrigger>
+          <TabsTrigger value="closings" data-testid="checkout-tab-closings">
+            {t('fiscal.closing.tab')}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="open">
           <OpenTables locationId={locationId} />
@@ -122,6 +138,12 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
         </TabsContent>
         <TabsContent value="history">
           <History locationId={locationId} onOpen={setOpen} />
+        </TabsContent>
+        <TabsContent value="receipts">
+          <TillReceipts locationId={locationId} />
+        </TabsContent>
+        <TabsContent value="closings">
+          <TillClosings locationId={locationId} />
         </TabsContent>
       </Tabs>
       <CheckDialog checkId={open} onClose={() => setOpen(null)} />
@@ -350,12 +372,26 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
   const locationId = check.status === 'ready' ? check.data.locationId : null;
   const [layout] = useResource(locationId, () => loadBillLayout(store, locationId!));
   const [printing, setPrinting] = useState<{ check: GuestCheck; seq: number } | null>(null);
+  // A paid check's signed receipt to print (ADR 0090).
+  const [receiptPrint, setReceiptPrint] = useState<{
+    receipt: Receipt;
+    qrUrl: string | null;
+    seq: number;
+  } | null>(null);
+  const canPay = session?.activePermissions.includes('pos.bills.print') ?? false;
+  // The QR code is drawn first, so the printout has it (printing starts as soon as the receipt renders).
+  const printReceipt = useCallback((receipt: Receipt) => {
+    const code = receipt.tse?.qrCodeData;
+    void (code ? qrDataUrl(code) : Promise.resolve(null)).then((qrUrl) =>
+      setReceiptPrint((prev) => ({ receipt, qrUrl, seq: (prev?.seq ?? 0) + 1 })),
+    );
+  }, []);
   const organizationName =
     session?.organizations.find((o) => o.id === session.activeOrganizationId)?.name ?? '';
   const canCancel = session?.activePermissions.includes('pos.bills.cancel') ?? false;
   useEffect(() => {
-    if (printing) printAs(organizationName);
-  }, [printing, organizationName]);
+    if (printing || receiptPrint) printAs(organizationName);
+  }, [printing, receiptPrint, organizationName]);
   const layoutData = layout.status === 'ready' ? layout.data : null;
 
   return (
@@ -389,10 +425,18 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
                   {t('pos.checkout.reprint')}
                 </Button>
               </div>
+              {canPay && !data.cancelled && <PayCheck check={data} onPrint={printReceipt} />}
             </div>
           )}
         </Loaded>
-        {printing && (
+        {receiptPrint && (
+          <PrintRoot>
+            <div key={`r${receiptPrint.seq}`} data-testid="printed-receipt">
+              <FiscalReceipt receipt={receiptPrint.receipt} qrUrl={receiptPrint.qrUrl} />
+            </div>
+          </PrintRoot>
+        )}
+        {!receiptPrint && printing && (
           <PrintRoot>
             <div key={printing.seq} data-testid="printed-bill">
               <CheckReceipt

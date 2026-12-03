@@ -52,6 +52,11 @@ export const AUDIT_ENTITY_TYPES = [
   'stock_request',
   'vendor_invoice',
   'stock_count',
+  'fiscal_unit',
+  'pos_receipt',
+  'pos_cash_movement',
+  'fiscal_closing',
+  'fiscal_export',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
@@ -366,6 +371,38 @@ export const AUDIT_ACTIONS = {
   'inventory.vendor_invoice.line_corrected': {
     entityType: 'vendor_invoice',
     label: 'inventory.audit.actions.vendorInvoiceLineCorrected',
+  },
+  'pos.receipt.created': {
+    entityType: 'pos_receipt',
+    label: 'platform.audit.actions.posReceiptCreated',
+  },
+  'pos.receipt.cancelled': {
+    entityType: 'pos_receipt',
+    label: 'platform.audit.actions.posReceiptCancelled',
+  },
+  'pos.receipt.refunded': {
+    entityType: 'pos_receipt',
+    label: 'platform.audit.actions.posReceiptRefunded',
+  },
+  'pos.receipt.link_created': {
+    entityType: 'pos_receipt',
+    label: 'platform.audit.actions.posReceiptLinkCreated',
+  },
+  'pos.cash_movement.created': {
+    entityType: 'pos_cash_movement',
+    label: 'platform.audit.actions.posCashMovementCreated',
+  },
+  'fiscal.closing.created': {
+    entityType: 'fiscal_closing',
+    label: 'platform.audit.actions.fiscalClosingCreated',
+  },
+  'fiscal.export.requested': {
+    entityType: 'fiscal_export',
+    label: 'platform.audit.actions.fiscalExportRequested',
+  },
+  'fiscal.unit.enabled': {
+    entityType: 'fiscal_unit',
+    label: 'platform.audit.actions.fiscalUnitEnabled',
   },
   'inventory.stock_count.started': {
     entityType: 'stock_count',
@@ -773,6 +810,8 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'packCount',
     'packSize',
     'packUnit',
+    'barcodes',
+    'tracksLots',
     'archivedAt',
   ],
   /** `factor`: decimal string, base units per unit. */
@@ -862,4 +901,21 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'documentId',
   ],
   stock_count: ['id', 'number', 'status', 'warehouseId', 'lineCount', 'documentId'],
+  fiscal_unit: ['id', 'locationId', 'state'],
+  pos_receipt: [
+    'id',
+    'number',
+    'guestCheckId',
+    'gross',
+    'paymentCount',
+    'training',
+    'cancelsReceiptId',
+    'refundsReceiptId',
+    'tip',
+    'reason',
+    'expiresAt',
+  ],
+  pos_cash_movement: ['id', 'locationId', 'direction', 'amount', 'reason'],
+  fiscal_closing: ['id', 'locationId', 'number', 'businessDate', 'gross', 'receiptCount'],
+  fiscal_export: ['id', 'locationId', 'from', 'to'],
 } as const satisfies Record<AuditEntityType, readonly string[]>;

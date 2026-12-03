@@ -25,6 +25,8 @@ const item = (id: string, name: string, extra: Partial<StockItem> = {}): StockIt
   packCount: null,
   packSize: null,
   packUnit: null,
+  barcodes: [],
+  tracksLots: false,
   archivedAt: null,
   ...extra,
 });

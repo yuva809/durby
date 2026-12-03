@@ -42,6 +42,12 @@ export function authRateLimits(config: AppConfig) {
       limit: config.RATE_LIMIT_REFRESH_IP * 50,
       windowMs: MIN,
     },
+    /** Digital receipt links (ADR 0093): per client address. */
+    publicReceiptIp: {
+      name: 'fiscal.receipt.ip',
+      limit: config.RATE_LIMIT_REFRESH_IP * 5,
+      windowMs: MIN,
+    },
     publicMenuIp: {
       name: 'pos.menu.ip',
       limit: config.RATE_LIMIT_REFRESH_IP * 5,

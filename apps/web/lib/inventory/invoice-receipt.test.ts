@@ -30,6 +30,8 @@ const item = (n: number, name: string, sku: string | null, extra: Partial<StockI
     packCount: null,
     packSize: null,
     packUnit: null,
+    barcodes: [],
+    tracksLots: false,
     archivedAt: null,
     ...extra,
   }) satisfies StockItem;

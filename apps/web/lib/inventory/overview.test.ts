@@ -48,6 +48,8 @@ const item = (n: number, name: string, categoryId: string | null, extra: Partial
     packCount: null,
     packSize: null,
     packUnit: null,
+    barcodes: [],
+    tracksLots: false,
     archivedAt: null,
     ...extra,
   }) satisfies StockItem;
@@ -70,6 +72,7 @@ const level = (itemId: string, warehouseId: string, quantity: string, value: str
     value,
     low,
     expiresOn: null,
+    packCount: null,
   }) satisfies StockLevel;
 const LEVELS = [
   level(BASMATI.id, 'w1', '10.500', '21.00'),

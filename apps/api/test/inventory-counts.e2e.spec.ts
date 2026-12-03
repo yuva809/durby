@@ -243,4 +243,84 @@ describe('inventory: stock counts', () => {
     );
     await get(s.owner, `/counts/${uuidv7()}`).expect(404);
   });
+
+  it('receives and transfers in the item’s own cases (ADR 0087)', async () => {
+    const s = await setup();
+    // 2 cases of 12 at 6.00 a case: 24 pieces at 0.50.
+    await send(s.owner, 'post', '/receipts', {
+      warehouseId: s.far,
+      lines: [{ itemId: s.cola, quantity: '2', unitCost: '6', inPacks: true }],
+    }).expect(201);
+    expect(
+      stockLevelListResponseSchema
+        .parse((await get(s.owner, `/stock?warehouseId=${s.far}`).expect(200)).body)
+        .data.find((l) => l.itemName === 'Cola'),
+    ).toMatchObject({ quantity: '24.000', averageCost: '0.5000' });
+    await send(s.owner, 'post', '/transfers', {
+      fromWarehouseId: s.far,
+      toWarehouseId: s.main,
+      lines: [{ itemId: s.cola, quantity: '1', inPacks: true }],
+    }).expect(201);
+    expect(await levels(s.owner, s.main)).toMatchObject({ Cola: '42.000' });
+    // Not for items without a pack count.
+    await send(s.owner, 'post', '/receipts', {
+      warehouseId: s.main,
+      lines: [{ itemId: s.tomatoes, quantity: '1', unitCost: '2', inPacks: true }],
+    }).expect(400);
+  });
+
+  describe('barcodes (ADR 0088)', () => {
+    const patch = (token: string, itemId: string, body: unknown) =>
+      withIdempotencyKey(
+        request(server).patch(`/api/v1/inventory/items/${itemId}`).auth(token, { type: 'bearer' }),
+      ).send(body as object);
+
+    it('stores piece and case codes, finds them, and keeps codes unique', async () => {
+      const s = await setup();
+      const item = stockItemSchema.parse(
+        (
+          await patch(s.owner, s.cola, {
+            barcodes: [{ code: '4006381333931' }, { code: '14006381333938', case: true }],
+          }).expect(200)
+        ).body,
+      );
+      expect(item.barcodes).toEqual([
+        { code: '14006381333938', case: true },
+        { code: '4006381333931', case: false },
+      ]);
+      expect((await get(s.owner, '/barcodes/14006381333938').expect(200)).body).toEqual({
+        itemId: s.cola,
+        itemName: 'Cola',
+        case: true,
+      });
+      await get(s.owner, '/barcodes/0000000000').expect(404);
+      await get(s.owner, '/barcodes/not%20a%20code').expect(404);
+      // Taken by Cola.
+      const taken = await patch(s.owner, s.tomatoes, {
+        barcodes: [{ code: '4006381333931' }],
+      }).expect(409);
+      expect(taken.body).toMatchObject({
+        code: 'inventory.barcode_taken',
+        details: { itemName: 'Cola' },
+      });
+      // A case code needs a pack count.
+      await patch(s.owner, s.tomatoes, { barcodes: [{ code: '12345678', case: true }] }).expect(
+        400,
+      );
+      // Replacing frees the old codes; another organization never sees them.
+      await patch(s.owner, s.cola, { barcodes: [] }).expect(200);
+      await patch(s.owner, s.tomatoes, { barcodes: [{ code: '4006381333931' }] }).expect(200);
+      const other = await setup();
+      await get(other.owner, '/barcodes/4006381333931').expect(404);
+      // Archived items are not found by their code.
+      await patch(s.owner, s.tomatoes, { archived: true }).expect(200);
+      await get(s.owner, '/barcodes/4006381333931').expect(404);
+    });
+
+    it('is read by those who see stock only', async () => {
+      const s = await setup();
+      const waiter = await memberToken(s.org, 'waiter');
+      await get(waiter, '/barcodes/4006381333931').expect(403);
+    });
+  });
 });

@@ -33,6 +33,8 @@ describe('event registry', () => {
       'reservations.reservation.created',
       'reservations.reservation.updated',
       'reservations.reservation.status_changed',
+      'fiscal.closing.upload',
+      'fiscal.transaction.retry',
       'reservations.pending.expiry_due',
       'reservations.reminder.due',
       'reservations.waitlist.changed',

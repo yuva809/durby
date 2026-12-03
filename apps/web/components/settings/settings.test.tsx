@@ -634,6 +634,30 @@ describe('LocationsPage', () => {
     ]);
   });
 
+  it('sets a location’s address (receipts and the TSE need it) and shows it', async () => {
+    signedInAs('owner');
+    api({
+      'GET /api/v1/locations': () => Response.json({ data: [L1] }),
+      [`PATCH /api/v1/locations/${L1.id}`]: () =>
+        Response.json({ ...L1, address: 'Hauptstraße 1, 10115 Berlin' }),
+    });
+    render(<LocationsPage />);
+    await userEvent.click(await screen.findByTestId('location-rename'));
+    await userEvent.type(
+      screen.getByTestId('location-address-input'),
+      'Hauptstraße 1, 10115 Berlin',
+    );
+    await userEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() => expect(screen.queryByTestId('location-name')).toBeNull());
+    expect(writes()).toEqual([
+      {
+        call: `PATCH /api/v1/locations/${L1.id}`,
+        body: { name: 'Main street', address: 'Hauptstraße 1, 10115 Berlin' },
+        key: ANY_KEY,
+      },
+    ]);
+  });
+
   it('is read-only for Admins (no platform.org.manage)', async () => {
     signedInAs('admin');
     api({ 'GET /api/v1/locations': () => Response.json({ data: [L1] }) });

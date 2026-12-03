@@ -46,6 +46,12 @@ x-api-env: &api-env
   WEB_PUSH_SUBJECT: ${WEB_PUSH_SUBJECT:-}
   # Emails about updates (stock requests, invoices, …). Off unless .env says "on" (ADR 0083); account emails always go.
   NOTIFICATION_EMAILS: ${NOTIFICATION_EMAILS:-off}
+  # fiskaly cloud TSE (ADR 0090): set all three in .env to switch fiscal signing on; empty = off.
+  FISKALY_API_KEY: ${FISKALY_API_KEY:-}
+  FISKALY_API_SECRET: ${FISKALY_API_SECRET:-}
+  FISCAL_ENCRYPTION_KEY: ${FISCAL_ENCRYPTION_KEY:-}
+  # Testing only: all locations under the key's own fiskaly organization (ADR 0090).
+  FISKALY_SHARED_ORGANIZATION: ${FISKALY_SHARED_ORGANIZATION:-false}
   # Durby staff and the admin portal (docs/platform/admin-portal.md, ADR 0017).
   STAFF_EMAIL_DOMAINS: ${STAFF_EMAIL_DOMAINS:-durby.tech}
 

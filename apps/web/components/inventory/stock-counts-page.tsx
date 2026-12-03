@@ -1,6 +1,12 @@
 'use client';
 
-import type { StockCount, StockCountLine, StockCountStatus, Warehouse } from '@durby/shared';
+import {
+  BARCODE_PATTERN,
+  type StockCount,
+  type StockCountLine,
+  type StockCountStatus,
+  type Warehouse,
+} from '@durby/shared';
 import { ArrowLeft, Check, ClipboardList, Download } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -11,6 +17,7 @@ import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
 import { downloadCsv } from '../../lib/csv';
 import { loadWarehouses } from '../../lib/inventory/api';
+import { lookupBarcode } from '../../lib/inventory/barcode';
 import {
   decideCount,
   loadCount,
@@ -29,6 +36,7 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 import { ConfirmAction, Loaded } from '../users/common';
+import { BarcodeScanButton } from './barcode-scanner';
 import { InventorySubPage } from './sub-page';
 
 const STATUS_LABEL = {
@@ -231,6 +239,31 @@ function Sheet({ count, onChange }: { count: StockCount; onChange: (c: StockCoun
         (l.sku ?? '').toLowerCase().includes(needle)),
   );
 
+  /** A scanned or typed barcode (ADR 0088): show the item's line and put the cursor in it (packs for a case). */
+  async function find(code: string) {
+    const r = await lookupBarcode(store, code);
+    if (!r.ok) {
+      setFailure(t(errorLabel(r.code)));
+      return;
+    }
+    const line = count.lines.find((l) => l.itemId === r.data.itemId);
+    if (!line) {
+      setFailure(t('inventory.errors.stockCountLineNotFound'));
+      return;
+    }
+    setFailure(null);
+    setQuery('');
+    setOnlyOpen(false);
+    const target = r.data.case && line.packCount !== null ? 'packs' : 'qty';
+    requestAnimationFrame(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        `[data-count-input="${line.itemId}:${target}"]`,
+      );
+      input?.scrollIntoView?.({ block: 'center' });
+      input?.focus();
+    });
+  }
+
   async function save(line: StockCountLine, packs: number | undefined, quantity: string | null) {
     let key = keys.current.get(line.itemId);
     if (!key) keys.current.set(line.itemId, (key = new ActionKey()));
@@ -253,7 +286,16 @@ function Sheet({ count, onChange }: { count: StockCount; onChange: (c: StockCoun
           aria-label={t('inventory.counts.search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // A hardware scanner types the code and Enter.
+            if (e.key === 'Enter' && BARCODE_PATTERN.test(query.trim()) && shown.length === 0) {
+              e.preventDefault();
+              void find(query.trim());
+            }
+          }}
+          data-testid="count-search"
         />
+        <BarcodeScanButton onCode={(code) => void find(code)} />
         <label className="flex shrink-0 items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -351,6 +393,7 @@ function SheetLine({
               })}
               placeholder={t('inventory.counts.packs', { count: line.packCount })}
               value={packs}
+              data-count-input={`${line.itemId}:packs`}
               onChange={(e) => setPacks(e.target.value.replace(/\D/g, ''))}
               onBlur={commit}
             />
@@ -364,6 +407,7 @@ function SheetLine({
           aria-label={t('inventory.counts.quantityOf', { item: line.itemName, unit: line.unit })}
           placeholder={line.unit}
           value={loose}
+          data-count-input={`${line.itemId}:qty`}
           onChange={(e) => setLoose(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {

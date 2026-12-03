@@ -8,6 +8,7 @@ import { sessionFixture } from '../../test/session-fixture';
 import { AttributesPage, parseValues, valuesProblem } from './attributes-page';
 import { BomsPage } from './boms-page';
 import { InventoryPage } from './inventory-page';
+import { LotsPage } from './lots-page';
 import { ProductionPage } from './production-page';
 import { UnitsPage } from './units-page';
 import { combinationCount, VariantsPage } from './variants-page';
@@ -52,9 +53,9 @@ const item = (
   archivedAt: null,
 });
 const TOMATOES = item(1, 'Tomatoes', 'kg');
-const OIL = item(2, 'Oil', 'l');
+const OIL = { ...item(2, 'Oil', 'l'), tracksLots: true };
 const SAUCE = item(3, 'Tomato sauce', 'l');
-const COLA = item(4, 'Cola', 'pc');
+const COLA = { ...item(4, 'Cola', 'pc'), packCount: 12 };
 const SHIRT = item(5, 'Shirt', 'pc');
 const SHIRT_S = item(6, 'Shirt · S', 'pc', { parent: SHIRT.id, values: ['S'] });
 const CASE = {
@@ -365,6 +366,88 @@ describe('Receive in a unit of measurement', () => {
         warehouseId: STORE.id,
         lines: [{ itemId: COLA.id, quantity: '2', unitCost: '12', unitId: CASE.id }],
       }),
+    );
+  });
+
+  it('receives in the item’s own case of 12 (ADR 0087)', async () => {
+    signedInAs('owner');
+    const writes = api({
+      'POST /api/v1/inventory/receipts': () =>
+        Response.json(document('GR-2026-000001', 'receipt'), { status: 201 }),
+    });
+    render(<InventoryPage tab="receive" />);
+    await userEvent.selectOptions(await screen.findByTestId('doc-item'), COLA.id);
+    const unit = screen.getByTestId('doc-unit');
+    expect(
+      within(unit)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['pc', 'Case (12)', 'cs']);
+    await userEvent.selectOptions(unit, 'pack');
+    expect(screen.getByText('1 case = 12 pc')).toBeTruthy();
+    await userEvent.type(screen.getByTestId('doc-quantity'), '2');
+    await userEvent.type(screen.getByTestId('doc-cost'), '6');
+    await userEvent.click(screen.getByTestId('doc-post'));
+    await waitFor(() =>
+      expect(writes[0]?.body).toMatchObject({
+        lines: [{ itemId: COLA.id, quantity: '2', unitCost: '6', inPacks: true }],
+      }),
+    );
+  });
+});
+
+describe('Lots (ADR 0089)', () => {
+  it('asks a lot and a best-before date for items that track lots', async () => {
+    signedInAs('owner');
+    const writes = api({
+      'POST /api/v1/inventory/receipts': () =>
+        Response.json(document('GR-2026-000001', 'receipt'), { status: 201 }),
+    });
+    render(<InventoryPage tab="receive" />);
+    await userEvent.selectOptions(await screen.findByTestId('doc-item'), TOMATOES.id);
+    expect(screen.queryByTestId('doc-lot')).toBeNull();
+    await userEvent.selectOptions(screen.getByTestId('doc-item'), OIL.id);
+    await userEvent.type(screen.getByTestId('doc-quantity'), '5');
+    await userEvent.type(screen.getByTestId('doc-cost'), '3');
+    await userEvent.type(screen.getByTestId('doc-lot'), 'L-77');
+    // No date yet: not sent.
+    await userEvent.click(screen.getByTestId('doc-post'));
+    expect(writes).toHaveLength(0);
+    await userEvent.type(screen.getByTestId('doc-expiry'), '2099-04-30');
+    await userEvent.click(screen.getByTestId('doc-post'));
+    await waitFor(() =>
+      expect(writes[0]?.body).toMatchObject({
+        lines: [{ itemId: OIL.id, quantity: '5', expiresOn: '2099-04-30', lotNumber: 'L-77' }],
+      }),
+    );
+  });
+
+  it('lists lots expiring soon, past ones marked', async () => {
+    signedInAs('owner');
+    const lot = (id: number, expiresOn: string | null, lotNumber: string | null) => ({
+      id: `0190a000-0000-7000-8000-0000000071${String(id).padStart(2, '0')}`,
+      warehouseId: STORE.id,
+      warehouseName: 'Main store',
+      itemId: OIL.id,
+      itemName: 'Oil',
+      unit: 'l',
+      lotNumber,
+      expiresOn,
+      quantity: '2.000',
+    });
+    api({
+      'GET /api/v1/inventory/lots': () =>
+        Response.json({ data: [lot(1, '2000-01-01', 'OLD'), lot(2, '2099-01-01', null)] }),
+    });
+    render(<LotsPage />);
+    const table = await screen.findByTestId('lots-table');
+    const rows = within(table).getAllByRole('row');
+    expect(rows[1]!.textContent).toContain('OLD');
+    expect(rows[1]!.textContent).toContain('Expired');
+    expect(rows[2]!.textContent).not.toContain('Expired');
+    expect(mockState.store.apiFetch).toHaveBeenCalledWith(
+      '/api/v1/inventory/lots?expiringWithinDays=14',
+      expect.anything(),
     );
   });
 });

@@ -157,6 +157,7 @@ describe('Inventory pages', () => {
       'inventory-variants',
       'inventory-attributes',
       'inventory-units',
+      'inventory-lots',
       'inventory-bom',
       'inventory-production',
     ]);

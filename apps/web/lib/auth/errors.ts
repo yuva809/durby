@@ -21,6 +21,7 @@ import type {
   SettingErrorCode,
   StaffErrorCode,
   VendorInvoiceErrorCode,
+  FiscalErrorCode,
 } from '@durby/shared';
 import type { LabelKey } from '@durby/i18n';
 
@@ -47,6 +48,7 @@ export type ApiErrorCode =
   | ReservationErrorCode
   | StaffErrorCode
   | VendorInvoiceErrorCode
+  | FiscalErrorCode
   | PlatformErrorCode;
 
 /** Label shown for each api error code (CLAUDE.md rule 3: no hardcoded UI text). */
@@ -144,6 +146,11 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'inventory.too_many_variants': 'inventory.errors.tooManyVariants',
   'inventory.bom_not_found': 'inventory.errors.bomNotFound',
   'inventory.bom_invalid': 'inventory.errors.bomInvalid',
+  'inventory.content_in_recipe': 'inventory.errors.contentInRecipe',
+  'inventory.barcode_taken': 'inventory.errors.barcodeTaken',
+  'inventory.expiry_required': 'inventory.errors.expiryRequired',
+  'inventory.item_has_stock': 'inventory.errors.itemHasStock',
+  'inventory.barcode_not_found': 'inventory.errors.barcodeNotFound',
   'inventory.stock_count_not_found': 'inventory.errors.stockCountNotFound',
   'inventory.stock_count_closed': 'inventory.errors.stockCountClosed',
   'inventory.stock_count_line_not_found': 'inventory.errors.stockCountLineNotFound',
@@ -241,6 +248,26 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'reservations.table_not_in_service': 'reservations.errors.tableNotInService',
   'reservations.busy': 'reservations.errors.busy',
   'reservations.guest_not_found': 'reservations.errors.guestNotFound',
+  'fiscal.not_configured': 'fiscal.errors.notConfigured',
+  'fiscal.location_not_found': 'fiscal.errors.locationNotFound',
+  'fiscal.address_missing': 'fiscal.errors.addressMissing',
+  'fiscal.not_ready': 'fiscal.errors.notReady',
+  'fiscal.check_not_found': 'fiscal.errors.checkNotFound',
+  'fiscal.check_paid': 'fiscal.errors.checkPaid',
+  'fiscal.check_cancelled': 'fiscal.errors.checkCancelled',
+  'fiscal.payment_mismatch': 'fiscal.errors.paymentMismatch',
+  'fiscal.receipt_not_found': 'fiscal.errors.receiptNotFound',
+  'fiscal.receipt_cancelled': 'fiscal.errors.receiptCancelled',
+  'fiscal.cannot_cancel': 'fiscal.errors.cannotCancel',
+  'fiscal.transaction_not_found': 'fiscal.errors.transactionNotFound',
+  'fiscal.closing_unsigned': 'fiscal.errors.closingUnsigned',
+  'fiscal.closing_empty': 'fiscal.errors.closingEmpty',
+  'fiscal.closing_not_found': 'fiscal.errors.closingNotFound',
+  'fiscal.export_not_found': 'fiscal.errors.exportNotFound',
+  'fiscal.export_not_ready': 'fiscal.errors.exportNotReady',
+  'fiscal.cannot_refund': 'fiscal.errors.cannotRefund',
+  'fiscal.refund_too_large': 'fiscal.errors.refundTooLarge',
+  'fiscal.receipt_link_not_found': 'fiscal.errors.receiptLinkNotFound',
   'staff.unauthenticated': 'staff.errors.unauthenticated',
   'staff.invalid_credentials': 'staff.errors.invalidCredentials',
   'staff.reauth_required': 'staff.errors.reauthRequired',

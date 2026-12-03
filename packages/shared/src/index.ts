@@ -66,5 +66,6 @@ export * from './api/feedback';
 export * from './api/stock-requests';
 export * from './api/vendor-invoices';
 export * from './api/inventory-counts';
+export * from './api/fiscal';
 export * from './api/workspace';
 export * from './api/notifications';

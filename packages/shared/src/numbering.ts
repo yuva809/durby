@@ -167,6 +167,15 @@ export const NUMBER_SERIES = {
     pattern: '{prefix}-{YYYY}-{seq:6}',
     resetPolicy: 'yearly',
   },
+  /** TSE-signed receipts of paid guest checks (ADR 0090). */
+  'pos.receipt': {
+    label: 'platform.numbering.series.posReceipt.name',
+    description: 'platform.numbering.series.posReceipt.description',
+    feature: 'pos',
+    prefix: 'RE',
+    pattern: '{prefix}-{YYYY}-{seq:6}',
+    resetPolicy: 'yearly',
+  },
   // docs/modules/reservations.md → Number series: the guest-facing booking reference.
   'reservations.booking': {
     label: 'platform.numbering.series.reservationsBooking.name',

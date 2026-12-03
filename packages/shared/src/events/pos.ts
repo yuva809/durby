@@ -66,3 +66,12 @@ export const posKitchenTicketStatusChangedV1 = z.strictObject({
   locationId: z.uuid(),
   status: z.enum(TICKET_STATUSES),
 });
+
+/**
+ * A fiscal transaction is due for another try at fiskaly (ADR 0090): written delayed (R2.0 `available_at`) when
+ * signing did not finish; the handler signs again and, if still pending, writes the next one later.
+ */
+export const fiscalTransactionRetryV1 = z.strictObject({ fiscalTransactionId: z.uuid() });
+
+/** A day's closing is due for (another) upload to fiskaly DSFinV-K (ADR 0092); delayed while fiskaly is down. */
+export const fiscalClosingUploadV1 = z.strictObject({ closingId: z.uuid() });

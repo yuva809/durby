@@ -11,6 +11,7 @@ import {
 } from '../../platform/tenancy';
 import { CatalogService } from '../catalog';
 import { inventoryErrors } from './inventory-errors';
+import { recipeItemQuantity } from './item-rules';
 import { costText, valueOf } from './valuation';
 
 type Db = TenantDb;
@@ -43,7 +44,13 @@ export class RecipesService {
       const itemIds = body.lines.map((l) => l.itemId);
       const items = await tx.stockItem.findMany({
         where: { id: { in: itemIds }, archivedAt: null },
-        select: { id: true, _count: { select: { variants: { where: { archivedAt: null } } } } },
+        select: {
+          id: true,
+          unit: true,
+          packSize: true,
+          packUnit: true,
+          _count: { select: { variants: { where: { archivedAt: null } } } },
+        },
       });
       const found = new Set(items.map((i) => i.id));
       const missing = itemIds.filter((id) => !found.has(id));
@@ -51,19 +58,30 @@ export class RecipesService {
       // A parent holds no stock once it has variants (ADR 0038): sales would book nothing real.
       const parents = items.filter((i) => i._count.variants > 0).map((i) => i.id);
       if (parents.length > 0) throw inventoryErrors.itemHasVariants(parents);
+      // By content only where the item has content of that dimension (ADR 0087).
+      const byId = new Map(items.map((i) => [i.id, i]));
+      const unconvertible = body.lines
+        .filter(
+          (l) =>
+            l.contentUnit &&
+            recipeItemQuantity(new Decimal(1), l.contentUnit, byId.get(l.itemId)!) === null,
+        )
+        .map((l) => l.itemId);
+      if (unconvertible.length > 0) throw inventoryErrors.unitMismatch(unconvertible);
 
       const before = await tx.recipeLine.findMany({
         where: { productId },
-        select: { itemId: true, quantity: true },
+        select: { itemId: true, quantity: true, contentUnit: true },
       });
-      const key = (lines: { itemId: string; quantity: string }[]) =>
+      const key = (lines: { itemId: string; quantity: string; contentUnit?: string | null }[]) =>
         lines
-          .map((l) => `${l.itemId}:${new Decimal(l.quantity).toFixed(3)}`)
+          .map((l) => `${l.itemId}:${new Decimal(l.quantity).toFixed(3)}:${l.contentUnit ?? ''}`)
           .sort()
           .join(',');
       const beforeLines = before.map((l) => ({
         itemId: l.itemId,
         quantity: l.quantity.toFixed(3),
+        contentUnit: l.contentUnit,
       }));
       if (key(beforeLines) !== key(body.lines)) {
         await tx.recipeLine.deleteMany({ where: { productId } });
@@ -73,6 +91,7 @@ export class RecipesService {
             productId,
             itemId: l.itemId,
             quantity: new Decimal(l.quantity).toFixed(3),
+            contentUnit: l.contentUnit ?? null,
           })),
         });
         await this.audit.record(tx, {
@@ -90,7 +109,13 @@ export class RecipesService {
   /** Cost per portion of every non-archived product with a recipe. */
   async costs(): Promise<DishCost[]> {
     const lines = await this.db.recipeLine.findMany({
-      select: { productId: true, itemId: true, quantity: true },
+      select: {
+        productId: true,
+        itemId: true,
+        quantity: true,
+        contentUnit: true,
+        item: { select: { unit: true, packSize: true, packUnit: true } },
+      },
       orderBy: [{ productId: 'asc' }, { id: 'asc' }],
     });
     if (lines.length === 0) return [];
@@ -106,7 +131,13 @@ export class RecipesService {
       let total = new Decimal(0);
       let complete = true;
       const out = recipe.map((line) => {
-        const quantity = new Decimal(line.quantity.toFixed(3));
+        // By content: the share of a piece (ADR 0087).
+        const quantity =
+          recipeItemQuantity(
+            new Decimal(line.quantity.toFixed(3)),
+            line.contentUnit as never,
+            line.item,
+          ) ?? new Decimal(0);
         const unitCost = costs.get(line.itemId) ?? null;
         if (unitCost === null) complete = false;
         else total = total.plus(quantity.times(unitCost));
@@ -139,7 +170,8 @@ async function recipeOf(db: Db, productId: string): Promise<Recipe> {
     select: {
       itemId: true,
       quantity: true,
-      item: { select: { name: true, unit: true } },
+      contentUnit: true,
+      item: { select: { name: true, unit: true, packSize: true, packUnit: true } },
     },
     orderBy: [{ item: { name: 'asc' } }, { id: 'asc' }],
   });
@@ -150,6 +182,11 @@ async function recipeOf(db: Db, productId: string): Promise<Recipe> {
       itemName: l.item.name,
       unit: l.item.unit,
       quantity: l.quantity.toFixed(3),
+      contentUnit: l.contentUnit as 'g' | 'kg' | 'ml' | 'l' | null,
+      itemQuantity: (
+        recipeItemQuantity(new Decimal(l.quantity.toFixed(3)), l.contentUnit as never, l.item) ??
+        new Decimal(0)
+      ).toFixed(4),
     })),
   };
 }

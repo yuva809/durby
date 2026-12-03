@@ -49,6 +49,10 @@ Server layout:
 Both long-lived branches run on this one server, as two stacks from the same files that differ only in their `.env`
 ([ADR 0034](../adr/0034-branch-environments.md)).
 
+**Since 2026-12-01 the dev stack runs on its own server** (`45.140.202.128`, its own Caddy, `EDGE` unset): the
+workflow deploys `development` with the `DEV_SSH_HOST`, `DEV_SSH_KEY` and `DEV_SSH_KNOWN_HOSTS` secrets and `main`
+with the `STAGING_SSH_*` ones. Production's server no longer serves the dev domains.
+
 | Branch        | Environment | Directory        | Compose project | Domain                                      | Mail UI port |
 | ------------- | ----------- | ---------------- | --------------- | ------------------------------------------- | ------------ |
 | `main`        | production  | `/opt/durby`     | `durby-staging` | `app.durby.tech`, `partner-demo.durby.tech` | 8025         |
