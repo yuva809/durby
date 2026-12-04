@@ -12,6 +12,7 @@ import { Field } from '../form-dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { FiscalReceipt } from './fiscal-receipt';
+import { ReceiptLinkButton } from './receipt-link';
 
 const cents = (text: string) => {
   const value = text.trim().replace(',', '.');
@@ -38,6 +39,8 @@ export function PayCheck({
   const totalCents = Math.round(Number(check.totals.gross) * 100);
   const [cash, setCash] = useState(amount(totalCents));
   const [card, setCard] = useState('0.00');
+  // A tip on top (ADR 0093): the payments then add up to total plus tip.
+  const [tip, setTip] = useState('0.00');
   // A training booking (ADR 0091): signed as TRAINING, printed as such.
   const [training, setTraining] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,7 +48,13 @@ export function PayCheck({
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const cashCents = cents(cash);
   const cardCents = cents(card);
-  const matches = cashCents !== null && cardCents !== null && cashCents + cardCents === totalCents;
+  const tipCents = cents(tip);
+  const dueCents = totalCents + (tipCents ?? 0);
+  const matches =
+    cashCents !== null &&
+    cardCents !== null &&
+    tipCents !== null &&
+    cashCents + cardCents === dueCents;
 
   useEffect(() => {
     if (receipt) onPrint(receipt);
@@ -63,6 +72,7 @@ export function PayCheck({
       guestCheckId: check.id,
       payments,
       ...(training ? { training: true } : {}),
+      ...(tipCents ? { tip: amount(tipCents) } : {}),
     });
     setBusy(false);
     if (r.ok && r.data) setReceipt(r.data);
@@ -78,6 +88,7 @@ export function PayCheck({
         <Button variant="outline" onClick={() => onPrint(receipt)} data-testid="pay-reprint">
           {t('fiscal.pay.print')}
         </Button>
+        <ReceiptLinkButton receiptId={receipt.id} />
       </div>
     );
   }
@@ -106,9 +117,25 @@ export function PayCheck({
           />
         </Field>
       </div>
+      <Field id={`${id}-tip`} label={t('fiscal.pay.tip')} problem={null}>
+        <Input
+          id={`${id}-tip`}
+          inputMode="decimal"
+          value={tip}
+          onChange={(e) => {
+            const next = cents(e.target.value);
+            // Cash follows the tip while there is no card amount, so the usual case needs one field.
+            if (next !== null && cardCents === 0) setCash(amount(totalCents + next));
+            setTip(e.target.value);
+          }}
+          data-testid="pay-tip"
+        />
+      </Field>
       {!matches && (
         <p className="text-sm text-destructive">
-          {t('fiscal.pay.mismatch', { total: amount(totalCents) })}
+          {tipCents
+            ? t('fiscal.pay.mismatchTip', { total: amount(dueCents) })
+            : t('fiscal.pay.mismatch', { total: amount(totalCents) })}
         </p>
       )}
       <label className="flex items-center gap-2 text-sm">
@@ -122,7 +149,7 @@ export function PayCheck({
       </label>
       <Notice text={failure} tone="error" />
       <Button onClick={() => void pay()} disabled={busy || !matches} data-testid="pay-submit">
-        {t('fiscal.pay.submit', { total: amount(totalCents) })}
+        {t('fiscal.pay.submit', { total: amount(dueCents) })}
       </Button>
     </div>
   );

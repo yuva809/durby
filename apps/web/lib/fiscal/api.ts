@@ -18,7 +18,9 @@ import {
   fiscalUnitListResponseSchema,
   fiscalUnitSchema,
   type Receipt,
+  receiptLinkSchema,
   receiptSchema,
+  type RefundReceiptRequest,
 } from '@durby/shared';
 import { type Api, list, read, type Result, write } from '../api-call';
 import type { ActionKey } from '../idempotency';
@@ -55,6 +57,29 @@ export const cancelReceipt = (
   id: string,
   body: CancelReceiptRequest,
 ) => write(store, action, `${BASE}/receipts/${id}/cancel`, 'POST', body, receiptSchema);
+
+/** Partial refund of a sale (ADR 0093): answers the signed refund receipt. */
+export const refundReceipt = (
+  store: Api,
+  action: ActionKey,
+  id: string,
+  body: RefundReceiptRequest,
+) => write(store, action, `${BASE}/receipts/${id}/refund`, 'POST', body, receiptSchema);
+
+/** A new digital receipt link (ADR 0093): the token goes into the URL fragment of /r. */
+export const createReceiptLink = (store: Api, action: ActionKey, id: string) =>
+  write(store, action, `${BASE}/receipts/${id}/link`, 'POST', {}, receiptLinkSchema);
+
+/** The guest's page: the receipt by its link, no session. */
+export async function loadPublicReceipt(token: string): Promise<Receipt | null> {
+  const response = await fetch('/api/v1/public/receipt', {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+  });
+  if (!response.ok) return null;
+  const parsed = receiptSchema.safeParse(await response.json());
+  return parsed.success ? parsed.data : null;
+}
 
 export const moveCash = (store: Api, action: ActionKey, body: CashMovementRequest) =>
   write(store, action, `${BASE}/cash-movements`, 'POST', body, cashMovementSchema);

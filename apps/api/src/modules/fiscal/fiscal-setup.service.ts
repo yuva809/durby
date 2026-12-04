@@ -44,6 +44,9 @@ export interface FiscalUnitView {
   clientSerial: string;
   lastError: string | null;
   readyAt: string | null;
+  /** For the ELSTER registration (ADR 0093). */
+  locationName: string;
+  address: string | null;
 }
 
 /**
@@ -67,8 +70,11 @@ export class FiscalSetupService {
   ) {}
 
   async list(): Promise<FiscalUnitView[]> {
-    const rows = await this.db.fiscalUnit.findMany({ orderBy: { createdAt: 'asc' } });
-    return rows.map(viewOf);
+    const rows = await this.db.fiscalUnit.findMany({
+      orderBy: { createdAt: 'asc' },
+      include: { location: { select: { name: true, address: true } } },
+    });
+    return rows.map((row) => viewOf(row, row.location));
   }
 
   async enable(locationId: string): Promise<FiscalUnitView> {
@@ -111,7 +117,7 @@ export class FiscalSetupService {
         return created;
       });
     }
-    if (unit.state === 'ready') return viewOf(unit);
+    if (unit.state === 'ready') return viewOf(unit, location);
 
     const save = (data: Parameters<TenantPrismaClient['fiscalUnit']['update']>[0]['data']) =>
       this.db.fiscalUnit.update({ where: { id: unit!.id }, data });
@@ -175,7 +181,7 @@ export class FiscalSetupService {
       const retryable = error instanceof FiskalyError && error.retryable;
       unit = await save({ state: retryable ? 'pending' : 'failed', lastError: message });
     }
-    return viewOf(unit);
+    return viewOf(unit, location);
   }
 
   /** The location's ready unit and its fiskaly credentials, for signing. */
@@ -190,14 +196,17 @@ export class FiscalSetupService {
   }
 }
 
-function viewOf(unit: {
-  locationId: string;
-  state: FiscalUnitView['state'];
-  tssSerial: string | null;
-  clientSerial: string;
-  lastError: string | null;
-  readyAt: Date | null;
-}): FiscalUnitView {
+function viewOf(
+  unit: {
+    locationId: string;
+    state: FiscalUnitView['state'];
+    tssSerial: string | null;
+    clientSerial: string;
+    lastError: string | null;
+    readyAt: Date | null;
+  },
+  location: { name: string; address: string | null },
+): FiscalUnitView {
   return {
     locationId: unit.locationId,
     state: unit.state,
@@ -205,6 +214,8 @@ function viewOf(unit: {
     clientSerial: unit.clientSerial,
     lastError: unit.lastError,
     readyAt: unit.readyAt?.toISOString() ?? null,
+    locationName: location.name,
+    address: location.address,
   };
 }
 

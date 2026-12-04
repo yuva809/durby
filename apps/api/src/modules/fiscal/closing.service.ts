@@ -93,6 +93,7 @@ export class ClosingService {
               kind: true,
               training: true,
               gross: true,
+              tip: true,
               grossPerRate: true,
               createdByUserId: true,
               payments: { select: { method: true, amount: true }, orderBy: { id: 'asc' } },
@@ -113,36 +114,35 @@ export class ClosingService {
         businessDate,
         now,
         from: previous?.createdAt ?? null,
-        rows: rows.map(
-          (r): ClosingRow => ({
-            id: r.id,
-            kind: r.kind,
-            txId: r.txId,
-            state: r.state,
-            number: r.number,
-            timeStart: r.timeStart,
-            timeEnd: r.timeEnd,
-            lastError: r.lastError,
-            createdAt: r.createdAt,
-            receipt: r.receipt && {
-              number: r.receipt.number,
-              kind: r.receipt.kind,
-              training: r.receipt.training,
-              gross: r.receipt.gross.toFixed(2),
-              grossPerRate: r.receipt.grossPerRate as Record<string, string>,
-              payments: r.receipt.payments.map((p) => ({
-                method: p.method,
-                amount: p.amount.toFixed(2),
-              })),
-              createdByUserId: r.receipt.createdByUserId,
-            },
-            cashMovement: r.cashMovement && {
-              direction: r.cashMovement.direction,
-              amount: r.cashMovement.amount.toFixed(2),
-              createdByUserId: r.cashMovement.createdByUserId,
-            },
-          }),
-        ),
+        rows: rows.map((r): ClosingRow => ({
+          id: r.id,
+          kind: r.kind,
+          txId: r.txId,
+          state: r.state,
+          number: r.number,
+          timeStart: r.timeStart,
+          timeEnd: r.timeEnd,
+          lastError: r.lastError,
+          createdAt: r.createdAt,
+          receipt: r.receipt && {
+            number: r.receipt.number,
+            kind: r.receipt.kind,
+            training: r.receipt.training,
+            gross: r.receipt.gross.toFixed(2),
+            tip: r.receipt.tip.toFixed(2),
+            grossPerRate: r.receipt.grossPerRate as Record<string, string>,
+            payments: r.receipt.payments.map((p) => ({
+              method: p.method,
+              amount: p.amount.toFixed(2),
+            })),
+            createdByUserId: r.receipt.createdByUserId,
+          },
+          cashMovement: r.cashMovement && {
+            direction: r.cashMovement.direction,
+            amount: r.cashMovement.amount.toFixed(2),
+            createdByUserId: r.cashMovement.createdByUserId,
+          },
+        })),
       });
       const closing = await tx.fiscalClosing.create({
         data: {
@@ -170,7 +170,10 @@ export class ClosingService {
         }),
       });
       // The upload in the background too, in case the try below does not happen.
-      await this.outbox.add(tx, { type: 'fiscal.closing.upload', payload: { closingId: closing.id } });
+      await this.outbox.add(tx, {
+        type: 'fiscal.closing.upload',
+        payload: { closingId: closing.id },
+      });
       return closing.id;
     });
     await this.db.$transaction((tx) => this.uploadAndMaybeRetry(tx, id));
@@ -217,7 +220,13 @@ export class ClosingService {
       businessDate: c.businessDate.toISOString().slice(0, 10),
       state: c.state,
       lastError: c.lastError,
-      totals: c.totals as ClosingTotals,
+      // Closings from before step 4 (ADR 0093) have no refund or tip totals.
+      totals: {
+        refundGross: '0.00',
+        tips: '0.00',
+        refundCount: 0,
+        ...(c.totals as Partial<ClosingTotals>),
+      } as ClosingTotals,
       operatorName: c.organization.name,
       locationName: location.name,
       operatorAddress: location.address,
@@ -306,7 +315,10 @@ export class ClosingService {
           business_date_end: body.to,
         });
       } catch (error) {
-        failure = (error instanceof FiskalyError ? error.message : 'Unexpected error').slice(0, 300);
+        failure = (error instanceof FiskalyError ? error.message : 'Unexpected error').slice(
+          0,
+          300,
+        );
       }
       await tx.fiscalExport.create({
         data: {
@@ -344,9 +356,10 @@ export class ClosingService {
         orderBy: { createdAt: 'desc' },
         take: 20,
       });
-      const ready = this.fiskaly && rows.some((r) => r.state === 'pending')
-        ? await this.setup.readyUnit(tx, locationId)
-        : null;
+      const ready =
+        this.fiskaly && rows.some((r) => r.state === 'pending')
+          ? await this.setup.readyUnit(tx, locationId)
+          : null;
       for (const row of rows) {
         if (row.state !== 'pending' || !ready || !this.fiskaly) continue;
         try {
@@ -366,7 +379,10 @@ export class ClosingService {
             });
           }
         } catch (error) {
-          this.logger.warn({ exportId: row.id, error: (error as Error).name }, 'export state unknown');
+          this.logger.warn(
+            { exportId: row.id, error: (error as Error).name },
+            'export state unknown',
+          );
         }
       }
       return rows.map((r) => ({

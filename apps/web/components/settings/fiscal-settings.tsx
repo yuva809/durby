@@ -7,20 +7,17 @@ import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
-import {
-  enableFiscal,
-  loadFiscalIssues,
-  loadFiscalUnits,
-  retryFiscal,
-} from '../../lib/fiscal/api';
+import { enableFiscal, loadFiscalIssues, loadFiscalUnits, retryFiscal } from '../../lib/fiscal/api';
 import { ActionKey } from '../../lib/idempotency';
 import { loadLocations } from '../../lib/users/api';
 import { useResource } from '../../lib/use-resource';
 import { cn } from '../../lib/utils';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { useBrand } from '../theme-provider';
 import { Card } from '../ui/card';
 import { Loaded, NoAccess } from '../users/common';
+import { ElsterData } from './fiscal-elster';
 import { FiscalExports } from './fiscal-export';
 
 /**
@@ -30,6 +27,7 @@ import { FiscalExports } from './fiscal-export';
  */
 export function FiscalSettingsPage() {
   const t = useT();
+  const brand = useBrand();
   const { store, session } = useAuth();
   const [units, reloadUnits] = useResource(session?.activeOrganizationId ?? null, () =>
     loadFiscalUnits(store),
@@ -115,6 +113,7 @@ export function FiscalSettingsPage() {
                       </Card>
                     );
                   })}
+                <ElsterData units={list} software={brand.productName} />
               </div>
             )}
           </Loaded>
@@ -173,7 +172,7 @@ function FiscalIssues() {
                       <Badge
                         className={
                           issue.state === 'failed'
-                            ? 'bg-destructive text-white'
+                            ? 'bg-destructive text-primary-foreground'
                             : 'border border-border bg-transparent text-foreground'
                         }
                       >

@@ -181,6 +181,7 @@ model Organization {
   fiscalClosings     FiscalClosing[]
   fiscalExports      FiscalExport[]
   posReceipts        PosReceipt[]
+  posReceiptLinks    PosReceiptLink[]
   posCashMovements   PosCashMovement[]
   posPayments        PosPayment[]
 
@@ -3139,6 +3140,8 @@ enum PosReceiptKind {
   sale
   /// A storno of a sale (ADR 0091): negative amounts, `cancelsReceiptId` and a reason.
   cancellation
+  /// A partial refund of a sale (ADR 0093): negative amounts, `refundsReceiptId` and a reason.
+  refund
 
   @@map("pos_receipt_kind")
 }
@@ -3164,6 +3167,10 @@ model PosReceipt {
   training            Boolean           @default(false)
   /// Why a storno was made.
   reason              String?
+  /// The sale this partial refund pays back (ADR 0093); several per sale.
+  refundsReceiptId    String?           @map("refunds_receipt_id") @db.Uuid
+  /// The guest's tip on top of the total (ADR 0093): paid with the payments, not revenue; negated on a storno.
+  tip                 Decimal           @default(0) @db.Decimal(12, 2)
   createdByUserId     String            @map("created_by_user_id") @db.Uuid
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   organization        Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -3172,7 +3179,10 @@ model PosReceipt {
   fiscalTransaction   FiscalTransaction @relation(fields: [tenantId, fiscalTransactionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   cancels             PosReceipt?       @relation("PosReceiptStorno", fields: [tenantId, cancelsReceiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   cancelledBy         PosReceipt?       @relation("PosReceiptStorno")
+  refunds             PosReceipt?       @relation("PosReceiptRefund", fields: [tenantId, refundsReceiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  refundedBy          PosReceipt[]      @relation("PosReceiptRefund")
   payments            PosPayment[]
+  links               PosReceiptLink[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -3180,7 +3190,26 @@ model PosReceipt {
   @@unique([tenantId, fiscalTransactionId])
   @@index([tenantId, guestCheckId])
   @@index([tenantId, locationId, createdAt])
+  @@index([tenantId, refundsReceiptId])
   @@map("pos_receipts")
+}
+
+/// A digital receipt link (ADR 0093): the guest opens the receipt without logging in. Only the token's hash is
+/// stored. Append-only.
+model PosReceiptLink {
+  id              String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId        String       @map("tenant_id") @db.Uuid
+  receiptId       String       @map("receipt_id") @db.Uuid
+  tokenHash       String       @unique @map("token_hash")
+  expiresAt       DateTime     @map("expires_at") @db.Timestamptz(6)
+  createdByUserId String       @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization    Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  receipt         PosReceipt   @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, receiptId])
+  @@map("pos_receipt_links")
 }
 
 /// How a receipt was paid. Append-only.

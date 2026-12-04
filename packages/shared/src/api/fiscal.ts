@@ -19,6 +19,8 @@ export const checkoutRequestSchema = z.strictObject({
     .max(4),
   /** A training booking (ADR 0091): signed as TRAINING and printed as such, not a sale. */
   training: z.boolean().optional(),
+  /** The guest's tip on top (ADR 0093): the payments then add up to the total plus the tip. */
+  tip: money.optional(),
 });
 
 export const FISCAL_REASON_MAX_LENGTH = 200;
@@ -26,6 +28,25 @@ const reason = z.string().trim().min(1).max(FISCAL_REASON_MAX_LENGTH);
 
 /** Storno of a whole receipt (ADR 0091). */
 export const cancelReceiptRequestSchema = z.strictObject({ reason });
+
+/** A partial refund of a sale (ADR 0093): gross per VAT rate paid back with one method. */
+export const refundReceiptRequestSchema = z.strictObject({
+  amounts: z
+    .array(
+      z.strictObject({
+        taxRate: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/, 'Invalid rate'),
+        gross: money.refine((v) => Number(v) > 0, 'Invalid amount'),
+      }),
+    )
+    .min(1)
+    .max(4)
+    .refine((a) => new Set(a.map((r) => Number(r.taxRate))).size === a.length, 'Duplicate rate'),
+  method: z.enum(POS_PAYMENT_METHODS),
+  reason,
+});
+
+/** A digital receipt link (ADR 0093): `token` is shown once, the page reads it from the URL fragment. */
+export const receiptLinkSchema = z.object({ token: z.string(), expiresAt: z.iso.datetime() });
 
 export const POS_CASH_DIRECTIONS = ['in', 'out'] as const;
 export type PosCashDirection = (typeof POS_CASH_DIRECTIONS)[number];
@@ -61,16 +82,21 @@ export const fiscalTransactionIssueListResponseSchema = z.object({
   data: z.array(fiscalTransactionIssueSchema),
 });
 
+export const RECEIPT_KINDS = ['sale', 'cancellation', 'refund'] as const;
+export type ReceiptKind = (typeof RECEIPT_KINDS)[number];
+
 /** A receipt in the list (ADR 0091): to reprint or cancel it. */
 export const receiptSummarySchema = z.object({
   id: z.uuid(),
   number: z.string(),
-  kind: z.enum(['sale', 'cancellation']),
+  kind: z.enum(RECEIPT_KINDS),
   training: z.boolean(),
   guestCheckNumber: z.string(),
   gross: z.string(),
   createdAt: z.iso.datetime(),
   cancelledBy: z.string().nullable(),
+  /** What partial refunds paid back so far (ADR 0093), as a positive amount. */
+  refunded: z.string(),
 });
 export const receiptListResponseSchema = z.object({ data: z.array(receiptSummarySchema) });
 
@@ -81,6 +107,9 @@ export const fiscalUnitSchema = z.object({
   clientSerial: z.string(),
   lastError: z.string().nullable(),
   readyAt: z.iso.datetime().nullable(),
+  /** For the ELSTER registration (ADR 0093). */
+  locationName: z.string(),
+  address: z.string().nullable(),
 });
 export const fiscalUnitListResponseSchema = z.object({ data: z.array(fiscalUnitSchema) });
 
@@ -89,14 +118,20 @@ export const receiptSchema = z.object({
   number: z.string(),
   guestCheckNumber: z.string(),
   locationId: z.uuid(),
-  /** A sale, or the storno of `cancels` (ADR 0091). */
-  kind: z.enum(['sale', 'cancellation']),
+  /** A sale, the storno of `cancels` (ADR 0091), or a partial refund of `refunds` (ADR 0093). */
+  kind: z.enum(RECEIPT_KINDS),
   training: z.boolean(),
   /** For a storno: the number of the receipt it cancels, and why. */
   cancels: z.string().nullable(),
   reason: z.string().nullable(),
   /** For a sale: the number of its storno, if any. */
   cancelledBy: z.string().nullable(),
+  /** For a refund: the number of the sale it pays back. */
+  refunds: z.string().nullable(),
+  /** For a sale: the numbers of its partial refunds. */
+  refundedBy: z.array(z.string()),
+  /** The tip on top of `gross` (ADR 0093); the payments add up to gross plus tip. */
+  tip: z.string(),
   /** §6 KassenSichV: who sells, and where. */
   operatorName: z.string(),
   locationName: z.string(),
@@ -145,8 +180,11 @@ export const closingTotalsSchema = z.object({
   cashIn: z.string(),
   cashOut: z.string(),
   stornoGross: z.string(),
+  refundGross: z.string(),
+  tips: z.string(),
   receiptCount: z.int(),
   stornoCount: z.int(),
+  refundCount: z.int(),
   trainingCount: z.int(),
   firstReceipt: z.string().nullable(),
   lastReceipt: z.string().nullable(),
@@ -195,6 +233,8 @@ export type FiscalExport = z.infer<typeof fiscalExportSchema>;
 export type FiscalUnit = z.infer<typeof fiscalUnitSchema>;
 export type Receipt = z.infer<typeof receiptSchema>;
 export type CancelReceiptRequest = z.infer<typeof cancelReceiptRequestSchema>;
+export type RefundReceiptRequest = z.infer<typeof refundReceiptRequestSchema>;
+export type ReceiptLink = z.infer<typeof receiptLinkSchema>;
 export type CashMovementRequest = z.infer<typeof cashMovementRequestSchema>;
 export type CashMovement = z.infer<typeof cashMovementSchema>;
 export type FiscalTransactionIssue = z.infer<typeof fiscalTransactionIssueSchema>;
@@ -218,5 +258,8 @@ export const FISCAL_ERROR_CODES = [
   'fiscal.closing_not_found',
   'fiscal.export_not_found',
   'fiscal.export_not_ready',
+  'fiscal.cannot_refund',
+  'fiscal.refund_too_large',
+  'fiscal.receipt_link_not_found',
 ] as const;
 export type FiscalErrorCode = (typeof FISCAL_ERROR_CODES)[number];

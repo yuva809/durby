@@ -9,7 +9,13 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
-import { cancelReceipt, loadReceipt, loadReceipts, moveCash } from '../../lib/fiscal/api';
+import {
+  cancelReceipt,
+  loadReceipt,
+  loadReceipts,
+  moveCash,
+  refundReceipt,
+} from '../../lib/fiscal/api';
 import { printAs } from '../../lib/pos/print';
 import { qrDataUrl } from '../../lib/pos/qr';
 import { useActionKey } from '../../lib/use-action-key';
@@ -22,6 +28,7 @@ import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import { Loaded } from '../users/common';
 import { FiscalReceipt } from './fiscal-receipt';
+import { ReceiptLinkButton } from './receipt-link';
 import { PrintRoot } from './kitchen-ticket';
 import { useMoney } from './money';
 
@@ -92,12 +99,31 @@ export function TillReceipts({ locationId }: { locationId: string }) {
                     <span className="flex flex-wrap items-center gap-2 font-medium">
                       {r.number}
                       {r.kind === 'cancellation' && (
-                        <Badge className="bg-destructive text-white">{t('fiscal.receipts.storno')}</Badge>
+                        <Badge className="bg-destructive text-primary-foreground">
+                          {t('fiscal.receipts.storno')}
+                        </Badge>
                       )}
-                      {r.training && <Badge className="border border-border bg-transparent text-foreground">{t('fiscal.receipts.training')}</Badge>}
+                      {r.kind === 'refund' && (
+                        <Badge className="border border-border bg-transparent text-foreground">
+                          {t('fiscal.receipts.refundBadge')}
+                        </Badge>
+                      )}
+                      {r.training && (
+                        <Badge className="border border-border bg-transparent text-foreground">
+                          {t('fiscal.receipts.training')}
+                        </Badge>
+                      )}
                       {r.cancelledBy && (
                         <span className="text-xs font-normal text-muted-foreground">
                           {t('fiscal.receipts.cancelledBy', { number: r.cancelledBy })}
+                        </span>
+                      )}
+                      {Number(r.refunded) > 0 && (
+                        <span
+                          className="text-xs font-normal text-muted-foreground"
+                          data-testid="till-receipt-refunded"
+                        >
+                          {t('fiscal.receipts.refunded', { amount: money(r.refunded) })}
                         </span>
                       )}
                     </span>
@@ -113,6 +139,16 @@ export function TillReceipts({ locationId }: { locationId: string }) {
                   >
                     {t('fiscal.pay.print')}
                   </Button>
+                  <ReceiptLinkButton receiptId={r.id} />
+                  {canCancel && r.kind === 'sale' && !r.cancelledBy && !r.training && (
+                    <RefundReceipt
+                      receipt={r}
+                      onDone={(refund) => {
+                        reload();
+                        print(refund);
+                      }}
+                    />
+                  )}
                   {canCancel && r.kind === 'sale' && !r.cancelledBy && (
                     <CancelReceipt
                       receipt={r}
@@ -179,6 +215,112 @@ function CancelReceipt({
           maxLength={FISCAL_REASON_MAX_LENGTH}
           onChange={(e) => setReason(e.target.value)}
           data-testid="till-receipt-reason"
+        />
+      </Field>
+    </FormDialog>
+  );
+}
+
+const REFUND_RATES = ['19', '7', '0'] as const;
+
+/** Partial refund of a sale (ADR 0093): one VAT rate, a gross amount, cash or card, and a reason. */
+function RefundReceipt({
+  receipt,
+  onDone,
+}: {
+  receipt: ReceiptSummary;
+  onDone: (refund: Receipt) => void;
+}) {
+  const t = useT();
+  const { store } = useAuth();
+  const action = useActionKey();
+  const id = useId();
+  const [rate, setRate] = useState<string>('19');
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<'cash' | 'card'>('cash');
+  const [reason, setReason] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const refund = useRef<Receipt | null>(null);
+  return (
+    <FormDialog
+      trigger={t('fiscal.receipts.refund')}
+      triggerVariant="outline"
+      testId="till-receipt-refund"
+      title={t('fiscal.receipts.refundTitle', { number: receipt.number })}
+      submitLabel={t('fiscal.receipts.refund')}
+      onOpen={() => {
+        setRate('19');
+        setAmount('');
+        setMethod('cash');
+        setReason('');
+        setProblem(null);
+        refund.current = null;
+      }}
+      submit={() => {
+        const value = amount.trim().replace(',', '.');
+        if (!/^\d{1,8}(\.\d{1,2})?$/.test(value) || Number(value) <= 0) {
+          setProblem(t('fiscal.cash.amountInvalid'));
+          return null;
+        }
+        if (!reason.trim()) {
+          setProblem(t('pos.checkout.reasonRequired'));
+          return null;
+        }
+        return refundReceipt(store, action, receipt.id, {
+          amounts: [{ taxRate: rate, gross: Number(value).toFixed(2) }],
+          method,
+          reason: reason.trim(),
+        }).then((r) => {
+          if (r.ok && r.data) refund.current = r.data;
+          return r;
+        });
+      }}
+      onDone={() => refund.current && onDone(refund.current)}
+    >
+      <p className="text-sm text-muted-foreground">{t('fiscal.receipts.refundDescription')}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field id={`${id}-rate`} label={t('fiscal.receipts.refundRate')} problem={null}>
+          <Select
+            id={`${id}-rate`}
+            value={rate}
+            onChange={(e) => setRate(e.target.value)}
+            data-testid="till-refund-rate"
+          >
+            {REFUND_RATES.map((r) => (
+              <option key={r} value={r}>
+                {r} %
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field id={`${id}-method`} label={t('fiscal.receipts.refundMethod')} problem={null}>
+          <Select
+            id={`${id}-method`}
+            value={method}
+            onChange={(e) => setMethod(e.target.value as 'cash' | 'card')}
+            data-testid="till-refund-method"
+          >
+            <option value="cash">{t('fiscal.receipt.method.cash')}</option>
+            <option value="card">{t('fiscal.receipt.method.card')}</option>
+          </Select>
+        </Field>
+      </div>
+      <Field id={`${id}-amount`} label={t('fiscal.receipts.refundAmount')} problem={null}>
+        <Input
+          id={`${id}-amount`}
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          data-testid="till-refund-amount"
+        />
+      </Field>
+      <Field id={`${id}-reason`} label={t('pos.checkout.cancelReason')} problem={problem}>
+        <Input
+          id={`${id}-reason`}
+          value={reason}
+          maxLength={FISCAL_REASON_MAX_LENGTH}
+          onChange={(e) => setReason(e.target.value)}
+          data-testid="till-refund-reason"
         />
       </Field>
     </FormDialog>

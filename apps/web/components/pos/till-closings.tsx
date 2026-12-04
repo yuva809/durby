@@ -26,8 +26,7 @@ function useClosingPrinter() {
   useEffect(() => {
     if (job) printAs(organizationName);
   }, [job, organizationName]);
-  const print = (closing: Closing) =>
-    setJob((prev) => ({ closing, seq: (prev?.seq ?? 0) + 1 }));
+  const print = (closing: Closing) => setJob((prev) => ({ closing, seq: (prev?.seq ?? 0) + 1 }));
   const root = job && (
     <PrintRoot>
       <div key={job.seq} data-testid="printed-closing">
@@ -115,7 +114,7 @@ export function TillClosings({ locationId }: { locationId: string }) {
                         <Badge
                           className={
                             c.state === 'failed'
-                              ? 'bg-destructive text-white'
+                              ? 'bg-destructive text-primary-foreground'
                               : 'border border-border bg-transparent text-foreground'
                           }
                         >

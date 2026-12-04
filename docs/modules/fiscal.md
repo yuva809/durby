@@ -1,7 +1,8 @@
 # Fiscal module (TSE, payments, receipts)
 
 German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090-fiskaly-tse.md),
-[ADR 0091](../adr/0091-fiscal-storno-cash-training.md), [ADR 0092](../adr/0092-fiscal-closing-dsfinvk.md)).
+[ADR 0091](../adr/0091-fiscal-storno-cash-training.md), [ADR 0092](../adr/0092-fiscal-closing-dsfinvk.md),
+[ADR 0093](../adr/0093-fiscal-refunds-tips-links-elster.md)).
 
 ## Setup (Settings → Fiscal (TSE))
 
@@ -45,6 +46,19 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
   `GET /api/v1/fiscal/exports/:id/file` (tar), `platform.settings.manage`, in Settings → Fiscal.
 - Optional server setting `FISKALY_DSFINVK_URL` (default `https://dsfinvk.fiskaly.com/api/v1`).
 
+## Refunds, tips, voids, digital receipts, ELSTER (step 4)
+
+- **Partial refund**: `POST /api/v1/fiscal/receipts/:id/refund { amounts: [{ taxRate, gross }], method, reason }`
+  (`pos.bills.cancel`): a `refund` receipt, signed as `CANCELLATION`, never more per rate than is left; a later storno
+  takes back only the rest. Printed "ERSTATTUNG zu Beleg …".
+- **Tips**: checkout `tip`; payments = total + tip; signed as a `NULL` VAT line; DSFinV-K `TrinkgeldAN`; Z-Bon "Tips".
+- **Voids**: kitchen void tickets are signed with negative quantities.
+- **Digital receipt**: `POST /api/v1/fiscal/receipts/:id/link` (`pos.bills.print`) → `{ token, expiresAt }` (90 days);
+  QR code to `/r#<token>`; the page reads `GET /api/v1/public/receipt` with the token as bearer.
+- **ELSTER**: `GET /api/v1/fiscal/units` includes location name and address; Settings → Fiscal shows the ELSTER data
+  of every ready till with a CSV download. Template: [Verfahrensdokumentation](../compliance/verfahrensdokumentation.md).
+- Not yet: vouchers (tax advisor first), receipts by email.
+
 ## Receipt (80 mm)
 
 Operator name, location and address; receipt and guest check numbers; items; total and VAT per rate (net, tax,
@@ -53,10 +67,11 @@ algorithm, signature value; QR code from fiskaly's `qr_code_data`.
 
 ## Data
 
-`fiscal_units`, `fiscal_transactions` (frozen once signed), `pos_receipts`, `pos_payments` and `pos_cash_movements`
+`fiscal_units`, `fiscal_transactions` (frozen once signed), `pos_receipts`, `pos_payments`, `pos_cash_movements` and `pos_receipt_links`
 (append-only), `fiscal_closings` (frozen except the upload state), `fiscal_exports`; RLS on all. Errors: `fiscal.not_configured`, `fiscal.location_not_found`, `fiscal.address_missing`, `fiscal.not_ready`,
 `fiscal.check_not_found`, `fiscal.check_paid`, `fiscal.check_cancelled`, `fiscal.payment_mismatch`,
 `fiscal.receipt_not_found`, `fiscal.receipt_cancelled`, `fiscal.cannot_cancel`, `fiscal.transaction_not_found`, `fiscal.closing_unsigned`, `fiscal.closing_empty`,
-`fiscal.closing_not_found`, `fiscal.export_not_found`, `fiscal.export_not_ready`.
+`fiscal.closing_not_found`, `fiscal.export_not_found`, `fiscal.export_not_ready`, `fiscal.cannot_refund`,
+`fiscal.refund_too_large`, `fiscal.receipt_link_not_found`.
 Audit: `fiscal.unit.enabled`, `pos.receipt.created`, `pos.receipt.cancelled`, `pos.cash_movement.created`, `fiscal.closing.created`,
-`fiscal.export.requested`.
+`fiscal.export.requested`, `pos.receipt.refunded`, `pos.receipt.link_created`.

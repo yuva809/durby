@@ -18,13 +18,13 @@ Server /opt/durby (project "durby-staging"):
                                        migrate (release step) ─┘
 ```
 
-| Piece           | Where                                                                       |
-| --------------- | --------------------------------------------------------------------------- |
-| Images          | built on the server: `<IMAGE_PREFIX>-{api,api-migrate,web}:<sha>`           |
-| Server config   | `infra/staging/` in the repo, copied on every deploy                        |
-| Secrets         | `/opt/durby/.env` on the server only (mode 600)                             |
-| Deploy workflow | `.github/workflows/deploy.yml`                                              |
-| Backups         | `/opt/durby/backups` (7 days) + Hetzner Storage Box (7 days), age-encrypted |
+| Piece           | Where                                                                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------- |
+| Images          | built on the server: `<IMAGE_PREFIX>-{api,api-migrate,web}:<sha>`                                     |
+| Server config   | `infra/staging/` in the repo, copied on every deploy                                                  |
+| Secrets         | `/opt/durby/.env` on the server only (mode 600)                                                       |
+| Deploy workflow | `.github/workflows/deploy.yml`                                                                        |
+| Backups         | `/opt/durby/backups` (7 days) + Hetzner Storage Box (7 days, monthly archive 11 years), age-encrypted |
 
 Server layout:
 
@@ -38,7 +38,7 @@ Server layout:
   state/deployed.sha           release that is live
   state/previous.sha           release before it
   state/history                deployed releases, newest last (images of the last 5 are kept)
-  backups/                     encrypted dumps, 7 days
+  backups/                     encrypted dumps, 7 days (Storage Box: <remote> 7 days, <remote>-archive monthly, 11 years)
 ```
 
 `bin/dc` is `docker compose` with the right file, `.env` and the deployed image tag. Use it for everything:
@@ -105,7 +105,8 @@ You run these steps yourself. Nothing in CI has root on the server.
 # GitHub Actions deploy key (no passphrase; it lives only in GitHub secrets)
 ssh-keygen -t ed25519 -N '' -C github-actions-durby-staging -f ~/.ssh/durby-staging-deploy
 
-# Backup encryption key. Keep durby-backup.key OFF the server (password manager / offline).
+# Backup encryption key. Keep durby-backup.key OFF the server (password manager / offline), in two places:
+# the monthly archive is kept 11 years (ADR 0094) and is unreadable without it.
 age-keygen -o durby-backup.key        # prints "Public key: age1..."
 ```
 
@@ -556,6 +557,11 @@ ssh <you>@<server-ip>
 sudo install -o deploy -g deploy -m 600 /tmp/durby-backup.key /opt/durby/backup.key && rm /tmp/durby-backup.key
 cd /opt/durby
 ```
+
+**Fiscal archive** (ADR 0094): the first backup of each month is also copied to `BACKUP_ARCHIVE_REMOTE` (default
+`<BACKUP_RCLONE_REMOTE>-archive`) and kept 11 years. List it with `sudo -u deploy rclone ls storagebox:durby-staging-archive`;
+`restore.sh` finds archived names too. Turn on Storage Box snapshots (Hetzner console) so a compromised server cannot
+delete the archive.
 
 **Verify** (safe, do this monthly): restores into a scratch database `durby_restore_check`, prints the applied
 migrations and row counts, then drops it. Live data is not touched.

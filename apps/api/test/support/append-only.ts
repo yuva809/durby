@@ -18,6 +18,7 @@ export const APPEND_ONLY_TABLES = [
   'pos_kitchen_tickets',
   'pos_order_lines',
   'pos_payments',
+  'pos_receipt_links',
   'pos_receipts',
   'pos_ticket_placements',
   'pos_ticket_status_changes',

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -27,7 +28,10 @@ import {
   type FiscalExport,
   type FiscalTransactionIssue,
   type Receipt,
+  type ReceiptLink,
   type ReceiptSummary,
+  type RefundReceiptRequest,
+  refundReceiptRequestSchema,
 } from '@durby/shared';
 import { z } from 'zod';
 import { RequireFeature } from '../../platform/config/entitlements';
@@ -37,6 +41,8 @@ import { RequirePermission } from '../../platform/rbac';
 import { CheckoutService, checkoutErrors } from './checkout.service';
 import { ClosingService, closingErrors } from './closing.service';
 import { FiscalSetupService, type FiscalUnitView } from './fiscal-setup.service';
+import { ReceiptLinkService } from './receipt-link.service';
+import { RefundService } from './refund.service';
 import { TillService, tillErrors } from './till.service';
 
 const enableSchema = z.strictObject({ locationId: z.uuid() });
@@ -57,6 +63,8 @@ export class FiscalController {
     private readonly checkouts: CheckoutService,
     private readonly till: TillService,
     private readonly closings: ClosingService,
+    private readonly refunds: RefundService,
+    private readonly links: ReceiptLinkService,
   ) {}
 
   @RequirePermission('platform.settings.read')
@@ -105,6 +113,26 @@ export class FiscalController {
     @Body(new ZodBody(cancelReceiptRequestSchema)) body: CancelReceiptRequest,
   ): Promise<Receipt> {
     return this.checkouts.cancel(id, body);
+  }
+
+  /** Partial refund of a sale (ADR 0093). */
+  @RequirePermission('pos.bills.cancel')
+  @Idempotent()
+  @Post('receipts/:id/refund')
+  refund(
+    @Param('id', receiptId()) id: string,
+    @Body(new ZodBody(refundReceiptRequestSchema)) body: RefundReceiptRequest,
+  ): Promise<Receipt> {
+    return this.refunds.refund(id, body);
+  }
+
+  /** A digital receipt link for the guest (ADR 0093); a new link each time. */
+  @RequirePermission('pos.bills.print')
+  @IdempotencyExempt('each call makes a new link to the same receipt; nothing else changes')
+  @Post('receipts/:id/link')
+  @Header('Cache-Control', 'no-store')
+  link(@Param('id', receiptId()) id: string): Promise<ReceiptLink> {
+    return this.links.create(id);
   }
 
   /** Cash put into or taken out of the till (ADR 0091). */

@@ -32,9 +32,11 @@ export interface ClosingRow {
   createdAt: Date;
   receipt: {
     number: string;
-    kind: 'sale' | 'cancellation';
+    kind: 'sale' | 'cancellation' | 'refund';
     training: boolean;
     gross: string;
+    /** A tip on top (ADR 0093): paid, not revenue; negative on a storno. */
+    tip: string;
     grossPerRate: Record<string, string>;
     payments: { method: 'cash' | 'card'; amount: string }[];
     createdByUserId: string;
@@ -64,6 +66,26 @@ function vatAmount(taxRate: string, gross: Decimal): DsfinvkVatAmount {
 
 const unix = (d: Date) => Math.floor(d.getTime() / 1000);
 
+/** One amount per VAT id (a tip shares id 5 with 0 % sales). */
+function mergeVat(amounts: DsfinvkVatAmount[]): DsfinvkVatAmount[] {
+  const byId = new Map<number, DsfinvkVatAmount>();
+  for (const a of amounts) {
+    const have = byId.get(a.vat_definition_export_id);
+    byId.set(
+      a.vat_definition_export_id,
+      have
+        ? {
+            vat_definition_export_id: a.vat_definition_export_id,
+            incl_vat: num(new Decimal(have.incl_vat).plus(a.incl_vat)),
+            excl_vat: num(new Decimal(have.excl_vat).plus(a.excl_vat)),
+            vat: num(new Decimal(have.vat).plus(a.vat)),
+          }
+        : a,
+    );
+  }
+  return [...byId.values()];
+}
+
 /**
  * A day's closing as DSFinV-K wants it (ADR 0092) plus what the Z-Bon prints. Training bookings are listed as
  * transactions but not summed; orders are listed without amounts (they are paid on a receipt).
@@ -82,8 +104,11 @@ export function buildClosing(input: {
   let cashIn = new Decimal(0);
   let cashOut = new Decimal(0);
   let stornoGross = new Decimal(0);
+  let refundGross = new Decimal(0);
+  let tips = new Decimal(0);
   let receiptCount = 0;
   let stornoCount = 0;
+  let refundCount = 0;
   let trainingCount = 0;
   const receiptNumbers: string[] = [];
 
@@ -107,7 +132,10 @@ export function buildClosing(input: {
       const r = row.receipt;
       const storno = r.kind === 'cancellation';
       const rates = Object.entries(r.grossPerRate).sort(([a], [b]) => Number(a) - Number(b));
-      const amounts = rates.map(([rate, gross]) => vatAmount(rate, new Decimal(gross)));
+      const tip = new Decimal(r.tip);
+      const revenue = rates.map(([rate, gross]) => vatAmount(rate, new Decimal(gross)));
+      const tipAmount = tip.isZero() ? null : vatAmount('0', tip);
+      const amounts = mergeVat([...revenue, ...(tipAmount ? [tipAmount] : [])]);
       const byMethod = new Map<'cash' | 'card', Decimal>();
       for (const p of r.payments)
         byMethod.set(p.method, (byMethod.get(p.method) ?? new Decimal(0)).plus(p.amount));
@@ -123,7 +151,11 @@ export function buildClosing(input: {
         if (storno) {
           stornoCount += 1;
           stornoGross = stornoGross.plus(r.gross);
+        } else if (r.kind === 'refund') {
+          refundCount += 1;
+          refundGross = refundGross.plus(r.gross);
         } else receiptCount += 1;
+        tips = tips.plus(tip);
         for (const [rate, gross] of rates)
           perRate.set(rate, (perRate.get(rate) ?? new Decimal(0)).plus(gross));
         cash = cash.plus(byMethod.get('cash') ?? 0);
@@ -137,15 +169,31 @@ export function buildClosing(input: {
           user: { user_export_id: r.createdByUserId },
         },
         data: {
-          full_amount_incl_vat: num(new Decimal(r.gross)),
+          full_amount_incl_vat: num(new Decimal(r.gross).plus(tip)),
           payment_types: payments,
           amounts_per_vat_id: amounts,
-          lines: amounts.map((a, n) => ({
-            business_case: { type: 'Umsatz', amounts_per_vat_id: [a] },
-            storno,
-            text: `Umsatz ${rates[n]![0]} %`,
-            lineitem_export_id: String(n + 1),
-          })),
+          lines: [
+            ...revenue.map((a, n) => ({
+              business_case: { type: 'Umsatz' as const, amounts_per_vat_id: [a] },
+              storno,
+              text: `Umsatz ${rates[n]![0]} %`,
+              lineitem_export_id: String(n + 1),
+            })),
+            // An employee's tip (TrinkgeldAN, not taxable; VERIFY with the tax advisor).
+            ...(tipAmount
+              ? [
+                  {
+                    business_case: {
+                      type: 'TrinkgeldAN' as const,
+                      amounts_per_vat_id: [tipAmount],
+                    },
+                    storno,
+                    text: 'Trinkgeld',
+                    lineitem_export_id: String(revenue.length + 1),
+                  },
+                ]
+              : []),
+          ],
         },
         security,
       };
@@ -186,13 +234,14 @@ export function buildClosing(input: {
 
   const rates = [...perRate].sort(([a], [b]) => Number(a) - Number(b));
   const gross = sum(rates.map(([, g]) => g));
-  const businessCases: { type: DsfinvkBusinessCase; amounts_per_vat_id: DsfinvkVatAmount[] }[] =
-    [];
+  const businessCases: { type: DsfinvkBusinessCase; amounts_per_vat_id: DsfinvkVatAmount[] }[] = [];
   if (rates.length > 0)
     businessCases.push({
       type: 'Umsatz',
       amounts_per_vat_id: rates.map(([rate, g]) => vatAmount(rate, g)),
     });
+  if (!tips.isZero())
+    businessCases.push({ type: 'TrinkgeldAN', amounts_per_vat_id: [vatAmount('0', tips)] });
   if (!cashIn.isZero())
     businessCases.push({ type: 'Einzahlung', amounts_per_vat_id: [vatAmount('0', cashIn)] });
   if (!cashOut.isZero())
@@ -214,7 +263,7 @@ export function buildClosing(input: {
     cash_statement: {
       business_cases: businessCases,
       payment: {
-        full_amount: num(gross.plus(cashIn).minus(cashOut)),
+        full_amount: num(gross.plus(tips).plus(cashIn).minus(cashOut)),
         cash_amount: num(cashTotal),
         cash_amounts_by_currency: [{ currency_code: 'EUR', amount: num(cashTotal) }],
         payment_types: [
@@ -233,8 +282,11 @@ export function buildClosing(input: {
     cashIn: cashIn.toFixed(2),
     cashOut: cashOut.toFixed(2),
     stornoGross: stornoGross.toFixed(2),
+    refundGross: refundGross.toFixed(2),
+    tips: tips.toFixed(2),
     receiptCount,
     stornoCount,
+    refundCount,
     trainingCount,
     firstReceipt: receiptNumbers[0] ?? null,
     lastReceipt: receiptNumbers[receiptNumbers.length - 1] ?? null,

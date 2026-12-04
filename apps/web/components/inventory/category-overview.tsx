@@ -81,7 +81,8 @@ export function CategoryOverview({
   const [stockState, setStockState] = useState<StockState>('all');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<CategorySelection | null>(null);
-  const [stock, reload] = useResource(`overview:${filter}`, () =>
+  // Reloaded with the page's data too (`version`): e.g. after Add New Item with opening stock.
+  const [stock, reload] = useResource(`overview:${filter}:${data.version ?? 0}`, () =>
     loadStock(store, stockQueryOf(filter)),
   );
   // After Adjust stock or Edit in a row: the items and the quantities shown.
@@ -331,13 +332,18 @@ export function CategoryOverview({
                       <h2 className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
                         {t('inventory.overview.products')}
                       </h2>
-                      <ItemTable
-                        rows={found}
-                        categories={categories}
-                        money={money}
-                        prices={prices}
-                        data={rowData}
-                      />
+                      {/* A branch requests stock from the search too, like in a category. */}
+                      {branchShop ? (
+                        <BranchShop itemIds={found.map((r) => r.item.id)} />
+                      ) : (
+                        <ItemTable
+                          rows={found}
+                          categories={categories}
+                          money={money}
+                          prices={prices}
+                          data={rowData}
+                        />
+                      )}
                     </section>
                   )}
                 </div>
