@@ -43,8 +43,10 @@
   TSE-Transaktionen und Tagesabschlüsse werden nach Signatur/Erstellung eingefroren.
 - Lückenlose Belegnummern je Betrieb (Serie `RE-JJJJ-nnnnnn`), Tagesabschlüsse je Kasse fortlaufend.
 - Änderungen an Stammdaten und Buchungen stehen im Audit-Protokoll (wer, wann, was).
-- Datensicherung: tägliche Sicherung der Datenbank; Aufbewahrung 10 Jahre (§147 AO). **[Durby Betrieb: Speicherort
-  und Wiederherstellungstest ergänzen]**
+- Datensicherung: tägliche, verschlüsselte Sicherung der gesamten Datenbank (03:00 UTC), 7 Tage auf dem Server und
+  im Hetzner Storage Box (Deutschland); die erste Sicherung jedes Monats wird zusätzlich 11 Jahre archiviert
+  (10 Jahre ab Ende des Kalenderjahres, §147 AO). Wiederherstellung wird monatlich in eine Prüfdatenbank getestet.
+  Ergänzend: DSFinV-K-Export und TSE-Export (fiskaly).
 
 ## 4. Betriebsdokumentation
 

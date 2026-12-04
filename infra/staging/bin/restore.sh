@@ -4,7 +4,7 @@
 #   bin/restore.sh verify <backup> <age-identity-file>   restore into a scratch database, report, drop it
 #   bin/restore.sh live   <backup> <age-identity-file>   replace the staging database (stops api/web)
 #
-# <backup> is a file in backups/ or a file name on the Storage Box (fetched with rclone).
+# <backup> is a file in backups/ or a file name on the Storage Box, daily folder or archive (fetched with rclone).
 # The age identity (private key) is copied to the server only for the restore; delete it afterwards.
 set -euo pipefail
 
@@ -23,11 +23,16 @@ identity="${3:-}"
 
 if [[ ! -f "$backup" ]]; then
   name="$(basename "$backup")"
-  remote="$(sed -n 's/^BACKUP_RCLONE_REMOTE=//p' "$DEPLOY_DIR/.env" | tr -d "'\"")"
-  log "fetching $name from $remote"
-  rclone copy --quiet "$remote/$name" "$DEPLOY_DIR/backups/"
+  remote="$(sed -n 's/^BACKUP_RCLONE_REMOTE=//p' "$DEPLOY_DIR/.env" | tail -n 1 | tr -d "'\"")"
+  archive="$(sed -n 's/^BACKUP_ARCHIVE_REMOTE=//p' "$DEPLOY_DIR/.env" | tail -n 1 | tr -d "'\"")"
+  archive="${archive:-${remote%/}-archive}"
   backup="$DEPLOY_DIR/backups/$name"
-  [[ -f "$backup" ]] || die "backup not found locally or on $remote"
+  for source in "$remote" "$archive"; do
+    log "fetching $name from $source"
+    rclone copy --quiet "${source%/}/$name" "$DEPLOY_DIR/backups/"
+    [[ -f "$backup" ]] && break
+  done
+  [[ -f "$backup" ]] || die "backup not found locally, on $remote or on $archive"
 fi
 
 restore_into() {
