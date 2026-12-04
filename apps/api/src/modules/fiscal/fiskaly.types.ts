@@ -109,7 +109,14 @@ export interface DsfinvkPayment {
   currency_code: 'EUR';
   amount: number;
 }
-export type DsfinvkBusinessCase = 'Umsatz' | 'TrinkgeldAN' | 'Einzahlung' | 'Auszahlung';
+/** VERIFY the voucher names against fiskaly's DSFinV-K API (ADR 0095). */
+export type DsfinvkBusinessCase =
+  | 'Umsatz'
+  | 'TrinkgeldAN'
+  | 'Einzahlung'
+  | 'Auszahlung'
+  | 'MehrzweckgutscheinKauf'
+  | 'MehrzweckgutscheinEinloesung';
 export interface DsfinvkTransaction {
   head: {
     type: 'Beleg' | 'AVTransfer' | 'AVBestellung' | 'AVTraining' | 'AVBelegstorno';

@@ -21,6 +21,9 @@ import {
   receiptLinkSchema,
   receiptSchema,
   type RefundReceiptRequest,
+  type SellVoucherRequest,
+  type Voucher,
+  voucherSchema,
 } from '@durby/shared';
 import { type Api, list, read, type Result, write } from '../api-call';
 import type { ActionKey } from '../idempotency';
@@ -41,6 +44,14 @@ export const checkout = (store: Api, action: ActionKey, body: CheckoutRequest) =
 
 export const loadReceipt = (store: Api, id: string): Promise<Result<Receipt>> =>
   read(store, `${BASE}/receipts/${id}`, receiptSchema);
+
+/** Sells a multi-purpose voucher (ADR 0095); the receipt carries its code. */
+export const sellVoucher = (store: Api, action: ActionKey, body: SellVoucherRequest) =>
+  write(store, action, `${BASE}/vouchers`, 'POST', body, receiptSchema);
+
+/** A voucher by its code: balance and expiry. */
+export const lookUpVoucher = (store: Api, code: string): Promise<Result<Voucher>> =>
+  read(store, `${BASE}/vouchers/${encodeURIComponent(code.trim())}`, voucherSchema);
 
 /** A location's latest receipts, newest first (ADR 0091). */
 export const loadReceipts = (store: Api, locationId: string): Promise<Result<ReceiptSummary[]>> =>

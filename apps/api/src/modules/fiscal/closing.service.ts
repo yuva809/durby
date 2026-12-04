@@ -94,8 +94,10 @@ export class ClosingService {
               training: true,
               gross: true,
               tip: true,
+              voucher: true,
               grossPerRate: true,
               createdByUserId: true,
+              cancels: { select: { kind: true } },
               payments: { select: { method: true, amount: true }, orderBy: { id: 'asc' } },
             },
           },
@@ -130,6 +132,12 @@ export class ClosingService {
             training: r.receipt.training,
             gross: r.receipt.gross.toFixed(2),
             tip: r.receipt.tip.toFixed(2),
+            voucher: r.receipt.voucher.toFixed(2),
+            // A voucher sold, or taken back by the storno of its sale (ADR 0095).
+            voucherSold:
+              r.receipt.kind === 'voucher_sale' || r.receipt.cancels?.kind === 'voucher_sale'
+                ? r.receipt.gross.toFixed(2)
+                : '0.00',
             grossPerRate: r.receipt.grossPerRate as Record<string, string>,
             payments: r.receipt.payments.map((p) => ({
               method: p.method,
@@ -220,11 +228,14 @@ export class ClosingService {
       businessDate: c.businessDate.toISOString().slice(0, 10),
       state: c.state,
       lastError: c.lastError,
-      // Closings from before step 4 (ADR 0093) have no refund or tip totals.
+      // Closings from before steps 4 and 5 (ADR 0093, 0095) have no refund, tip or voucher totals.
       totals: {
         refundGross: '0.00',
         tips: '0.00',
         refundCount: 0,
+        vouchersSold: '0.00',
+        vouchersRedeemed: '0.00',
+        voucherSaleCount: 0,
         ...(c.totals as Partial<ClosingTotals>),
       } as ClosingTotals,
       operatorName: c.organization.name,

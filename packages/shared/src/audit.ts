@@ -384,6 +384,10 @@ export const AUDIT_ACTIONS = {
     entityType: 'pos_receipt',
     label: 'platform.audit.actions.posReceiptRefunded',
   },
+  'pos.voucher.sold': {
+    entityType: 'pos_receipt',
+    label: 'platform.audit.actions.posVoucherSold',
+  },
   'pos.receipt.link_created': {
     entityType: 'pos_receipt',
     label: 'platform.audit.actions.posReceiptLinkCreated',
@@ -912,6 +916,7 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'cancelsReceiptId',
     'refundsReceiptId',
     'tip',
+    'voucher',
     'reason',
     'expiresAt',
   ],

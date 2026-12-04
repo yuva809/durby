@@ -76,9 +76,27 @@ export function FiscalReceipt({
       <p>
         {t('fiscal.receipt.number')}: {receipt.number}
       </p>
-      <p>
-        {t('fiscal.receipt.check')}: {receipt.guestCheckNumber}
-      </p>
+      {receipt.guestCheckNumber && (
+        <p data-testid="fiscal-receipt-check">
+          {t('fiscal.receipt.check')}: {receipt.guestCheckNumber}
+        </p>
+      )}
+      {receipt.voucherSale && (
+        <div className="mt-2 text-center" data-testid="fiscal-receipt-voucher-sale">
+          <p className="text-sm font-bold">{t('fiscal.receipt.voucherSale')}</p>
+          <p>{t('fiscal.receipt.voucherCode')}</p>
+          <p className="text-base font-bold tracking-widest">{receipt.voucherSale.code}</p>
+          <p>
+            {t('fiscal.receipt.voucherValidUntil')}:{' '}
+            {/* The day before it runs out, in the restaurant's time zone. */}
+            {new Date(new Date(receipt.voucherSale.expiresAt).getTime() - 1).toLocaleDateString(
+              undefined,
+              { dateStyle: 'short', timeZone: receipt.timeZone },
+            )}
+          </p>
+          <p>{t('fiscal.receipt.voucherSaleNote')}</p>
+        </div>
+      )}
       <hr className="my-2 border-dashed border-foreground" />
       {receipt.items.map((item, i) => (
         <div key={i} className="flex justify-between gap-2">
@@ -117,6 +135,15 @@ export function FiscalReceipt({
           <span className="tabular-nums">{money(receipt.tip)}</span>
         </div>
       )}
+      {receipt.vouchers.map((v, i) => (
+        <div key={i} data-testid="fiscal-receipt-voucher">
+          <div className="flex justify-between gap-2">
+            <span>{t('fiscal.receipt.voucherUsed', { code: v.code })}</span>
+            <span className="tabular-nums">{money(`${-Number(v.amount)}`)}</span>
+          </div>
+          <p>{t('fiscal.receipt.voucherLeft', { balance: money(v.balanceAfter) })}</p>
+        </div>
+      ))}
       <hr className="my-2 border-dashed border-foreground" />
       {receipt.payments.map((p, i) => (
         <div key={i} className="flex justify-between">

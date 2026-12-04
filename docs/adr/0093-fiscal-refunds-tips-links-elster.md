@@ -37,5 +37,5 @@ billed again), so it needs no TSE step.
 
 ## Not in this step
 
-- **Vouchers** (Einzweck/Mehrzweck: VAT at sale or at redemption): needs the tax advisor first.
+- **Vouchers**: multi-purpose vouchers followed in [ADR 0095](0095-fiscal-vouchers.md).
 - Receipts by email; item-level refunds.

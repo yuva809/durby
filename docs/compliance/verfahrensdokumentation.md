@@ -28,6 +28,10 @@
 - **Digitaler Beleg**: auf Wunsch per QR-Code-Link (90 Tage gültig) statt oder zusätzlich zum Papierbeleg.
 - **Storno**: ganzer Beleg mit Grund, als eigener signierter Beleg mit negativen Beträgen. **Teilerstattung**: Betrag
   je Steuersatz mit Grund, als eigener signierter Beleg.
+- **Gutscheine**: nur Mehrzweckgutscheine (Speisen und Getränke). Verkauf als eigener signierter Beleg ohne
+  Umsatzsteuer, Code `GS-XXXX-XXXX`, gültig bis Ende des dritten Jahres nach dem Verkaufsjahr. Einlösung als
+  negativer, nicht steuerbarer Betrag auf dem Beleg; Umsatzsteuer auf die verzehrten Speisen und Getränke.
+  Storno des Verkaufs nur, solange der Gutschein nicht eingelöst ist.
 - **Einlage/Entnahme**: Bargeld in die Kasse oder heraus, mit Grund, signiert.
 - **Trainingsbuchungen**: als solche signiert und gekennzeichnet, nicht im Umsatz.
 - **Tagesabschluss (Z-Bon)**: einmal je Geschäftstag über „Tag abschließen“; nicht möglich, solange eine Buchung
