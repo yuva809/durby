@@ -17,6 +17,14 @@ import {
 import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
 import { fiscalErrors } from './fiscal-setup.service';
+import {
+  bookVoucherUses,
+  prepareVoucherUses,
+  spentOn,
+  voucherBalance,
+  voucherErrors,
+  voucherLock,
+} from './vouchers';
 import type { PaymentType, ReceiptSchema, VatRate } from './fiskaly.types';
 
 /** When the safety retry of a receipt runs if signing at checkout never happened. */
@@ -115,8 +123,11 @@ export class CheckoutService {
     const gross = new Decimal(check.gross.toFixed(2));
     const tip = new Decimal(body.tip ?? 0);
     const paid = body.payments.reduce((sum, p) => sum.plus(p.amount), new Decimal(0));
-    if (!paid.equals(gross.plus(tip)))
+    const voucher = (body.vouchers ?? []).reduce((sum, v) => sum.plus(v.amount), new Decimal(0));
+    // Vouchers pay for food and drink, not the tip (ADR 0095): the tip comes out of the money paid.
+    if (!paid.plus(voucher).equals(gross.plus(tip)) || paid.lt(tip))
       throw checkoutErrors.paymentMismatch(gross.plus(tip).toFixed(2));
+    const payments = body.payments.filter((p) => !new Decimal(p.amount).isZero());
 
     const perRate =
       check.shares.length > 0
@@ -132,11 +143,12 @@ export class CheckoutService {
         where: { guestCheckId: check.id, kind: 'sale', cancelledBy: null },
       });
       if (open > 0) throw checkoutErrors.checkPaid();
+      const uses = await prepareVoucherUses(tx, tenantId, body.vouchers ?? [], new Date());
       const schema: ReceiptSchema = {
         receipt: {
           receipt_type: training ? 'TRAINING' : 'RECEIPT',
-          amounts_per_vat_rate: vatAmounts(perRate, tip.toFixed(2)),
-          amounts_per_payment_type: mergePayments(body.payments),
+          amounts_per_vat_rate: vatAmounts(perRate, tip.minus(voucher).toFixed(2)),
+          amounts_per_payment_type: mergePayments(payments),
         },
       };
       // The TSE transaction first (its source is the receipt's id), then the receipt pointing at it.
@@ -162,11 +174,13 @@ export class CheckoutService {
           fiscalTransactionId: fiscal.id,
           training,
           tip: tip.toFixed(2),
+          voucher: voucher.toFixed(2),
           createdByUserId: userId,
         },
       });
+      await bookVoucherUses(tx, tenantId, receiptId, uses, -1);
       await tx.posPayment.createMany({
-        data: body.payments.map((p) => ({
+        data: payments.map((p) => ({
           tenantId,
           receiptId,
           method: p.method,
@@ -182,9 +196,10 @@ export class CheckoutService {
           number,
           guestCheckId: check.id,
           gross: gross.toFixed(2),
-          paymentCount: body.payments.length,
+          paymentCount: payments.length,
           training,
           tip: tip.toFixed(2),
+          voucher: voucher.toFixed(2),
         }),
       });
       // A safety net in the same transaction: if signing below never happens (the process stops in between), this
@@ -218,13 +233,16 @@ export class CheckoutService {
         grossPerRate: true,
         training: true,
         tip: true,
+        voucher: true,
         cancelledBy: { select: { id: true } },
       },
     });
     if (!original) throw checkoutErrors.receiptNotFound();
     await this.access.assert('pos.bills.cancel', { locationId: original.locationId });
-    if (original.kind !== 'sale') throw checkoutErrors.cannotCancel();
+    if (original.kind !== 'sale' && original.kind !== 'voucher_sale')
+      throw checkoutErrors.cannotCancel();
     if (original.cancelledBy) throw checkoutErrors.receiptCancelled();
+    if (original.kind === 'voucher_sale') return this.cancelVoucherSale(original.id, body);
 
     const tip = neg(original.tip.toFixed(2));
     const stornoId = randomUUID();
@@ -243,10 +261,13 @@ export class CheckoutService {
       if (!left.tip.isZero()) payments.push({ method: left.tipMethod, amount: tip });
       if (perRate.length === 0) throw checkoutErrors.cannotCancel();
       const gross = perRate.reduce((s, r) => s.plus(r.gross), new Decimal(0)).toFixed(2);
+      // The vouchers it was paid with get their amounts back (ADR 0095).
+      const giveBack = await spentOn(tx, original.id);
+      const voucher = neg(original.voucher.toFixed(2));
       const schema: ReceiptSchema = {
         receipt: {
           receipt_type: 'CANCELLATION',
-          amounts_per_vat_rate: vatAmounts(perRate, tip),
+          amounts_per_vat_rate: vatAmounts(perRate, new Decimal(tip).minus(voucher).toFixed(2)),
           amounts_per_payment_type: mergePayments(payments),
         },
       };
@@ -274,10 +295,12 @@ export class CheckoutService {
           cancelsReceiptId: original.id,
           training: original.training,
           tip,
+          voucher,
           reason: body.reason,
           createdByUserId: userId,
         },
       });
+      await bookVoucherUses(tx, tenantId, stornoId, giveBack, 1);
       await tx.posPayment.createMany({
         data: mergeByMethod(payments).map((p) => ({ tenantId, receiptId: stornoId, ...p })),
       });
@@ -289,6 +312,99 @@ export class CheckoutService {
           id: stornoId,
           number,
           guestCheckId: original.guestCheckId,
+          gross,
+          paymentCount: payments.length,
+          cancelsReceiptId: original.id,
+          reason: body.reason,
+        }),
+      });
+      await this.outbox.add(
+        tx,
+        { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
+        { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
+      );
+      return fiscal.id;
+    });
+    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
+    return this.read(this.db, stornoId);
+  }
+
+  /**
+   * Storno of a voucher sale (ADR 0095), only while nothing of the voucher is spent: the money back, the voucher's
+   * balance to zero, signed as a CANCELLATION with a negative not-taxable line.
+   */
+  private async cancelVoucherSale(id: string, body: CancelReceiptRequest): Promise<Receipt> {
+    const { tenantId, userId } = this.tenantContext.require();
+    const stornoId = randomUUID();
+    const pendingId = await this.db.$transaction(async (tx) => {
+      const original = await tx.posReceipt.findUniqueOrThrow({
+        where: { id },
+        select: {
+          id: true,
+          locationId: true,
+          gross: true,
+          training: true,
+          payments: { select: { method: true, amount: true } },
+          soldVoucher: { select: { id: true, amount: true } },
+        },
+      });
+      const voucher = original.soldVoucher!;
+      await lock(tx, original.id);
+      await voucherLock(tx, voucher.id);
+      const done = await tx.posReceipt.count({ where: { cancelsReceiptId: original.id } });
+      if (done > 0) throw checkoutErrors.receiptCancelled();
+      if (!(await voucherBalance(tx, voucher.id)).equals(voucher.amount.toFixed(2)))
+        throw voucherErrors.used();
+      const gross = neg(original.gross.toFixed(2));
+      const payments = original.payments.map((p) => ({
+        method: p.method,
+        amount: neg(p.amount.toFixed(2)),
+      }));
+      const fiscal = await this.signer.record(tx, {
+        tenantId,
+        locationId: original.locationId,
+        kind: 'receipt',
+        sourceId: stornoId,
+        schema: {
+          receipt: {
+            receipt_type: 'CANCELLATION',
+            amounts_per_vat_rate: vatAmounts([], gross),
+            amounts_per_payment_type: mergePayments(payments),
+          },
+        },
+      });
+      if (!fiscal) throw fiscalErrors.notReady();
+      const { number } = await this.numbering.next('pos.receipt', tx);
+      await tx.posReceipt.create({
+        data: {
+          id: stornoId,
+          tenantId,
+          locationId: original.locationId,
+          unitId: fiscal.unitId,
+          number,
+          gross,
+          grossPerRate: {},
+          fiscalTransactionId: fiscal.id,
+          kind: 'cancellation',
+          cancelsReceiptId: original.id,
+          training: original.training,
+          reason: body.reason,
+          createdByUserId: userId,
+        },
+      });
+      await tx.posVoucherEntry.create({
+        data: { tenantId, voucherId: voucher.id, receiptId: stornoId, amount: gross },
+      });
+      await tx.posPayment.createMany({
+        data: mergeByMethod(payments).map((p) => ({ tenantId, receiptId: stornoId, ...p })),
+      });
+      await this.audit.record(tx, {
+        action: 'pos.receipt.cancelled',
+        actor: auditActor.user(userId),
+        entityId: stornoId,
+        after: snapshot('pos_receipt', {
+          id: stornoId,
+          number,
           gross,
           paymentCount: payments.length,
           cancelsReceiptId: original.id,
@@ -330,7 +446,7 @@ export class CheckoutService {
       number: r.number,
       kind: r.kind,
       training: r.training,
-      guestCheckNumber: r.guestCheck.number,
+      guestCheckNumber: r.guestCheck?.number ?? null,
       gross: r.gross.toFixed(2),
       createdAt: r.createdAt.toISOString(),
       cancelledBy: r.cancelledBy?.number ?? null,
@@ -373,6 +489,11 @@ export class CheckoutService {
         refunds: { select: { number: true } },
         refundedBy: { select: { number: true }, orderBy: { id: 'asc' } },
         tip: true,
+        soldVoucher: { select: { code: true, expiresAt: true } },
+        voucherEntries: {
+          select: { id: true, voucherId: true, amount: true, voucher: { select: { code: true } } },
+          orderBy: { id: 'asc' },
+        },
       },
     });
     const location = await (db as TenantTransactionClient).location.findUniqueOrThrow({
@@ -381,7 +502,7 @@ export class CheckoutService {
     });
     // A refund pays back amounts, not items; a split check's share has no items of its own.
     const items =
-      r.kind === 'refund' || r.guestCheck.shareIndex > 0
+      r.guestCheck === null || r.kind === 'refund' || r.guestCheck.shareIndex > 0
         ? []
         : await (db as TenantTransactionClient).posBillItem.findMany({
             where: { billId: r.guestCheck.billId },
@@ -391,13 +512,28 @@ export class CheckoutService {
     const perRate = Object.entries(r.grossPerRate as Record<string, string>).sort(
       ([a], [b]) => Number(a) - Number(b),
     );
+    // Vouchers spent (or given back) on a sale or its storno, each with what was left right after.
+    const spent = r.guestCheck === null ? [] : r.voucherEntries;
+    const vouchers = await Promise.all(
+      spent.map(async (e) => {
+        const upTo = await (db as TenantTransactionClient).posVoucherEntry.aggregate({
+          where: { voucherId: e.voucherId, id: { lte: e.id } },
+          _sum: { amount: true },
+        });
+        return {
+          code: e.voucher.code,
+          amount: e.amount.negated().toFixed(2),
+          balanceAfter: (upTo._sum.amount ?? e.amount).toFixed(2),
+        };
+      }),
+    );
     const t = r.fiscalTransaction;
     // A storno lists the items it takes back, negated.
     const sign = r.kind === 'cancellation' ? -1 : 1;
     return {
       id: r.id,
       number: r.number,
-      guestCheckNumber: r.guestCheck.number,
+      guestCheckNumber: r.guestCheck?.number ?? null,
       locationId: r.locationId,
       kind: r.kind,
       training: r.training,
@@ -407,6 +543,11 @@ export class CheckoutService {
       refunds: r.refunds?.number ?? null,
       refundedBy: r.refundedBy.map((x) => x.number),
       tip: r.tip.toFixed(2),
+      voucherSale: r.soldVoucher && {
+        code: r.soldVoucher.code,
+        expiresAt: r.soldVoucher.expiresAt.toISOString(),
+      },
+      vouchers,
       operatorName: r.organization.name,
       locationName: location.name,
       operatorAddress: location.address,
@@ -515,7 +656,10 @@ export async function remainder(tx: TenantTransactionClient, saleId: string) {
   };
 }
 
-/** Gross per SIGN DE VAT rate, plus a tip as not taxable (NULL; VERIFY with the tax advisor). */
+/**
+ * Gross per SIGN DE VAT rate, plus the not-taxable amount (NULL; VERIFY with the tax advisor): a tip, minus what
+ * vouchers paid, or a voucher sold (ADR 0093, 0095).
+ */
 export function vatAmounts(perRate: readonly { taxRate: string; gross: string }[], tip: string) {
   const byName = new Map<VatRate, Decimal>();
   for (const r of perRate) {

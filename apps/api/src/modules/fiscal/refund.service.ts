@@ -74,6 +74,9 @@ export class RefundService {
         if (a.gross.greaterThan(have))
           throw checkoutErrors.refundTooLarge(a.taxRate, have.toFixed(2));
       }
+      // Paid back in money, never more money than the guest paid: what vouchers paid stays spent (ADR 0095).
+      const money = [...left.payments.values()].reduce((s, p) => s.plus(p), new Decimal(0));
+      if (total.greaterThan(money)) throw checkoutErrors.refundTooLarge('all', money.toFixed(2));
       const perRate = amounts.map((a) => ({
         taxRate: a.taxRate,
         gross: a.gross.negated().toFixed(2),

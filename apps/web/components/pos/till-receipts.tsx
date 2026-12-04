@@ -15,6 +15,7 @@ import {
   loadReceipts,
   moveCash,
   refundReceipt,
+  sellVoucher,
 } from '../../lib/fiscal/api';
 import { printAs } from '../../lib/pos/print';
 import { qrDataUrl } from '../../lib/pos/qr';
@@ -103,6 +104,11 @@ export function TillReceipts({ locationId }: { locationId: string }) {
                           {t('fiscal.receipts.storno')}
                         </Badge>
                       )}
+                      {r.kind === 'voucher_sale' && (
+                        <Badge className="border border-border bg-transparent text-foreground">
+                          {t('fiscal.voucher.badge')}
+                        </Badge>
+                      )}
                       {r.kind === 'refund' && (
                         <Badge className="border border-border bg-transparent text-foreground">
                           {t('fiscal.receipts.refundBadge')}
@@ -128,7 +134,8 @@ export function TillReceipts({ locationId }: { locationId: string }) {
                       )}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {r.guestCheckNumber} · {new Date(r.createdAt).toLocaleString()}
+                      {r.guestCheckNumber ? `${r.guestCheckNumber} · ` : ''}
+                      {new Date(r.createdAt).toLocaleString()}
                     </span>
                   </div>
                   <span className="tabular-nums">{money(r.gross)}</span>
@@ -149,15 +156,17 @@ export function TillReceipts({ locationId }: { locationId: string }) {
                       }}
                     />
                   )}
-                  {canCancel && r.kind === 'sale' && !r.cancelledBy && (
-                    <CancelReceipt
-                      receipt={r}
-                      onDone={(storno) => {
-                        reload();
-                        print(storno);
-                      }}
-                    />
-                  )}
+                  {canCancel &&
+                    (r.kind === 'sale' || r.kind === 'voucher_sale') &&
+                    !r.cancelledBy && (
+                      <CancelReceipt
+                        receipt={r}
+                        onDone={(storno) => {
+                          reload();
+                          print(storno);
+                        }}
+                      />
+                    )}
                 </div>
               ))}
             </Card>
@@ -399,5 +408,93 @@ export function CashMovementDialog({ locationId }: { locationId: string }) {
         />
       </Field>
     </FormDialog>
+  );
+}
+
+/** Sell a multi-purpose voucher (ADR 0095): its receipt prints at once, with the code. */
+export function SellVoucherDialog({ locationId }: { locationId: string }) {
+  const t = useT();
+  const { store } = useAuth();
+  const action = useActionKey();
+  const id = useId();
+  const { print, root } = useReceiptPrinter();
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<'cash' | 'card'>('cash');
+  const [training, setTraining] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const sold = useRef<Receipt | null>(null);
+  return (
+    <>
+      <FormDialog
+        trigger={t('fiscal.voucher.sell')}
+        triggerVariant="outline"
+        testId="till-voucher-sell"
+        title={t('fiscal.voucher.sellTitle')}
+        submitLabel={t('fiscal.voucher.sell')}
+        onOpen={() => {
+          setAmount('');
+          setMethod('cash');
+          setTraining(false);
+          setProblem(null);
+          sold.current = null;
+        }}
+        submit={() => {
+          const value = amount.trim().replace(',', '.');
+          if (
+            !/^\d{1,8}(\.\d{1,2})?$/.test(value) ||
+            Number(value) <= 0 ||
+            Number(value) > 10_000
+          ) {
+            setProblem(t('fiscal.voucher.amountInvalid'));
+            return null;
+          }
+          const total = Number(value).toFixed(2);
+          return sellVoucher(store, action, {
+            locationId,
+            amount: total,
+            payments: [{ method, amount: total }],
+            ...(training ? { training: true } : {}),
+          }).then((r) => {
+            if (r.ok && r.data) sold.current = r.data;
+            return r;
+          });
+        }}
+        onDone={() => sold.current && print(sold.current)}
+      >
+        <p className="text-sm text-muted-foreground">{t('fiscal.voucher.sellDescription')}</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field id={`${id}-amount`} label={t('fiscal.voucher.amount')} problem={problem}>
+            <Input
+              id={`${id}-amount`}
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              data-testid="till-voucher-amount"
+            />
+          </Field>
+          <Field id={`${id}-method`} label={t('fiscal.voucher.method')} problem={null}>
+            <Select
+              id={`${id}-method`}
+              value={method}
+              onChange={(e) => setMethod(e.target.value as 'cash' | 'card')}
+              data-testid="till-voucher-method"
+            >
+              <option value="cash">{t('fiscal.receipt.method.cash')}</option>
+              <option value="card">{t('fiscal.receipt.method.card')}</option>
+            </Select>
+          </Field>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={training}
+            onChange={(e) => setTraining(e.target.checked)}
+            data-testid="till-voucher-training"
+          />
+          {t('fiscal.pay.training')}
+        </label>
+      </FormDialog>
+      {root}
+    </>
   );
 }

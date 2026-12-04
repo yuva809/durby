@@ -48,6 +48,12 @@ export function authRateLimits(config: AppConfig) {
       limit: config.RATE_LIMIT_REFRESH_IP * 5,
       windowMs: MIN,
     },
+    /** Voucher look-ups (ADR 0095): per staff user, against guessing codes. */
+    voucherLookupUser: {
+      name: 'fiscal.voucher.user',
+      limit: config.RATE_LIMIT_REFRESH_IP,
+      windowMs: 15 * MIN,
+    },
     publicMenuIp: {
       name: 'pos.menu.ip',
       limit: config.RATE_LIMIT_REFRESH_IP * 5,

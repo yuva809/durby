@@ -57,7 +57,16 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
   QR code to `/r#<token>`; the page reads `GET /api/v1/public/receipt` with the token as bearer.
 - **ELSTER**: `GET /api/v1/fiscal/units` includes location name and address; Settings → Fiscal shows the ELSTER data
   of every ready till with a CSV download. Template: [Verfahrensdokumentation](../compliance/verfahrensdokumentation.md).
-- Not yet: vouchers (tax advisor first), receipts by email.
+- Not yet: receipts by email.
+
+## Multi-purpose vouchers (step 5, ADR 0095)
+
+- `POST /api/v1/fiscal/vouchers` sells one (receipt `voucher_sale`, signed `NULL`, code `GS-XXXX-XXXX`, valid to the
+  end of the 3rd year after the sale year); `GET /api/v1/fiscal/vouchers/:code` shows balance and expiry.
+- Checkout `vouchers: [{ code, amount }]`: a negative `NULL` line; cash/card pay the rest and the tip.
+- Storno gives vouchers back; a voucher sale is cancellable only while unspent. Refunds are money only.
+- Z-Bon: vouchers sold/redeemed; DSFinV-K `MehrzweckgutscheinKauf` / `MehrzweckgutscheinEinloesung`.
+- Not supported: single-purpose vouchers.
 
 ## Receipt (80 mm)
 

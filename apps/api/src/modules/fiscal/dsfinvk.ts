@@ -32,11 +32,15 @@ export interface ClosingRow {
   createdAt: Date;
   receipt: {
     number: string;
-    kind: 'sale' | 'cancellation' | 'refund';
+    kind: 'sale' | 'cancellation' | 'refund' | 'voucher_sale';
     training: boolean;
     gross: string;
     /** A tip on top (ADR 0093): paid, not revenue; negative on a storno. */
     tip: string;
+    /** Paid with multi-purpose vouchers (ADR 0095): not a payment; negative on a storno. */
+    voucher: string;
+    /** A multi-purpose voucher sold (negative on the storno of its sale): not revenue. */
+    voucherSold: string;
     grossPerRate: Record<string, string>;
     payments: { method: 'cash' | 'card'; amount: string }[];
     createdByUserId: string;
@@ -106,6 +110,9 @@ export function buildClosing(input: {
   let stornoGross = new Decimal(0);
   let refundGross = new Decimal(0);
   let tips = new Decimal(0);
+  let vouchersSold = new Decimal(0);
+  let vouchersRedeemed = new Decimal(0);
+  let voucherSaleCount = 0;
   let receiptCount = 0;
   let stornoCount = 0;
   let refundCount = 0;
@@ -133,9 +140,27 @@ export function buildClosing(input: {
       const storno = r.kind === 'cancellation';
       const rates = Object.entries(r.grossPerRate).sort(([a], [b]) => Number(a) - Number(b));
       const tip = new Decimal(r.tip);
+      const voucher = new Decimal(r.voucher);
+      const sold = new Decimal(r.voucherSold);
       const revenue = rates.map(([rate, gross]) => vatAmount(rate, new Decimal(gross)));
-      const tipAmount = tip.isZero() ? null : vatAmount('0', tip);
-      const amounts = mergeVat([...revenue, ...(tipAmount ? [tipAmount] : [])]);
+      // Not taxable (VAT id 5; VERIFY with the tax advisor): the tip, a voucher sold, a voucher spent (negative).
+      const extras: { type: DsfinvkBusinessCase; text: string; amount: DsfinvkVatAmount }[] = [];
+      if (!tip.isZero())
+        extras.push({ type: 'TrinkgeldAN', text: 'Trinkgeld', amount: vatAmount('0', tip) });
+      if (!sold.isZero())
+        extras.push({
+          type: 'MehrzweckgutscheinKauf',
+          text: 'Mehrzweckgutschein',
+          amount: vatAmount('0', sold),
+        });
+      if (!voucher.isZero())
+        extras.push({
+          type: 'MehrzweckgutscheinEinloesung',
+          text: 'Gutschein eingelöst',
+          amount: vatAmount('0', voucher.negated()),
+        });
+      const amounts = mergeVat([...revenue, ...extras.map((e) => e.amount)]);
+      const rateGross = sum(rates.map(([, g]) => new Decimal(g)));
       const byMethod = new Map<'cash' | 'card', Decimal>();
       for (const p of r.payments)
         byMethod.set(p.method, (byMethod.get(p.method) ?? new Decimal(0)).plus(p.amount));
@@ -150,12 +175,15 @@ export function buildClosing(input: {
         receiptNumbers.push(r.number);
         if (storno) {
           stornoCount += 1;
-          stornoGross = stornoGross.plus(r.gross);
+          stornoGross = stornoGross.plus(rateGross);
         } else if (r.kind === 'refund') {
           refundCount += 1;
           refundGross = refundGross.plus(r.gross);
-        } else receiptCount += 1;
+        } else if (r.kind === 'voucher_sale') voucherSaleCount += 1;
+        else receiptCount += 1;
         tips = tips.plus(tip);
+        vouchersSold = vouchersSold.plus(sold);
+        vouchersRedeemed = vouchersRedeemed.plus(voucher);
         for (const [rate, gross] of rates)
           perRate.set(rate, (perRate.get(rate) ?? new Decimal(0)).plus(gross));
         cash = cash.plus(byMethod.get('cash') ?? 0);
@@ -169,7 +197,7 @@ export function buildClosing(input: {
           user: { user_export_id: r.createdByUserId },
         },
         data: {
-          full_amount_incl_vat: num(new Decimal(r.gross).plus(tip)),
+          full_amount_incl_vat: num(rateGross.plus(tip).plus(sold).minus(voucher)),
           payment_types: payments,
           amounts_per_vat_id: amounts,
           lines: [
@@ -179,20 +207,12 @@ export function buildClosing(input: {
               text: `Umsatz ${rates[n]![0]} %`,
               lineitem_export_id: String(n + 1),
             })),
-            // An employee's tip (TrinkgeldAN, not taxable; VERIFY with the tax advisor).
-            ...(tipAmount
-              ? [
-                  {
-                    business_case: {
-                      type: 'TrinkgeldAN' as const,
-                      amounts_per_vat_id: [tipAmount],
-                    },
-                    storno,
-                    text: 'Trinkgeld',
-                    lineitem_export_id: String(revenue.length + 1),
-                  },
-                ]
-              : []),
+            ...extras.map((e, n) => ({
+              business_case: { type: e.type, amounts_per_vat_id: [e.amount] },
+              storno,
+              text: e.text,
+              lineitem_export_id: String(revenue.length + n + 1),
+            })),
           ],
         },
         security,
@@ -242,6 +262,16 @@ export function buildClosing(input: {
     });
   if (!tips.isZero())
     businessCases.push({ type: 'TrinkgeldAN', amounts_per_vat_id: [vatAmount('0', tips)] });
+  if (!vouchersSold.isZero())
+    businessCases.push({
+      type: 'MehrzweckgutscheinKauf',
+      amounts_per_vat_id: [vatAmount('0', vouchersSold)],
+    });
+  if (!vouchersRedeemed.isZero())
+    businessCases.push({
+      type: 'MehrzweckgutscheinEinloesung',
+      amounts_per_vat_id: [vatAmount('0', vouchersRedeemed.negated())],
+    });
   if (!cashIn.isZero())
     businessCases.push({ type: 'Einzahlung', amounts_per_vat_id: [vatAmount('0', cashIn)] });
   if (!cashOut.isZero())
@@ -263,7 +293,9 @@ export function buildClosing(input: {
     cash_statement: {
       business_cases: businessCases,
       payment: {
-        full_amount: num(gross.plus(tips).plus(cashIn).minus(cashOut)),
+        full_amount: num(
+          gross.plus(tips).plus(vouchersSold).minus(vouchersRedeemed).plus(cashIn).minus(cashOut),
+        ),
         cash_amount: num(cashTotal),
         cash_amounts_by_currency: [{ currency_code: 'EUR', amount: num(cashTotal) }],
         payment_types: [
@@ -284,6 +316,9 @@ export function buildClosing(input: {
     stornoGross: stornoGross.toFixed(2),
     refundGross: refundGross.toFixed(2),
     tips: tips.toFixed(2),
+    vouchersSold: vouchersSold.toFixed(2),
+    vouchersRedeemed: vouchersRedeemed.toFixed(2),
+    voucherSaleCount,
     receiptCount,
     stornoCount,
     refundCount,
