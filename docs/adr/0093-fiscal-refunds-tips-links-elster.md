@@ -38,4 +38,11 @@ billed again), so it needs no TSE step.
 ## Not in this step
 
 - **Vouchers** (Einzweck/Mehrzweck: VAT at sale or at redemption): needs the tax advisor first.
-- Receipts by email; item-level refunds.
+- Item-level refunds.
+
+## Addendum 2026-12-04: receipts by email
+
+`POST /fiscal/receipts/:id/email` makes a new link (as above) and mails it in the guest's language, sent before the
+answer with a short wait (`MailDispatcher`, like invitations). The address is used for that mail only: not stored,
+not in the audit entry (`pos.receipt.emailed`), not logged. A per-user rate limit keeps the till from being a spam
+relay. Link base: the organization's partner domain, else `WEB_BASE_URL`.

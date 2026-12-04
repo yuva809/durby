@@ -6,6 +6,8 @@ import {
   type Closing,
   closingListResponseSchema,
   closingSchema,
+  type EmailReceiptRequest,
+  emailReceiptResponseSchema,
   type ExportRequest,
   type FiscalExport,
   fiscalExportListResponseSchema,
@@ -69,6 +71,14 @@ export const refundReceipt = (
 /** A new digital receipt link (ADR 0093): the token goes into the URL fragment of /r. */
 export const createReceiptLink = (store: Api, action: ActionKey, id: string) =>
   write(store, action, `${BASE}/receipts/${id}/link`, 'POST', {}, receiptLinkSchema);
+
+/** Emails a new receipt link to the guest (the address is not stored). */
+export const emailReceipt = (
+  store: Api,
+  action: ActionKey,
+  id: string,
+  body: EmailReceiptRequest,
+) => write(store, action, `${BASE}/receipts/${id}/email`, 'POST', body, emailReceiptResponseSchema);
 
 /** The guest's page: the receipt by its link, no session. */
 export async function loadPublicReceipt(token: string): Promise<Receipt | null> {

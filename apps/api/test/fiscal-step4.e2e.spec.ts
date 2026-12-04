@@ -8,6 +8,7 @@ import {
   fiscalUnitListResponseSchema,
   productCategorySchema,
   productSchema,
+  emailReceiptResponseSchema,
   receiptLinkSchema,
   receiptListResponseSchema,
   receiptSchema,
@@ -25,6 +26,7 @@ import { FISCAL_SECRETS, FISKALY } from '../src/modules/fiscal/fiscal.tokens';
 import { SecretBox } from '../src/modules/fiscal/secret-box';
 import { hashToken } from '../src/platform/auth';
 import { EntitlementsAdmin } from '../src/platform/config/entitlements';
+import { InMemoryMailer, MAILER } from '../src/platform/mail';
 import { OutboxEventRunner } from '../src/platform/outbox';
 import { withIdempotencyKey } from './support/idempotency';
 import { RbacSeed, type SeededOrg } from './support/rbac';
@@ -39,6 +41,7 @@ describe('fiscal: refunds, tips, voids, receipt links', () => {
   let seed: RbacSeed;
   let entitlements: EntitlementsAdmin;
   const fiskaly = new FakeFiskaly();
+  const mailer = new InMemoryMailer();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -46,6 +49,8 @@ describe('fiscal: refunds, tips, voids, receipt links', () => {
       .useValue(fiskaly)
       .overrideProvider(FISCAL_SECRETS)
       .useValue(new SecretBox('d'.repeat(64)))
+      .overrideProvider(MAILER)
+      .useValue(mailer)
       .compile();
     app = configureApp(moduleRef.createNestApplication());
     await app.init();
@@ -399,6 +404,53 @@ describe('fiscal: refunds, tips, voids, receipt links', () => {
       .get('/api/v1/public/receipt')
       .auth(`${other.id}.${link.token.split('.')[1]}`, { type: 'bearer' })
       .expect(404);
+  });
+
+  it('emails the receipt link to the guest without keeping the address', async () => {
+    const r = await restaurant();
+    const sale = await paid(r);
+    const address = `guest-${uuidv7()}@example.com`;
+    const sent = emailReceiptResponseSchema.parse(
+      (
+        await post(r.owner, `/fiscal/receipts/${sale.id}/email`, {
+          email: address,
+          locale: 'de',
+        }).expect(201)
+      ).body,
+    );
+    expect(sent.outcome).toBe('sent');
+    const [mail] = mailer.to(address);
+    expect(mail!.subject).toContain(sale.number);
+    expect(mail!.text).toContain('17,60');
+    const token = /\/r#([^\s]+)/.exec(mail!.text)?.[1];
+    expect(token).toBeTruthy();
+    const viewed = await request(server)
+      .get('/api/v1/public/receipt')
+      .auth(decodeURIComponent(token!), { type: 'bearer' })
+      .expect(200);
+    expect(viewed.body).toMatchObject({ id: sale.id });
+
+    // The address is nowhere in the audit trail.
+    const audit = await seed.as(r.org.id, (db) =>
+      db.auditLog.findMany({ where: { entityId: sale.id, action: 'pos.receipt.emailed' } }),
+    );
+    expect(audit).toHaveLength(1);
+    expect(JSON.stringify(audit)).not.toContain(address);
+
+    await post(r.owner, `/fiscal/receipts/${sale.id}/email`, { email: 'not-an-address' }).expect(
+      400,
+    );
+    const host = await memberToken(r.org, 'host');
+    await post(host, `/fiscal/receipts/${sale.id}/email`, { email: address }).expect(403);
+    const other = await restaurant();
+    await post(other.owner, `/fiscal/receipts/${sale.id}/email`, { email: address }).expect(404);
+
+    mailer.failWith = new Error('refused');
+    const failed = await post(r.owner, `/fiscal/receipts/${sale.id}/email`, {
+      email: address,
+    }).expect(201);
+    expect(failed.body).toMatchObject({ outcome: 'failed' });
+    mailer.failWith = null;
   });
 
   it('lists the ELSTER data of each till: location, address, TSE and till serials', async () => {

@@ -57,7 +57,10 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
   QR code to `/r#<token>`; the page reads `GET /api/v1/public/receipt` with the token as bearer.
 - **ELSTER**: `GET /api/v1/fiscal/units` includes location name and address; Settings → Fiscal shows the ELSTER data
   of every ready till with a CSV download. Template: [Verfahrensdokumentation](../compliance/verfahrensdokumentation.md).
-- Not yet: vouchers (tax advisor first), receipts by email.
+- **By email**: `POST /api/v1/fiscal/receipts/:id/email { email, locale? }` (`pos.bills.print`) makes a new link and
+  mails it (`{ outcome: sent | failed | pending, expiresAt }`). The address is not stored, audited or logged; audit
+  `pos.receipt.emailed`; rate limit per staff user (`fiscal.receipt_mail.user`). The counter offers it under the QR code.
+- Not yet: vouchers (tax advisor first).
 
 ## Receipt (80 mm)
 

@@ -47,6 +47,17 @@ export const refundReceiptRequestSchema = z.strictObject({
 
 /** A digital receipt link (ADR 0093): `token` is shown once, the page reads it from the URL fragment. */
 export const receiptLinkSchema = z.object({ token: z.string(), expiresAt: z.iso.datetime() });
+/** Send the digital receipt by email (ADR 0093). The address is only used for this one mail, never stored. */
+export const emailReceiptRequestSchema = z.strictObject({
+  email: z.email().max(254),
+  /** The mail's language (the guest's); the default locale when left out. */
+  locale: z.string().min(2).max(10).optional(),
+});
+export const emailReceiptResponseSchema = z.object({
+  /** `pending`: still sending after the wait (it may still arrive). */
+  outcome: z.enum(['sent', 'failed', 'pending']),
+  expiresAt: z.iso.datetime(),
+});
 
 export const POS_CASH_DIRECTIONS = ['in', 'out'] as const;
 export type PosCashDirection = (typeof POS_CASH_DIRECTIONS)[number];
@@ -235,6 +246,8 @@ export type Receipt = z.infer<typeof receiptSchema>;
 export type CancelReceiptRequest = z.infer<typeof cancelReceiptRequestSchema>;
 export type RefundReceiptRequest = z.infer<typeof refundReceiptRequestSchema>;
 export type ReceiptLink = z.infer<typeof receiptLinkSchema>;
+export type EmailReceiptRequest = z.infer<typeof emailReceiptRequestSchema>;
+export type EmailReceiptResponse = z.infer<typeof emailReceiptResponseSchema>;
 export type CashMovementRequest = z.infer<typeof cashMovementRequestSchema>;
 export type CashMovement = z.infer<typeof cashMovementSchema>;
 export type FiscalTransactionIssue = z.infer<typeof fiscalTransactionIssueSchema>;

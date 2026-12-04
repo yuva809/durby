@@ -1154,6 +1154,7 @@
   "platform.locationsPage.addressPlaceholder": "Hauptstraße 1, 10115 Berlin",
   "platform.audit.actions.posReceiptCancelled": "Receipt cancelled (storno)",
   "platform.audit.actions.posReceiptRefunded": "Receipt partly refunded",
+  "platform.audit.actions.posReceiptEmailed": "Digital receipt sent by email",
   "platform.audit.actions.posReceiptLinkCreated": "Digital receipt link created",
   "platform.audit.actions.posCashMovementCreated": "Cash in/out booked",
   "platform.audit.entities.posCashMovement": "Cash in/out",

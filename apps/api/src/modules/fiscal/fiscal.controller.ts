@@ -28,6 +28,9 @@ import {
   type FiscalExport,
   type FiscalTransactionIssue,
   type Receipt,
+  type EmailReceiptRequest,
+  emailReceiptRequestSchema,
+  type EmailReceiptResponse,
   type ReceiptLink,
   type ReceiptSummary,
   type RefundReceiptRequest,
@@ -133,6 +136,18 @@ export class FiscalController {
   @Header('Cache-Control', 'no-store')
   link(@Param('id', receiptId()) id: string): Promise<ReceiptLink> {
     return this.links.create(id);
+  }
+
+  /** The digital receipt by email (ADR 0093); the address is not stored. */
+  @RequirePermission('pos.bills.print')
+  @IdempotencyExempt('each call sends one mail with a new link; no data changes but the link')
+  @Post('receipts/:id/email')
+  @Header('Cache-Control', 'no-store')
+  email(
+    @Param('id', receiptId()) id: string,
+    @Body(new ZodBody(emailReceiptRequestSchema)) body: EmailReceiptRequest,
+  ): Promise<EmailReceiptResponse> {
+    return this.links.email(id, body);
   }
 
   /** Cash put into or taken out of the till (ADR 0091). */
