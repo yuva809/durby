@@ -178,7 +178,8 @@ describe('route markers', () => {
       'POST /api/v1/auth/verify-email',
       'POST /api/v1/auth/verify-email/resend',
       // ADR 0090: enabling a location's TSE again continues the same setup; nothing is created twice.
-      // ADR 0093: each call makes a new receipt link; nothing else changes.
+      // ADR 0093: each call makes (and emails) a new receipt link; nothing else changes.
+      'POST /api/v1/fiscal/receipts/:id/email',
       'POST /api/v1/fiscal/receipts/:id/link',
       'POST /api/v1/fiscal/transactions/:id/retry',
       'POST /api/v1/fiscal/units',

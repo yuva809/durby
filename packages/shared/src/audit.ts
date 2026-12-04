@@ -392,6 +392,10 @@ export const AUDIT_ACTIONS = {
     entityType: 'pos_receipt',
     label: 'platform.audit.actions.posReceiptLinkCreated',
   },
+  'pos.receipt.emailed': {
+    entityType: 'pos_receipt',
+    label: 'platform.audit.actions.posReceiptEmailed',
+  },
   'pos.cash_movement.created': {
     entityType: 'pos_cash_movement',
     label: 'platform.audit.actions.posCashMovementCreated',

@@ -54,6 +54,12 @@ export function authRateLimits(config: AppConfig) {
       limit: config.RATE_LIMIT_REFRESH_IP,
       windowMs: 15 * MIN,
     },
+    /** Receipts by email (ADR 0093): per staff user, so the till is no spam relay. */
+    receiptMailUser: {
+      name: 'fiscal.receipt_mail.user',
+      limit: config.RATE_LIMIT_REFRESH_IP / 2,
+      windowMs: 15 * MIN,
+    },
     publicMenuIp: {
       name: 'pos.menu.ip',
       limit: config.RATE_LIMIT_REFRESH_IP * 5,

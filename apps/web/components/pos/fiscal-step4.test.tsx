@@ -207,6 +207,34 @@ describe('digital receipt (ADR 0093)', () => {
     expect(writes.map((w) => w.path)).toContain(`/api/v1/fiscal/receipts/${SALE.id}/link`);
   });
 
+  it('emails the receipt to the address the guest gives', async () => {
+    const writes = api({
+      '/api/v1/fiscal/receipts': { data: [SALE] },
+      [`/api/v1/fiscal/receipts/${SALE.id}/link`]: {
+        token: `${id(9)}.${'a'.repeat(43)}`,
+        expiresAt: '2027-03-03T12:00:00.000Z',
+      },
+      [`/api/v1/fiscal/receipts/${SALE.id}/email`]: {
+        outcome: 'sent',
+        expiresAt: '2027-03-03T12:00:00.000Z',
+      },
+    });
+    render(
+      <MoneyProvider>
+        <TillReceipts locationId={LOCATION} />
+      </MoneyProvider>,
+    );
+    const row = await screen.findByTestId('till-receipt');
+    await userEvent.click(within(row).getByTestId('receipt-link-create'));
+    await userEvent.type(await screen.findByTestId('receipt-email'), 'guest@example.com');
+    await userEvent.click(screen.getByTestId('receipt-email-send'));
+    expect(await screen.findByTestId('receipt-email-sent')).toBeTruthy();
+    expect(writes).toContainEqual({
+      path: `/api/v1/fiscal/receipts/${SALE.id}/email`,
+      body: { email: 'guest@example.com', locale: 'en' },
+    });
+  });
+
   it('opens the receipt from the fragment, sends it as a bearer token and clears it', async () => {
     window.history.replaceState(null, '', '/r#tok.en');
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ ...RECEIPT, tseFailed: true }));

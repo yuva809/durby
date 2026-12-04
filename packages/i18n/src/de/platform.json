@@ -1155,6 +1155,7 @@
   "platform.audit.actions.posReceiptCancelled": "Beleg storniert",
   "platform.audit.actions.posVoucherSold": "Mehrzweckgutschein verkauft",
   "platform.audit.actions.posReceiptRefunded": "Beleg teilweise erstattet",
+  "platform.audit.actions.posReceiptEmailed": "Digitaler Beleg per E-Mail gesendet",
   "platform.audit.actions.posReceiptLinkCreated": "Digitaler Beleg-Link erstellt",
   "platform.audit.actions.posCashMovementCreated": "Einlage/Entnahme gebucht",
   "platform.audit.entities.posCashMovement": "Einlage/Entnahme",

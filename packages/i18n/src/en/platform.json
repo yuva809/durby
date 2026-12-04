@@ -1155,6 +1155,7 @@
   "platform.audit.actions.posReceiptCancelled": "Receipt cancelled (storno)",
   "platform.audit.actions.posVoucherSold": "Multi-purpose voucher sold",
   "platform.audit.actions.posReceiptRefunded": "Receipt partly refunded",
+  "platform.audit.actions.posReceiptEmailed": "Digital receipt sent by email",
   "platform.audit.actions.posReceiptLinkCreated": "Digital receipt link created",
   "platform.audit.actions.posCashMovementCreated": "Cash in/out booked",
   "platform.audit.entities.posCashMovement": "Cash in/out",
