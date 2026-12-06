@@ -66,6 +66,14 @@ const NUMBER = String.raw`\d[\d.,]*`;
 const ROW = new RegExp(
   String.raw`^(?:(?<code>(?=[A-Za-z./-]*\d)[A-Za-z0-9][A-Za-z0-9./-]{2,24})\s+)?(?<description>.+?)\s+(?<quantity>${NUMBER})\s*€?\s+€?\s*(?<price>${NUMBER})\s*€?\s+(?:(?<vat>\d{1,2}(?:[.,]\d+)?)\s*%\s*)?€?\s*(?<total>${NUMBER})\s*€?$`,
 );
+/**
+ * "# · Item · Qty · Rate · Tax % · Amount" with the tax as a bare number ("1 A1 JACKFRUIT CHIPS (200G*24) 3,00 35,95
+ * 0,00 107,85", Universal Food Traders): a leading position, then four numbers. Taken only when qty × rate is the amount,
+ * else the plain layout would read the rate as the quantity and the tax as the price.
+ */
+const BARE_TAX = new RegExp(
+  String.raw`^(?:\d{1,3}\s+)?(?<description>.+?)\s+(?<quantity>${NUMBER})\s+(?<price>${NUMBER})\s+(?<vat>\d{1,2}(?:[.,]\d+)?)\s+(?<total>${NUMBER})$`,
+);
 const HEADER_WORDS = /\b(description|beschreibung|omschrijving|qty|quantity|menge|aantal)\b/i;
 
 /** A charge, not goods: transport, freight, an "order confirmed" line (ADR 0058). */
@@ -281,6 +289,33 @@ export function parseInvoiceRow(row: string): InvoiceLine | null {
   if (HEADER_WORDS.test(clean)) return null;
   const layout = parseLayoutRow(clean);
   if (layout) return layout.description.length >= 2 ? layout : null;
+  const bare = BARE_TAX.exec(clean)?.groups;
+  if (bare) {
+    const quantity = parseAmount(bare.quantity ?? '');
+    const unitPrice = parseAmount(bare.price ?? '');
+    const total = parseAmount(bare.total ?? '');
+    const description = (bare.description ?? '').trim();
+    if (
+      quantity &&
+      unitPrice &&
+      total &&
+      milli(quantity) !== 0n &&
+      milli(total) !== 0n &&
+      description.length >= 2 &&
+      !/\btotal\b/i.test(description) &&
+      checks(quantity, unitPrice, total)
+    ) {
+      return {
+        code: null,
+        description,
+        quantity,
+        unitPrice,
+        vatRate: parseAmount(bare.vat ?? ''),
+        total,
+        checks: true,
+      };
+    }
+  }
   const match = ROW.exec(clean);
   if (!match?.groups) return null;
   const g = match.groups;
