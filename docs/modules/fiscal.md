@@ -60,7 +60,15 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
 - **By email**: `POST /api/v1/fiscal/receipts/:id/email { email, locale? }` (`pos.bills.print`) makes a new link and
   mails it (`{ outcome: sent | failed | pending, expiresAt }`). The address is not stored, audited or logged; audit
   `pos.receipt.emailed`; rate limit per staff user (`fiscal.receipt_mail.user`). The counter offers it under the QR code.
-- Not yet: vouchers (tax advisor first).
+
+## Multi-purpose vouchers (step 5, ADR 0095)
+
+- `POST /api/v1/fiscal/vouchers` sells one (receipt `voucher_sale`, signed `NULL`, code `GS-XXXX-XXXX`, valid to the
+  end of the 3rd year after the sale year); `GET /api/v1/fiscal/vouchers/:code` shows balance and expiry.
+- Checkout `vouchers: [{ code, amount }]`: a negative `NULL` line; cash/card pay the rest and the tip.
+- Storno gives vouchers back; a voucher sale is cancellable only while unspent. Refunds are money only.
+- Z-Bon: vouchers sold/redeemed; DSFinV-K `MehrzweckgutscheinKauf` / `MehrzweckgutscheinEinloesung`.
+- Not supported: single-purpose vouchers.
 
 ## Receipt (80 mm)
 

@@ -182,6 +182,8 @@ model Organization {
   fiscalExports      FiscalExport[]
   posReceipts        PosReceipt[]
   posReceiptLinks    PosReceiptLink[]
+  posVouchers        PosVoucher[]
+  posVoucherEntries  PosVoucherEntry[]
   posCashMovements   PosCashMovement[]
   posPayments        PosPayment[]
 
@@ -3142,6 +3144,8 @@ enum PosReceiptKind {
   cancellation
   /// A partial refund of a sale (ADR 0093): negative amounts, `refundsReceiptId` and a reason.
   refund
+  /// A multi-purpose voucher sold (ADR 0095): not taxable, no guest check.
+  voucher_sale
 
   @@map("pos_receipt_kind")
 }
@@ -3153,7 +3157,8 @@ model PosReceipt {
   tenantId            String            @map("tenant_id") @db.Uuid
   locationId          String            @map("location_id") @db.Uuid
   unitId              String            @map("unit_id") @db.Uuid
-  guestCheckId        String            @map("guest_check_id") @db.Uuid
+  /// None for a voucher sale and its storno (ADR 0095).
+  guestCheckId        String?           @map("guest_check_id") @db.Uuid
   /// Series pos.receipt.
   number              String
   gross               Decimal           @db.Decimal(12, 2)
@@ -3171,11 +3176,13 @@ model PosReceipt {
   refundsReceiptId    String?           @map("refunds_receipt_id") @db.Uuid
   /// The guest's tip on top of the total (ADR 0093): paid with the payments, not revenue; negated on a storno.
   tip                 Decimal           @default(0) @db.Decimal(12, 2)
+  /// Paid with multi-purpose vouchers (ADR 0095): part of gross + tip, not a payment; negated on a storno.
+  voucher             Decimal           @default(0) @db.Decimal(12, 2)
   createdByUserId     String            @map("created_by_user_id") @db.Uuid
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   organization        Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   unit                FiscalUnit        @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  guestCheck          PosGuestCheck     @relation(fields: [tenantId, guestCheckId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  guestCheck          PosGuestCheck?    @relation(fields: [tenantId, guestCheckId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   fiscalTransaction   FiscalTransaction @relation(fields: [tenantId, fiscalTransactionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   cancels             PosReceipt?       @relation("PosReceiptStorno", fields: [tenantId, cancelsReceiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   cancelledBy         PosReceipt?       @relation("PosReceiptStorno")
@@ -3183,6 +3190,8 @@ model PosReceipt {
   refundedBy          PosReceipt[]      @relation("PosReceiptRefund")
   payments            PosPayment[]
   links               PosReceiptLink[]
+  soldVoucher         PosVoucher?
+  voucherEntries      PosVoucherEntry[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -3210,6 +3219,49 @@ model PosReceiptLink {
   @@unique([tenantId, id])
   @@index([tenantId, receiptId])
   @@map("pos_receipt_links")
+}
+
+/// A multi-purpose voucher (Mehrzweckgutschein, ADR 0095), sold on a receipt of kind voucher_sale. Its balance is
+/// the sum of its entries. Append-only.
+model PosVoucher {
+  id              String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId        String            @map("tenant_id") @db.Uuid
+  /// GS-XXXX-XXXX, unique per organization; spendable at every location.
+  code            String
+  amount          Decimal           @db.Decimal(12, 2)
+  soldReceiptId   String            @map("sold_receipt_id") @db.Uuid
+  locationId      String            @map("location_id") @db.Uuid
+  /// End of the third year after the sale year (§§195, 199 BGB).
+  expiresAt       DateTime          @map("expires_at") @db.Timestamptz(6)
+  createdByUserId String            @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization    Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  soldReceipt     PosReceipt        @relation(fields: [tenantId, soldReceiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  entries         PosVoucherEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@unique([tenantId, soldReceiptId])
+  @@map("pos_vouchers")
+}
+
+/// A change of a voucher's balance: + when sold, − when spent or its sale is cancelled, + when a sale paid with it is
+/// cancelled. Append-only.
+model PosVoucherEntry {
+  id           String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  voucherId    String       @map("voucher_id") @db.Uuid
+  receiptId    String       @map("receipt_id") @db.Uuid
+  amount       Decimal      @db.Decimal(12, 2)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  voucher      PosVoucher   @relation(fields: [tenantId, voucherId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  receipt      PosReceipt   @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, voucherId])
+  @@index([tenantId, receiptId])
+  @@map("pos_voucher_entries")
 }
 
 /// How a receipt was paid. Append-only.

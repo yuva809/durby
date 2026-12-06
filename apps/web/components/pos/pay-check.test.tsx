@@ -55,6 +55,8 @@ const RECEIPT: Receipt = {
   refunds: null,
   refundedBy: [],
   tip: '0.00',
+  voucherSale: null,
+  vouchers: [],
   locationId: CHECK.locationId,
   operatorName: 'Bistro GmbH',
   locationName: 'Mitte',

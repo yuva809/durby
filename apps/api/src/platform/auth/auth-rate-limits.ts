@@ -48,6 +48,12 @@ export function authRateLimits(config: AppConfig) {
       limit: config.RATE_LIMIT_REFRESH_IP * 5,
       windowMs: MIN,
     },
+    /** Voucher look-ups (ADR 0095): per staff user, against guessing codes. */
+    voucherLookupUser: {
+      name: 'fiscal.voucher.user',
+      limit: config.RATE_LIMIT_REFRESH_IP,
+      windowMs: 15 * MIN,
+    },
     /** Receipts by email (ADR 0093): per staff user, so the till is no spam relay. */
     receiptMailUser: {
       name: 'fiscal.receipt_mail.user',

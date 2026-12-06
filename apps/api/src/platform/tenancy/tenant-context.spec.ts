@@ -130,6 +130,8 @@ describe('TENANT_MODELS', () => {
       'PosReceiptLink',
       'PosTicketPlacement',
       'PosTicketStatusChange',
+      'PosVoucher',
+      'PosVoucherEntry',
       'PriceRule',
       'ProcessedEvent',
       'Product',

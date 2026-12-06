@@ -10,18 +10,31 @@ export type PosPaymentMethod = (typeof POS_PAYMENT_METHODS)[number];
 
 const money = z.string().regex(/^\d{1,8}(\.\d{1,2})?$/, 'Invalid amount');
 
-export const checkoutRequestSchema = z.strictObject({
-  guestCheckId: z.uuid(),
-  /** What the guest paid with; together exactly the check's total. */
-  payments: z
-    .array(z.strictObject({ method: z.enum(POS_PAYMENT_METHODS), amount: money }))
-    .min(1)
-    .max(4),
-  /** A training booking (ADR 0091): signed as TRAINING and printed as such, not a sale. */
-  training: z.boolean().optional(),
-  /** The guest's tip on top (ADR 0093): the payments then add up to the total plus the tip. */
-  tip: money.optional(),
+/** A voucher code as printed (GS-XXXX-XXXX); typed in, so case and dashes don't matter. */
+export const voucherCodeSchema = z.string().trim().min(8).max(20);
+const voucherUseSchema = z.strictObject({
+  code: voucherCodeSchema,
+  amount: money.refine((v) => Number(v) > 0, 'Invalid amount'),
 });
+
+export const checkoutRequestSchema = z
+  .strictObject({
+    guestCheckId: z.uuid(),
+    /** What the guest paid with; with the vouchers together exactly the check's total (plus the tip). */
+    payments: z
+      .array(z.strictObject({ method: z.enum(POS_PAYMENT_METHODS), amount: money }))
+      .max(4),
+    /** A training booking (ADR 0091): signed as TRAINING and printed as such, not a sale. */
+    training: z.boolean().optional(),
+    /** The guest's tip on top (ADR 0093): the payments then add up to the total plus the tip. */
+    tip: money.optional(),
+    /** Multi-purpose vouchers spent on this check (ADR 0095). */
+    vouchers: z.array(voucherUseSchema).max(3).optional(),
+  })
+  .refine((v) => v.payments.length + (v.vouchers?.length ?? 0) > 0, {
+    message: 'No payment',
+    path: ['payments'],
+  });
 
 export const FISCAL_REASON_MAX_LENGTH = 200;
 const reason = z.string().trim().min(1).max(FISCAL_REASON_MAX_LENGTH);
@@ -46,6 +59,25 @@ export const refundReceiptRequestSchema = z.strictObject({
 });
 
 /** A digital receipt link (ADR 0093): `token` is shown once, the page reads it from the URL fragment. */
+/** Sell a multi-purpose voucher (ADR 0095): not taxable when sold. */
+export const sellVoucherRequestSchema = z.strictObject({
+  locationId: z.uuid(),
+  amount: money.refine((v) => Number(v) > 0 && Number(v) <= 10_000, 'Invalid amount'),
+  payments: z
+    .array(z.strictObject({ method: z.enum(POS_PAYMENT_METHODS), amount: money }))
+    .min(1)
+    .max(4),
+  training: z.boolean().optional(),
+});
+export const voucherSchema = z.object({
+  code: z.string(),
+  amount: z.string(),
+  balance: z.string(),
+  expiresAt: z.iso.datetime(),
+  /** Not expired and something left. */
+  usable: z.boolean(),
+});
+
 export const receiptLinkSchema = z.object({ token: z.string(), expiresAt: z.iso.datetime() });
 /** Send the digital receipt by email (ADR 0093). The address is only used for this one mail, never stored. */
 export const emailReceiptRequestSchema = z.strictObject({
@@ -93,7 +125,7 @@ export const fiscalTransactionIssueListResponseSchema = z.object({
   data: z.array(fiscalTransactionIssueSchema),
 });
 
-export const RECEIPT_KINDS = ['sale', 'cancellation', 'refund'] as const;
+export const RECEIPT_KINDS = ['sale', 'cancellation', 'refund', 'voucher_sale'] as const;
 export type ReceiptKind = (typeof RECEIPT_KINDS)[number];
 
 /** A receipt in the list (ADR 0091): to reprint or cancel it. */
@@ -102,7 +134,8 @@ export const receiptSummarySchema = z.object({
   number: z.string(),
   kind: z.enum(RECEIPT_KINDS),
   training: z.boolean(),
-  guestCheckNumber: z.string(),
+  /** None for a voucher sale (ADR 0095). */
+  guestCheckNumber: z.string().nullable(),
   gross: z.string(),
   createdAt: z.iso.datetime(),
   cancelledBy: z.string().nullable(),
@@ -127,7 +160,8 @@ export const fiscalUnitListResponseSchema = z.object({ data: z.array(fiscalUnitS
 export const receiptSchema = z.object({
   id: z.uuid(),
   number: z.string(),
-  guestCheckNumber: z.string(),
+  /** None for a voucher sale (ADR 0095). */
+  guestCheckNumber: z.string().nullable(),
   locationId: z.uuid(),
   /** A sale, the storno of `cancels` (ADR 0091), or a partial refund of `refunds` (ADR 0093). */
   kind: z.enum(RECEIPT_KINDS),
@@ -143,6 +177,10 @@ export const receiptSchema = z.object({
   refundedBy: z.array(z.string()),
   /** The tip on top of `gross` (ADR 0093); the payments add up to gross plus tip. */
   tip: z.string(),
+  /** A voucher sale (ADR 0095): the voucher it sold. */
+  voucherSale: z.object({ code: z.string(), expiresAt: z.iso.datetime() }).nullable(),
+  /** Vouchers spent on this receipt (negative on a storno) and what was left on each afterwards. */
+  vouchers: z.array(z.object({ code: z.string(), amount: z.string(), balanceAfter: z.string() })),
   /** §6 KassenSichV: who sells, and where. */
   operatorName: z.string(),
   locationName: z.string(),
@@ -193,6 +231,10 @@ export const closingTotalsSchema = z.object({
   stornoGross: z.string(),
   refundGross: z.string(),
   tips: z.string(),
+  /** Multi-purpose vouchers (ADR 0095): sold and spent, both outside revenue. */
+  vouchersSold: z.string(),
+  vouchersRedeemed: z.string(),
+  voucherSaleCount: z.int(),
   receiptCount: z.int(),
   stornoCount: z.int(),
   refundCount: z.int(),
@@ -246,6 +288,8 @@ export type Receipt = z.infer<typeof receiptSchema>;
 export type CancelReceiptRequest = z.infer<typeof cancelReceiptRequestSchema>;
 export type RefundReceiptRequest = z.infer<typeof refundReceiptRequestSchema>;
 export type ReceiptLink = z.infer<typeof receiptLinkSchema>;
+export type SellVoucherRequest = z.infer<typeof sellVoucherRequestSchema>;
+export type Voucher = z.infer<typeof voucherSchema>;
 export type EmailReceiptRequest = z.infer<typeof emailReceiptRequestSchema>;
 export type EmailReceiptResponse = z.infer<typeof emailReceiptResponseSchema>;
 export type CashMovementRequest = z.infer<typeof cashMovementRequestSchema>;
@@ -274,5 +318,9 @@ export const FISCAL_ERROR_CODES = [
   'fiscal.cannot_refund',
   'fiscal.refund_too_large',
   'fiscal.receipt_link_not_found',
+  'fiscal.voucher_not_found',
+  'fiscal.voucher_expired',
+  'fiscal.voucher_insufficient',
+  'fiscal.voucher_used',
 ] as const;
 export type FiscalErrorCode = (typeof FISCAL_ERROR_CODES)[number];

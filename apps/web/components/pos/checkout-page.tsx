@@ -37,7 +37,7 @@ import { FiscalReceipt } from './fiscal-receipt';
 import { PrintRoot } from './kitchen-ticket';
 import { PayCheck } from './pay-check';
 import { CloseDayDialog, TillClosings } from './till-closings';
-import { CashMovementDialog, TillReceipts } from './till-receipts';
+import { CashMovementDialog, SellVoucherDialog, TillReceipts } from './till-receipts';
 import { MoneyProvider, useMoney } from './money';
 
 /**
@@ -109,6 +109,7 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
         )}
         <div className="flex flex-wrap gap-2">
           <CashMovementDialog locationId={locationId} />
+          <SellVoucherDialog locationId={locationId} />
           <CloseDayDialog locationId={locationId} />
         </div>
       </div>

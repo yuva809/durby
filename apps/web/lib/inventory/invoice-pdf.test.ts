@@ -279,4 +279,44 @@ describe('more invoice layouts (ADR 0058)', () => {
     ]);
     expect(invoice.total).toBe('1410.33');
   });
+
+  it('reads "# · Item · Qty · Rate · Tax % · Amount" with the tax as a bare number (Universal Food Traders)', () => {
+    const invoice = parseInvoice([
+      'Invoice# 2601783',
+      'sales@uftfoods.com',
+      '# Item & Description Qty Rate Tax % Amount',
+      '1 A1 JACKFRUIT CHIPS (200G*24) 3,00 35,95 0,00 107,85',
+      'BOX',
+      '2 AACHI BUTTER CHICKEN MASALA(100G*10) 4,00 9,95 0,00 39,80',
+      'TRAY',
+      '20 BRU COFFEE INSTANT PKTS (50G*60) 2,00 110,00 0,00 220,00',
+      'BOX',
+      'Items in Total 9,00 Sub Total 367,65',
+      'Total €367,65',
+    ]);
+    expect(invoice.number).toBe('2601783');
+    expect(invoice.lines).toEqual([
+      expect.objectContaining({
+        description: 'A1 JACKFRUIT CHIPS (200G*24)',
+        quantity: '3.00',
+        unitPrice: '35.95',
+        vatRate: '0.00',
+        total: '107.85',
+        checks: true,
+      }),
+      expect.objectContaining({
+        quantity: '4.00',
+        unitPrice: '9.95',
+        total: '39.80',
+        checks: true,
+      }),
+      expect.objectContaining({
+        quantity: '2.00',
+        unitPrice: '110.00',
+        total: '220.00',
+        checks: true,
+      }),
+    ]);
+    expect(invoice.total).toBe('367.65');
+  });
 });

@@ -32,6 +32,9 @@ import {
   emailReceiptRequestSchema,
   type EmailReceiptResponse,
   type ReceiptLink,
+  type SellVoucherRequest,
+  sellVoucherRequestSchema,
+  type Voucher,
   type ReceiptSummary,
   type RefundReceiptRequest,
   refundReceiptRequestSchema,
@@ -45,6 +48,7 @@ import { CheckoutService, checkoutErrors } from './checkout.service';
 import { ClosingService, closingErrors } from './closing.service';
 import { FiscalSetupService, type FiscalUnitView } from './fiscal-setup.service';
 import { ReceiptLinkService } from './receipt-link.service';
+import { VoucherService } from './voucher.service';
 import { RefundService } from './refund.service';
 import { TillService, tillErrors } from './till.service';
 
@@ -68,6 +72,7 @@ export class FiscalController {
     private readonly closings: ClosingService,
     private readonly refunds: RefundService,
     private readonly links: ReceiptLinkService,
+    private readonly vouchers: VoucherService,
   ) {}
 
   @RequirePermission('platform.settings.read')
@@ -136,6 +141,24 @@ export class FiscalController {
   @Header('Cache-Control', 'no-store')
   link(@Param('id', receiptId()) id: string): Promise<ReceiptLink> {
     return this.links.create(id);
+  }
+
+  /** Sell a multi-purpose voucher (ADR 0095): its receipt carries the code. */
+  @RequirePermission('pos.bills.print')
+  @Idempotent()
+  @Post('vouchers')
+  sellVoucher(
+    @Body(new ZodBody(sellVoucherRequestSchema)) body: SellVoucherRequest,
+  ): Promise<Receipt> {
+    return this.vouchers.sell(body);
+  }
+
+  /** A voucher by its code: balance and expiry (ADR 0095). */
+  @RequirePermission('pos.bills.print')
+  @Get('vouchers/:code')
+  @Header('Cache-Control', 'no-store')
+  voucher(@Param('code') code: string): Promise<Voucher> {
+    return this.vouchers.lookUp(code);
   }
 
   /** The digital receipt by email (ADR 0093); the address is not stored. */

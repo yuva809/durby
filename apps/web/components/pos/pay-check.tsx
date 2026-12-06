@@ -6,7 +6,7 @@ import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
-import { checkout } from '../../lib/fiscal/api';
+import { checkout, lookUpVoucher } from '../../lib/fiscal/api';
 import { useActionKey } from '../../lib/use-action-key';
 import { Field } from '../form-dialog';
 import { Button } from '../ui/button';
@@ -46,15 +46,49 @@ export function PayCheck({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // A multi-purpose voucher (ADR 0095): pays up to the check total, not the tip.
+  const [voucherCode, setVoucherCode] = useState('');
+  const [voucher, setVoucher] = useState<{ code: string; cents: number; balance: string } | null>(
+    null,
+  );
+  const [voucherProblem, setVoucherProblem] = useState<string | null>(null);
   const cashCents = cents(cash);
   const cardCents = cents(card);
   const tipCents = cents(tip);
+  const voucherCents = voucher?.cents ?? 0;
   const dueCents = totalCents + (tipCents ?? 0);
+  const moneyDueCents = dueCents - voucherCents;
   const matches =
     cashCents !== null &&
     cardCents !== null &&
     tipCents !== null &&
-    cashCents + cardCents === dueCents;
+    cashCents + cardCents === moneyDueCents;
+
+  async function applyVoucher() {
+    setVoucherProblem(null);
+    const r = await lookUpVoucher(store, voucherCode);
+    if (!r.ok) {
+      setVoucherProblem(t(errorLabel(r.code)));
+      return;
+    }
+    if (!r.data.usable) {
+      setVoucherProblem('unusable');
+      return;
+    }
+    const use = Math.min(Math.round(Number(r.data.balance) * 100), totalCents);
+    setVoucher({
+      code: r.data.code,
+      cents: use,
+      balance: amount(Math.round(Number(r.data.balance) * 100) - use),
+    });
+    // Cash follows while there is no card amount, as with the tip.
+    if (cardCents === 0) setCash(amount(dueCents - use));
+  }
+
+  function removeVoucher() {
+    setVoucher(null);
+    if (cardCents === 0) setCash(amount(dueCents));
+  }
 
   useEffect(() => {
     if (receipt) onPrint(receipt);
@@ -73,6 +107,7 @@ export function PayCheck({
       payments,
       ...(training ? { training: true } : {}),
       ...(tipCents ? { tip: amount(tipCents) } : {}),
+      ...(voucher ? { vouchers: [{ code: voucher.code, amount: amount(voucher.cents) }] } : {}),
     });
     setBusy(false);
     if (r.ok && r.data) setReceipt(r.data);
@@ -125,16 +160,58 @@ export function PayCheck({
           onChange={(e) => {
             const next = cents(e.target.value);
             // Cash follows the tip while there is no card amount, so the usual case needs one field.
-            if (next !== null && cardCents === 0) setCash(amount(totalCents + next));
+            if (next !== null && cardCents === 0) setCash(amount(totalCents + next - voucherCents));
             setTip(e.target.value);
           }}
           data-testid="pay-tip"
         />
       </Field>
+      {voucher ? (
+        <div className="flex items-center justify-between gap-2 text-sm" data-testid="pay-voucher">
+          <span>
+            {t('fiscal.voucher.applied', {
+              code: voucher.code,
+              amount: amount(voucher.cents),
+              balance: voucher.balance,
+            })}
+          </span>
+          <Button variant="outline" onClick={removeVoucher} data-testid="pay-voucher-remove">
+            {t('fiscal.voucher.remove')}
+          </Button>
+        </div>
+      ) : (
+        <Field id={`${id}-voucher`} label={t('fiscal.voucher.code')} problem={null}>
+          <div className="flex gap-2">
+            <Input
+              id={`${id}-voucher`}
+              autoComplete="off"
+              maxLength={20}
+              value={voucherCode}
+              onChange={(e) => setVoucherCode(e.target.value)}
+              data-testid="pay-voucher-code"
+            />
+            <Button
+              variant="outline"
+              onClick={() => void applyVoucher()}
+              disabled={voucherCode.trim().length < 8}
+              data-testid="pay-voucher-apply"
+            >
+              {t('fiscal.voucher.apply')}
+            </Button>
+          </div>
+        </Field>
+      )}
+      {voucherProblem === 'unusable' ? (
+        <p className="text-sm text-destructive" data-testid="pay-voucher-unusable">
+          {t('fiscal.voucher.unusable')}
+        </p>
+      ) : (
+        <Notice text={voucherProblem} tone="error" />
+      )}
       {!matches && (
         <p className="text-sm text-destructive">
-          {tipCents
-            ? t('fiscal.pay.mismatchTip', { total: amount(dueCents) })
+          {tipCents || voucherCents
+            ? t('fiscal.pay.mismatchTip', { total: amount(moneyDueCents) })
             : t('fiscal.pay.mismatch', { total: amount(totalCents) })}
         </p>
       )}
@@ -149,7 +226,7 @@ export function PayCheck({
       </label>
       <Notice text={failure} tone="error" />
       <Button onClick={() => void pay()} disabled={busy || !matches} data-testid="pay-submit">
-        {t('fiscal.pay.submit', { total: amount(dueCents) })}
+        {t('fiscal.pay.submit', { total: amount(moneyDueCents) })}
       </Button>
     </div>
   );
