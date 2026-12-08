@@ -9,7 +9,7 @@ import type {
   TableColor,
   TableShape,
 } from '@durby/shared';
-import type { CSSProperties, ReactNode, Ref } from 'react';
+import type { CSSProperties, PointerEvent, ReactNode, Ref } from 'react';
 import { useT } from '../../../app/labels-provider';
 import { cn } from '../../../lib/utils';
 import { tableColors } from '../../pos/table-icon';
@@ -109,28 +109,80 @@ export function PlanCanvas({
   const { width, height } = layout.room;
   return (
     <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-      <div
-        ref={canvasRef}
-        role="group"
-        aria-label={label}
-        data-testid={testId}
-        className="relative mx-auto w-full touch-pan-x touch-pan-y"
+      <PlanSurface
+        layout={layout}
+        label={label}
+        canvasRef={canvasRef}
+        testId={testId}
+        className="mx-auto w-full touch-pan-x touch-pan-y"
         style={{
           aspectRatio: `${width} / ${height}`,
           minWidth: minWidth * (width / Math.max(width, height)),
           // A deep room would be higher than any screen at full width.
           maxWidth: width >= height ? undefined : 1100 * (width / height),
-          backgroundImage: 'radial-gradient(var(--border) 1px, transparent 1px)',
-          backgroundSize: `${(50 / width) * 100}% ${(50 / height) * 100}%`,
         }}
         onPointerDown={(event) => {
           if (event.target === event.currentTarget) onBackground?.();
         }}
       >
         {children}
-      </div>
+      </PlanSurface>
     </div>
   );
+}
+
+/** The room itself: its floor grid, sized by whoever holds it (the canvas above, or the zoomable plan on Service). */
+export function PlanSurface({
+  layout,
+  label,
+  canvasRef,
+  testId,
+  className,
+  style,
+  onPointerDown,
+  children,
+}: {
+  layout: FloorPlanLayout;
+  label: string;
+  canvasRef?: Ref<HTMLDivElement>;
+  testId?: string;
+  className?: string;
+  style?: CSSProperties;
+  onPointerDown?: (event: PointerEvent<HTMLDivElement>) => void;
+  children: ReactNode;
+}) {
+  const { width, height } = layout.room;
+  return (
+    <div
+      ref={canvasRef}
+      role="group"
+      aria-label={label}
+      data-testid={testId}
+      className={cn('relative', className)}
+      style={{
+        backgroundImage: 'radial-gradient(var(--border) 1px, transparent 1px)',
+        backgroundSize: `${(50 / width) * 100}% ${(50 / height) * 100}%`,
+        ...style,
+      }}
+      onPointerDown={onPointerDown}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** The walls, doors, bars and decor of a plan, to look at. */
+export function PlanPieces({ layout }: { layout: FloorPlanLayout }) {
+  return layout.pieces.map((piece) => (
+    <span
+      key={piece.key}
+      style={boxStyle(piece, layout.room)}
+      data-testid="plan-piece"
+      data-kind={piece.kind}
+    >
+      <PieceShape kind={piece.kind} />
+    </span>
+  ));
 }
 
 /** A plan to look at: pieces, and whatever each table shows (nothing: not drawn). */
@@ -147,16 +199,7 @@ export function PlanView({
 }) {
   return (
     <PlanCanvas layout={layout} label={label} testId={testId}>
-      {layout.pieces.map((piece) => (
-        <span
-          key={piece.key}
-          style={boxStyle(piece, layout.room)}
-          data-testid="plan-piece"
-          data-kind={piece.kind}
-        >
-          <PieceShape kind={piece.kind} />
-        </span>
-      ))}
+      <PlanPieces layout={layout} />
       {layout.tables.map((table) => {
         const content = renderTable(table);
         return content === null ? null : (

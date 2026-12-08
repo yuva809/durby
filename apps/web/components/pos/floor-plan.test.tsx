@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { type SystemRole, systemRolePermissions } from '@durby/shared';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockState, resetMocks } from '../../test/mocks';
@@ -131,7 +131,9 @@ describe('the floor plan on Service', () => {
     expect(t1!.parentElement!.style.left).toBe('10%');
     expect(t1!.getAttribute('href')).toBe(`/service/${id(11)}`);
     expect(t1!.dataset.state).toBe('open');
-    expect(t1!.textContent).toBe('T142 min2');
+    // Not measured (no layout here): full detail, minutes, bill and the ready bell.
+    expect(t1!.dataset.detail).toBe('full');
+    expect(t1!.textContent).toBe('T142 min€13.802');
     await waitFor(() =>
       expect(t1!.getAttribute('aria-label')).toBe(
         'T1: Open, €13.80, Seated 42 min, Ready to serve: 2',
@@ -175,16 +177,19 @@ describe('the floor plan on Service', () => {
     expect(mockState.router.replace).toHaveBeenLastCalledWith('/service');
   });
 
-  it('is a list on phones, without plans, and when plans fail to load', async () => {
+  it('draws the plan on phones too, with the list as a switch', async () => {
     signedIn();
     screenWidth(390);
     render(<FloorPage />);
-    await screen.findAllByTestId('floor-table');
-    await waitFor(() => expect(asked.some((a) => a.includes('/pos/floor/plans'))).toBe(true));
-    expect(names('floor-table')).toHaveLength(5);
-    expect(screen.queryByTestId('floor-view')).toBeNull();
-    cleanup();
-    screenWidth(1280);
+    await screen.findByTestId('floor-plan');
+    expect(names('floor-plan-table')).toEqual(['T1', 'T2']);
+    expect(screen.getByTestId('floor-view')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'List' }));
+    expect(mockState.router.replace).toHaveBeenCalledWith('/service?view=list');
+  });
+
+  it('is a list without plans, and when plans fail to load', async () => {
+    signedIn();
     for (const answer of [
       () => Response.json({ data: [] }),
       () => Response.json({ code: 'x', message: 'x' }, { status: 500 }),
@@ -196,6 +201,190 @@ describe('the floor plan on Service', () => {
       expect(screen.queryByTestId('floor-view')).toBeNull();
       cleanup();
     }
+  });
+});
+
+/**
+ * Zoom and pan (ADR 0073 decision 11, amended 2026-12-08). jsdom has no layout: the viewport's width comes from a
+ * stubbed getBoundingClientRect, the window's height from innerHeight, and a stubbed ResizeObserver tells the plan
+ * when they change.
+ */
+describe('zooming the floor plan on Service', () => {
+  let size = { width: 390, height: 800 };
+  const observers: (() => void)[] = [];
+  const resize = (width: number, height: number) => {
+    size = { width, height };
+    Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+    act(() => observers.forEach((notify) => notify()));
+  };
+
+  beforeEach(() => {
+    size = { width: 390, height: 800 };
+    observers.length = 0;
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({ left: 0, top: 0, x: 0, y: 0, width: size.width, height: 300 }) as DOMRect,
+    );
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly notify: () => void) {}
+        observe() {
+          observers.push(this.notify);
+        }
+        disconnect() {}
+      },
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const viewport = () => screen.getByTestId('floor-plan-viewport');
+  const table = (name: string) =>
+    screen.getAllByTestId('floor-plan-table').find((x) => x.dataset.name === name)!;
+  const percent = (value: string) => Number.parseFloat(value);
+  /** A target's left and right edge in room units (the room is 1000 wide). */
+  const edges = (name: string) => {
+    const style = table(name).parentElement!.style;
+    const left = percent(style.left) * 10;
+    return [left, left + percent(style.width) * 10];
+  };
+
+  it('starts with the whole room on a phone, with small tables in brief and 44 px tap targets', async () => {
+    signedIn();
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    expect(viewport().dataset.scale).toBe('1.00');
+    expect(viewport().style.touchAction).toBe('pan-y');
+    // 1000 × 600 room at 390 px: 234 px high, 0.39 px a unit, an 80-unit table is 31 px.
+    expect(viewport().style.height).toBe('234px');
+    expect(table('T1').dataset.detail).toBe('compact');
+    // Name and ready bell only; the rest stays in its label.
+    expect(table('T1').textContent).toBe('T12');
+    expect(within(table('T1')).getByTestId('floor-plan-ready')).toBeTruthy();
+    expect(table('T2').textContent).toBe('T2');
+    // 44 px is 44 / 0.39 units: T1 grows to it but stops halfway to T2 (190), and T2 stops there too.
+    const half = 44 / 0.39 / 2;
+    const [l1, r1] = edges('T1');
+    const [l2, r2] = edges('T2');
+    expect(l1).toBeCloseTo(140 - half);
+    expect(r1).toBeCloseTo(190);
+    expect(l2).toBeCloseTo(190);
+    expect(r2).toBeCloseTo(240 + half);
+    // The drawn table keeps its size inside its target.
+    const width = 190 - (140 - half);
+    const shape = within(table('T1')).getByTestId('floor-plan-shape').style;
+    expect(percent(shape.width)).toBeCloseTo((80 / width) * 100);
+    expect(percent(shape.left)).toBeCloseTo(((100 - (140 - half)) / width) * 100);
+  });
+
+  it('draws tablets through the same zoomable plan', async () => {
+    signedIn();
+    size = { width: 1000, height: 800 };
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    expect(viewport().dataset.scale).toBe('1.00');
+    // 80 units at 0.93 px (70 % of 800 / 600): 74 px, full detail.
+    expect(table('T1').dataset.detail).toBe('full');
+    expect(table('T1').textContent).toBe('T142 min€13.802');
+  });
+
+  it('zooms with the buttons, shows more as tables grow, and goes back to the whole room', async () => {
+    signedIn();
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    const zoomIn = screen.getByRole<HTMLButtonElement>('button', { name: 'Zoom in' });
+    const fit = screen.getByRole('button', { name: 'Show the whole room' });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Zoom out' }).disabled).toBe(true);
+    await userEvent.click(zoomIn);
+    expect(viewport().dataset.scale).toBe('1.50');
+    expect(viewport().style.touchAction).toBe('none');
+    // 47 px: still brief.
+    expect(table('T1').dataset.detail).toBe('compact');
+    await userEvent.click(zoomIn);
+    // 70 px: minutes and bill.
+    expect(viewport().dataset.scale).toBe('2.25');
+    expect(table('T1').dataset.detail).toBe('full');
+    expect(table('T1').textContent).toContain('€13.80');
+    // The strongest zoom puts the smallest table at about 96 px: 96 / 31.2.
+    await userEvent.click(zoomIn);
+    expect(viewport().dataset.scale).toBe('3.08');
+    expect(zoomIn.disabled).toBe(true);
+    await userEvent.click(fit);
+    expect(viewport().dataset.scale).toBe('1.00');
+    expect(viewport().style.touchAction).toBe('pan-y');
+  });
+
+  it('opens a table on a tap, not after a drag', async () => {
+    signedIn();
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    const reached = vi.fn((event: Event) => event.preventDefault());
+    document.addEventListener('click', reached);
+    const link = table('T2');
+    const at = { pointerId: 1, button: 0, pointerType: 'touch' };
+    // A drag past 8 px.
+    fireEvent.pointerDown(link, { ...at, clientX: 90, clientY: 50 });
+    fireEvent.pointerMove(link, { ...at, clientX: 110, clientY: 52 });
+    fireEvent.pointerUp(link, { ...at, clientX: 110, clientY: 52 });
+    fireEvent.click(link, { detail: 1 });
+    expect(reached).not.toHaveBeenCalled();
+    // A tap, with a little wobble.
+    fireEvent.pointerDown(link, { ...at, clientX: 90, clientY: 50 });
+    fireEvent.pointerMove(link, { ...at, clientX: 94, clientY: 52 });
+    fireEvent.pointerUp(link, { ...at, clientX: 94, clientY: 52 });
+    fireEvent.click(link, { detail: 1 });
+    expect(reached).toHaveBeenCalledTimes(1);
+    // The keyboard always opens it.
+    fireEvent.click(link, { detail: 0 });
+    expect(reached).toHaveBeenCalledTimes(2);
+    document.removeEventListener('click', reached);
+    expect(table('T2').getAttribute('href')).toBe(`/service/${id(12)}`);
+  });
+
+  it('zooms on a double tap on the floor, never on a table', async () => {
+    signedIn();
+    render(<FloorPage />);
+    const floor = await screen.findByTestId('floor-plan');
+    const tap = (target: Element, x: number) => {
+      const at = { pointerId: 1, button: 0, pointerType: 'touch', clientX: x, clientY: 150 };
+      fireEvent.pointerDown(target, at);
+      fireEvent.pointerUp(target, at);
+    };
+    tap(table('T2'), 90);
+    tap(table('T2'), 90);
+    expect(viewport().dataset.scale).toBe('1.00');
+    tap(floor, 300);
+    tap(floor, 300);
+    expect(viewport().dataset.scale).toBe('2.00');
+  });
+
+  it('forgets a finger lifted outside the plan, so the next touch is not a pinch', async () => {
+    signedIn();
+    render(<FloorPage />);
+    const floor = await screen.findByTestId('floor-plan');
+    fireEvent.pointerDown(table('T2'), { pointerId: 7, button: 0, pointerType: 'touch' });
+    fireEvent.pointerUp(document.body, { pointerId: 7, button: 0, pointerType: 'touch' });
+    // Two single-finger taps on the floor: a double tap.
+    const at = { pointerId: 8, button: 0, pointerType: 'touch', clientX: 300, clientY: 150 };
+    fireEvent.pointerDown(floor, at);
+    fireEvent.pointerUp(floor, at);
+    fireEvent.pointerDown(floor, at);
+    fireEvent.pointerUp(floor, at);
+    expect(viewport().dataset.scale).toBe('2.00');
+  });
+
+  it('stays at fit when the phone turns, and keeps the zoom once zoomed', async () => {
+    signedIn();
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    // Landscape: 70 % of 390 is 273 px high.
+    resize(800, 390);
+    expect(viewport().dataset.scale).toBe('1.00');
+    expect(viewport().style.height).toBe('273px');
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    resize(390, 800);
+    expect(viewport().dataset.scale).toBe('1.50');
+    expect(viewport().style.height).toBe('234px');
   });
 });
 
