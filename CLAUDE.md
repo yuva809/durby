@@ -52,7 +52,7 @@ Read `docs/architecture/ARCHITECTURE.md` before planning any change. The researc
 - Start every task in plan mode: list files, tables, endpoints, events, tests. Wait for approval.
 - Write or update the spec in `docs/modules/<name>.md` before implementing.
 - Tests first for business logic. Every tenant-scoped feature gets a cross-tenant isolation test.
-- Branches (ADR 0034, amended 2026-11-18): there is no `development` branch or dev stack for now. Feature branches merge straight into `main`, and every merge to `main` deploys to production (app.durby.tech; staging.durby.tech redirects there, ADR 0039). Merge only after `pnpm lint && pnpm typecheck && pnpm test` pass locally in Docker; nothing runs them on GitHub.
+- Branches (ADR 0034, amended 2026-12-08): feature branches start from `development` and their pull requests target `development`, which deploys dev (dev.durby.tech, its own server and database). Production (app.durby.tech; staging.durby.tech redirects there, ADR 0039) gets code only through a merge of `development` into `main`, once it works on dev. Never merge a feature branch straight into `main`; an urgent fix made on `main` is merged back into `development` at once. Merge only after `pnpm lint && pnpm typecheck && pnpm test` pass locally in Docker; nothing runs them on GitHub.
 - Small steps. One feature per session. Commit after each green step.
 - Before saying "done": `pnpm lint && pnpm typecheck && pnpm test` must pass. Report what you ran.
 - Prisma migrations: generate, show me the SQL, never run against anything but local/test DBs.
