@@ -1,10 +1,10 @@
 'use client';
 
-import type { FloorTable, LivePlan, LocationSummary } from '@durby/shared';
+import type { FloorPlanTable, FloorTable, LivePlan, LocationSummary } from '@durby/shared';
 import { BellRing, CalendarClock, Clock, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useId, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { loadFloor } from '../../lib/pos/api';
@@ -18,11 +18,11 @@ import {
 } from '../../lib/reservations/service';
 import { useNow } from '../../lib/pos/use-now';
 import { useLiveRefresh } from '../../lib/realtime/use-live-refresh';
-import { useMediaQuery } from '../../lib/use-media-query';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
 import { cn } from '../../lib/utils';
-import { PlanView, TableShapeBox } from '../tables/plan/plan-canvas';
+import { TableShapeBox } from '../tables/plan/plan-canvas';
+import { ZoomablePlan } from '../tables/plan/zoomable-plan';
 import { NoLocations } from '../settings/locations-page';
 import { Button } from '../ui/button';
 import { Label } from '../ui/label';
@@ -108,13 +108,13 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
     pollMs: 30_000,
   });
   const now = useNow(30_000);
-  // Published floor plans (ADR 0073): not on phones, and only until someone chooses the list (kept in the address).
+  // Published floor plans (ADR 0073, amended 2026-12-08): at every width, until someone chooses the list (kept in the
+  // address).
   const [plans, reloadPlans] = useResource(locationId, () => loadLivePlans(store, locationId));
   useNow(PLANS_REFRESH_MS, reloadPlans);
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
-  const roomy = useMediaQuery('(min-width: 768px)');
   const livePlans = plans.status === 'ready' ? plans.data : [];
   const asList = search.get('view') === 'list';
   const setView = (view: 'plan' | 'list') => {
@@ -172,7 +172,7 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
               </Select>
             </div>
           )}
-          {roomy && livePlans.length > 0 && (
+          {livePlans.length > 0 && (
             <div
               role="group"
               aria-label={t('pos.plan.view.label')}
@@ -221,7 +221,7 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
             filter={filter}
             now={now}
             badges={badges}
-            plans={roomy && !asList ? livePlans : []}
+            plans={asList ? [] : livePlans}
           />
         )}
       </Loaded>
@@ -308,16 +308,22 @@ function AreaPlan({
 }) {
   const t = useT();
   const money = useMoney();
-  const byId = new Map(tables.map((x) => [x.id, x]));
+  const byId = useMemo(() => new Map(tables.map((x) => [x.id, x])), [tables]);
+  // Not here any more, or out of service: not drawn.
+  const drawn = useCallback(
+    (item: FloorPlanTable) => item.tableId !== null && byId.has(item.tableId),
+    [byId],
+  );
   return (
-    <PlanView
+    <ZoomablePlan
+      // A newly published version starts again from the whole room.
+      key={`${plan.areaId}:${plan.version}`}
       layout={plan.layout}
       label={plan.areaName}
       testId="floor-plan"
-      renderTable={(item) => {
-        // Not here any more, or out of service: not drawn.
-        const table = item.tableId ? byId.get(item.tableId) : undefined;
-        if (!table) return null;
+      drawn={drawn}
+      renderTable={(item, { detail, shape }) => {
+        const table = byId.get(item.tableId!)!;
         const { order } = table;
         const badge = badges?.get(table.id);
         const open = order
@@ -341,7 +347,10 @@ function AreaPlan({
             : []),
         ];
         const name = `${table.name}: ${facts.join(', ')}`;
+        // Under 56 px on screen: the name, the state's colour and the ready bell. Larger: minutes, bill, next booking.
+        const full = detail === 'full';
         return (
+          // The link is the whole tap target (at least 44 px); the table is drawn at its own size inside it.
           <Link
             href={`/service/${table.id}`}
             aria-label={name}
@@ -349,38 +358,54 @@ function AreaPlan({
             data-testid="floor-plan-table"
             data-name={table.name}
             data-state={order ? 'open' : 'free'}
+            data-detail={detail}
+            draggable={false}
             className={cn(
-              'relative block size-full no-underline hover:no-underline focus-visible:outline-2',
+              'absolute inset-0 block rounded-lg no-underline [-webkit-touch-callout:none] hover:no-underline focus-visible:outline-2',
               !matches(table) && 'opacity-35',
             )}
           >
-            <TableShapeBox
-              shape={table.shape}
-              color={table.color}
-              className={order ? 'border-4 border-primary! bg-primary/15!' : undefined}
-            >
-              <span className="text-sm font-semibold">{table.name}</span>
-              <span className="inline-flex items-center gap-0.5 text-xs">
-                {time ?? (
-                  <>
-                    <Users aria-hidden className="size-3" />
-                    {table.seats}
-                  </>
+            <span style={shape} data-testid="floor-plan-shape">
+              <TableShapeBox
+                shape={table.shape}
+                color={table.color}
+                className={order ? 'border-4 border-primary! bg-primary/15!' : undefined}
+              >
+                <span className={cn('font-semibold', full ? 'text-sm' : 'text-xs')}>
+                  {table.name}
+                </span>
+                {full && (
+                  <span className="inline-flex items-center gap-0.5 text-xs">
+                    {time ?? (
+                      <>
+                        <Users aria-hidden className="size-3" />
+                        {table.seats}
+                      </>
+                    )}
+                  </span>
                 )}
-              </span>
-            </TableShapeBox>
-            {ready > 0 && (
-              <span className="absolute -top-2 -right-2 inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-accent-foreground shadow-sm">
-                <BellRing aria-hidden className="size-3.5" />
-                {ready}
-              </span>
-            )}
-            {badge?.next && (
-              <span className="absolute -bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-card px-1.5 text-xs whitespace-nowrap">
-                <CalendarClock aria-hidden className="size-3" />
-                {badge.next.time}
-              </span>
-            )}
+                {full && order && (
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {money(order.gross)}
+                  </span>
+                )}
+              </TableShapeBox>
+              {ready > 0 && (
+                <span
+                  data-testid="floor-plan-ready"
+                  className="absolute -top-2 -right-2 inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-accent-foreground shadow-sm"
+                >
+                  <BellRing aria-hidden className="size-3.5" />
+                  {ready}
+                </span>
+              )}
+              {full && badge?.next && (
+                <span className="absolute -bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-card px-1.5 text-xs whitespace-nowrap">
+                  <CalendarClock aria-hidden className="size-3" />
+                  {badge.next.time}
+                </span>
+              )}
+            </span>
           </Link>
         );
       }}

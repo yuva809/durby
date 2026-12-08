@@ -516,7 +516,9 @@ not in the area or out of service), `pos.floor_plan_not_found` (404), `pos.table
 `pos.floor_plan.saved`, `.restored`, `.published` (entity `floor_plan`, counts only).
 
 **Web.** `/tables/plan/<areaId>`: the designer (from 1024 px, smaller screens look only). `/tables`: an area with a live plan
-shows it; "All" is a grid once its location has one. `/service`: Plan / List (`?view=list`) from 768 px. Tables of the area
+shows it; "All" is a grid once its location has one. `/service`: Plan / List (`?view=list`) at every width; the plan zooms
+and pans (pinch, buttons, double tap on the floor), with tap targets of at least 44 px and less detail on small tables
+(ADR 0073 decision 11, amended 2026-12-08). Tables of the area
 that are not on the plan are listed below it; tables that left the area or are out of service are not drawn.
 
 ## QR menu (ADR 0026)
