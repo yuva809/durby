@@ -237,7 +237,10 @@ describe('reservations: holds and the online booking window', () => {
       await setSetting(r, 'reservations.maxAdvanceDays', 2);
       const page = publicBookingPageSchema.parse((await pub('get', `/${r.slug}`).expect(200)).body);
       expect(page.lastBookableDate > new Date().toISOString().slice(0, 9)).toBe(true);
-      expect(await slots(r, 2, DAY())).toEqual([]);
+      // Four UTC days ahead: past the window whatever the restaurant's time zone. (DAY(), three UTC days ahead, is
+      // inside it after local midnight east of UTC, when the restaurant's date is already a day later than UTC's.)
+      const beyond = new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10);
+      expect(await slots(r, 2, beyond)).toEqual([]);
       await setSetting(r, 'reservations.maxAdvanceDays', 60);
       // A lead of a week: nothing three days from now.
       await setSetting(r, 'reservations.minLeadMinutes', 10080);
