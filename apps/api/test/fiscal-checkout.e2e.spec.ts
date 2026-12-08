@@ -221,6 +221,41 @@ describe('fiscal: orders and checkout', () => {
     await expect(seed.as(r.org.id, (db) => db.posReceipt.deleteMany())).rejects.toThrow();
   });
 
+  it('shows a paid check with its receipt in service and in recent checks, until a storno', async () => {
+    const r = await restaurant();
+    const checkId = await billedCheck(r);
+    const get = (path: string) =>
+      request(server).get(`/api/v1${path}`).auth(r.owner, { type: 'bearer' }).expect(200);
+    const receiptIds = async () => {
+      const order = (await get(`/pos/tables/${r.table}/order`)).body as {
+        order: { bills: { checks: { id: string; receiptId: string | null }[] }[] };
+      };
+      const check = (await get(`/pos/checks/${checkId}`)).body as { receiptId: string | null };
+      const list = (await get(`/pos/checks?locationId=${r.here}`)).body as {
+        data: { id: string; receiptId: string | null }[];
+      };
+      return [
+        order.order.bills[0]!.checks[0]!.receiptId,
+        check.receiptId,
+        list.data.find((c) => c.id === checkId)!.receiptId,
+      ];
+    };
+    expect(await receiptIds()).toEqual([null, null, null]);
+    const receipt = receiptSchema.parse(
+      (
+        await post(r.owner, '/fiscal/checkout', {
+          guestCheckId: checkId,
+          payments: [{ method: 'cash', amount: '17.60' }],
+        }).expect(201)
+      ).body,
+    );
+    expect(await receiptIds()).toEqual([receipt.id, receipt.id, receipt.id]);
+    await post(r.owner, `/fiscal/receipts/${receipt.id}/cancel`, { reason: 'wrong table' }).expect(
+      201,
+    );
+    expect(await receiptIds()).toEqual([null, null, null]);
+  });
+
   it('prints "TSE ausgefallen" while fiskaly is down and signs it once fiskaly answers', async () => {
     const r = await restaurant();
     const checkId = await billedCheck(r);

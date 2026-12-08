@@ -5,6 +5,7 @@ import {
   type FloorTable,
   type KitchenTicket,
   type GuestCheck,
+  type Receipt,
   type Order,
   ORDER_LINE_MAX_QUANTITY,
   ORDER_MAX_COVERS,
@@ -35,7 +36,15 @@ import {
   Users,
 } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
@@ -67,6 +76,7 @@ import { renderBillImage } from '../../lib/print/bill-image';
 import { nativePrinter, type NativePrintOutcome } from '../../lib/print/native';
 import { queueBillPrintJob } from '../../lib/pos/print-jobs';
 import { createBill, loadCheck } from '../../lib/pos/bills';
+import { loadReceipt } from '../../lib/fiscal/api';
 import { deviceBillPrinter, setDeviceBillPrinter } from '../../lib/print/device-printer';
 import { nativePrintMessage, printBillNatively } from '../../lib/print/native-bill';
 import { useBrand } from '../theme-provider';
@@ -85,6 +95,10 @@ import { MoneyProvider, useMoney } from './money';
 import { PrintWarnings } from './print-warnings';
 import { PrinterCommandRunner } from './printer-command-runner';
 import { CheckReceipt } from './check-receipt';
+import { FiscalReceipt } from './fiscal-receipt';
+import { CheckPayment } from './pay-check';
+import { qrDataUrl } from '../../lib/pos/qr';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { tableColors } from './table-icon';
 import { DiscountDialog, DiscountList } from './discount-dialog';
 import { MergeDialog, MoveDialog } from './move-dialog';
@@ -166,6 +180,7 @@ function sendLabels(
 type PrintJob =
   | { kind: 'tickets'; tickets: KitchenTicket[]; orderNumber: string; seq: number }
   | { kind: 'bill'; check: GuestCheck; seq: number }
+  | { kind: 'receipt'; receipt: Receipt; qrUrl: string | null; seq: number }
   | { kind: 'slip'; seq: number };
 
 /**
@@ -393,11 +408,29 @@ function TableOrder({
   // Print bill (docs/modules/pos.md → Step 4): what is unbilled becomes a numbered guest check; with nothing
   // unbilled the newest check is printed again, with its number.
   const billKey = useActionKey();
+  // Paying a check right at the table (ADR 0090): the same TSE-signed receipt as at the billing counter.
+  const [payingCheckId, setPayingCheckId] = useState<string | null>(null);
+  const printReceipt = useCallback((receipt: Receipt) => {
+    const code = receipt.tse?.qrCodeData;
+    void (code ? qrDataUrl(code) : Promise.resolve(null)).then((qrUrl) =>
+      setPrint((prev) => ({ kind: 'receipt', receipt, qrUrl, seq: (prev?.seq ?? 0) + 1 })),
+    );
+  }, []);
   const [billing, setBilling] = useState(false);
   const printCheck = async (checkId: string) => {
     const check = await loadCheck(store, checkId);
     if (!check.ok) {
       setError(t(errorLabel(check.code)));
+      return;
+    }
+    // Paid: the signed receipt, not the interim bill (ADR 0090).
+    if (check.data.receiptId) {
+      const receipt = await loadReceipt(store, check.data.receiptId);
+      if (!receipt.ok) {
+        setError(t(errorLabel(receipt.code)));
+        return;
+      }
+      printReceipt(receipt.data);
       return;
     }
     setPrint((prev) => ({ kind: 'bill', check: check.data, seq: (prev?.seq ?? 0) + 1 }));
@@ -652,7 +685,11 @@ function TableOrder({
                     )}
                   {order && access.canDiscount && <DiscountList order={order} onChanged={reload} />}
                   {order && access.canPrintBill && order.bills.length > 0 && (
-                    <OrderBills order={order} onReprint={(id) => void printCheck(id)} />
+                    <OrderBills
+                      order={order}
+                      onReprint={(id) => void printCheck(id)}
+                      onPay={setPayingCheckId}
+                    />
                   )}
                   {order && order.tickets.length > 0 && (
                     <TicketLog
@@ -719,6 +756,16 @@ function TableOrder({
                 </Button>
               </div>
             )}
+            {access.canPrintBill && (
+              <PayAtTable
+                checkId={payingCheckId}
+                onClose={() => {
+                  setPayingCheckId(null);
+                  reload();
+                }}
+                onPrint={printReceipt}
+              />
+            )}
             {access.canPrintBill && <PrinterCommandRunner locationId={table.locationId} />}
             {/* What isn't printing at this location, e.g. a ticket just sent (ADR 0033). */}
             <PrintWarnings locationId={table.locationId} canReprint={access.canPrintBill} />
@@ -747,6 +794,10 @@ function TableOrder({
                     lines={bill}
                     printedAt={new Date(now)}
                   />
+                ) : print.kind === 'receipt' ? (
+                  <div key={print.seq} data-testid="printed-receipt">
+                    <FiscalReceipt receipt={print.receipt} qrUrl={print.qrUrl} />
+                  </div>
                 ) : (
                   <div key={print.seq} data-testid="printed-bill">
                     <CheckReceipt
@@ -768,7 +819,15 @@ function TableOrder({
 }
 
 /** The order's bills (ADR 0036): each check with its number and total, reprinted with the same number. */
-function OrderBills({ order, onReprint }: { order: Order; onReprint: (checkId: string) => void }) {
+function OrderBills({
+  order,
+  onReprint,
+  onPay,
+}: {
+  order: Order;
+  onReprint: (checkId: string) => void;
+  onPay: (checkId: string) => void;
+}) {
   const t = useT();
   const money = useMoney();
   return (
@@ -796,6 +855,17 @@ function OrderBills({ order, onReprint }: { order: Order; onReprint: (checkId: s
               <span className="flex items-center gap-2">
                 {bill.cancelled && <Badge>{t('pos.order.billCancelled')}</Badge>}
                 <span className="tabular-nums">{money(check.gross)}</span>
+                {check.receiptId && <Badge data-testid="check-paid">{t('pos.order.paid')}</Badge>}
+                {!bill.cancelled && (
+                  <Button
+                    variant="outline"
+                    className="h-8 px-2"
+                    onClick={() => onPay(check.id)}
+                    data-testid={check.receiptId ? 'show-receipt-at-table' : 'pay-check-at-table'}
+                  >
+                    {t(check.receiptId ? 'pos.order.receipt' : 'pos.order.pay')}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   className="h-8 px-2"
@@ -810,6 +880,39 @@ function OrderBills({ order, onReprint }: { order: Order; onReprint: (checkId: s
         )}
       </ul>
     </Card>
+  );
+}
+
+/** Pays one check at the table: the waiter need not walk to the billing counter (ADR 0090). */
+function PayAtTable({
+  checkId,
+  onClose,
+  onPrint,
+}: {
+  checkId: string | null;
+  onClose: () => void;
+  onPrint: (receipt: Receipt) => void;
+}) {
+  const t = useT();
+  const { store } = useAuth();
+  const [check, reload] = useResource(checkId, () => loadCheck(store, checkId!));
+  return (
+    <Dialog open={checkId !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
+        closeLabel={t('pos.checkout.close')}
+      >
+        <DialogTitle>
+          {t('pos.order.payTitle', {
+            number: check.status === 'ready' ? check.data.number : '',
+          })}
+        </DialogTitle>
+        <DialogDescription className="sr-only">{t('pos.checkout.description')}</DialogDescription>
+        <Loaded resource={check} reload={reload}>
+          {(data) => <CheckPayment check={data} onPrint={onPrint} />}
+        </Loaded>
+      </DialogContent>
+    </Dialog>
   );
 }
 

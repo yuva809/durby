@@ -88,12 +88,21 @@ export function matchInvoice(
   const bySku = new Map(usable.filter((i) => i.sku).map((i) => [normal(i.sku!), i.id]));
   const byName = new Map(usable.map((i) => [normal(i.name), i.id]));
   const byId = new Map(items.map((i) => [i.id, i]));
+  // One product in two sizes ("RICE (2KG*4)", "RICE (5.5KG*4)"): without the pack size both would be one item, so
+  // such lines keep their full description.
+  const shortNames = new Map<string, number>();
+  for (const line of lines) {
+    const key = normal(newItemName(line));
+    shortNames.set(key, (shortNames.get(key) ?? 0) + 1);
+  }
+  const sizesApart = (line: InvoiceLine) => (shortNames.get(normal(newItemName(line))) ?? 0) > 1;
   return lines.map((line) => {
+    const apart = sizesApart(line);
     const target =
       (line.code ? bySku.get(normal(line.code)) : undefined) ??
       byName.get(normal(line.description)) ??
       // An item made from an earlier invoice is named without the pack size.
-      byName.get(normal(withoutPackSize(line.description))) ??
+      (apart ? undefined : byName.get(normal(withoutPackSize(line.description)))) ??
       NEW_ITEM;
     return {
       line,
@@ -102,7 +111,9 @@ export function matchInvoice(
       ...amountsOf(line, countAs),
       unitId: '',
       expiresOn: '',
-      newName: newItemName(line),
+      newName: apart
+        ? line.description.trim().slice(0, INVENTORY_NAME_MAX_LENGTH)
+        : newItemName(line),
       newUnit,
       ...detailsFor(line, byId.get(target)),
     };

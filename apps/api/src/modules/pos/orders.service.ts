@@ -941,7 +941,17 @@ export class OrdersService {
               createdAt: true,
               cancellation: { select: { createdAt: true } },
               checks: {
-                select: { id: true, number: true, shareIndex: true, gross: true },
+                select: {
+                  id: true,
+                  number: true,
+                  shareIndex: true,
+                  gross: true,
+                  receipts: {
+                    where: { kind: 'sale', cancelledBy: null },
+                    select: { id: true },
+                    take: 1,
+                  },
+                },
                 orderBy: { shareIndex: 'asc' },
               },
             },
@@ -1011,6 +1021,7 @@ export class OrdersService {
           number: c.number,
           shareIndex: c.shareIndex === 0 ? null : c.shareIndex,
           gross: c.gross.toFixed(2),
+          receiptId: c.receipts[0]?.id ?? null,
         })),
       })),
     };
