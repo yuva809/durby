@@ -387,6 +387,15 @@ export const SETTINGS = {
     scopes: ALL_SCOPES,
     dataBound: false,
   }),
+  // On: waiters take payment at the table (Pay on the order screen) instead of only at Checkout (ADR 0090).
+  'pos.payAtTable': define({
+    label: 'platform.settings.posPayAtTable.name',
+    description: 'platform.settings.posPayAtTable.description',
+    schema: z.boolean(),
+    default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
   'inventory.valuationMethod': define({
     label: 'platform.settings.inventoryValuationMethod.name',
     description: 'platform.settings.inventoryValuationMethod.description',

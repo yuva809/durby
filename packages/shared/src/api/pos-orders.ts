@@ -195,6 +195,8 @@ export const tableOrderResponseSchema = z.object({
   table: floorTableSchema.omit({ order: true, seatedAt: true, lastOrderAt: true }),
   order: orderSchema.nullable(),
   processing: stationProcessingSchema,
+  /** `pos.payAtTable` at the table's location: Pay on the order screen. */
+  payAtTable: z.boolean().default(true),
 });
 
 export const floorQuerySchema = z.object({ locationId: z.uuid().optional() });

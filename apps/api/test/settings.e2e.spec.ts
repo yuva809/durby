@@ -154,6 +154,7 @@ describe('/api/v1/settings', () => {
           ['pos.printJobMaxAgeSeconds', 600],
           ['pos.kitchenProcessing', true],
           ['pos.barProcessing', true],
+          ['pos.payAtTable', true],
         ].map(([key, value]) => ({ key, value, source: 'default', dataBound: false })),
         {
           key: 'inventory.valuationMethod',

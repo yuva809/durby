@@ -649,5 +649,9 @@
   "pos.billSettings.part.items": "Items",
   "pos.billSettings.part.total": "Total",
   "pos.billSettings.part.footer": "Footer",
-  "pos.billSettings.part.ticketItems": "Ticket items"
+  "pos.billSettings.part.ticketItems": "Ticket items",
+  "pos.processingSettings.pay": "Pay at the table",
+  "pos.processingSettings.payOn": "Waiters see Pay on the order screen: bill, take cash or card and print the TSE receipt without going to Checkout.",
+  "pos.processingSettings.payOff": "Off: payment only at Checkout.",
+  "pos.order.payNow": "Pay"
 }
