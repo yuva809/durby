@@ -171,10 +171,11 @@ export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[])
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     byPointer.current = true;
+    // A new touch with no finger down starts fresh: the drag or pinch before it is over.
+    if (pointers.current.size === 0) moved.current = false;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (isControl(event.target)) return;
     const point = relative(event.currentTarget, event.clientX, event.clientY);
-    if (pointers.current.size === 0) moved.current = false;
     pointers.current.set(event.pointerId, point);
     if (pointers.current.size >= 2) {
       // A pinch is never a tap, and it follows the fingers even past the viewport's edge.
@@ -241,7 +242,8 @@ export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[])
 
   /** A drag or pinch ends without opening the table under it. Keyboard clicks (detail 0) always go through. */
   const onClickCapture = (event: MouseEvent<HTMLDivElement>) => {
-    if (moved.current && event.detail > 0) {
+    // The zoom buttons are never part of a drag: their clicks always go through.
+    if (moved.current && event.detail > 0 && !isControl(event.target)) {
       event.preventDefault();
       event.stopPropagation();
     }

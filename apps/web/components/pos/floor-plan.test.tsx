@@ -358,6 +358,29 @@ describe('zooming the floor plan on Service', () => {
     expect(viewport().dataset.scale).toBe('2.00');
   });
 
+  it('takes the first tap on a zoom button right after a pinch', async () => {
+    signedIn();
+    render(<FloorPage />);
+    const floor = await screen.findByTestId('floor-plan');
+    const finger = (pointerId: number, clientX: number) => ({
+      pointerId,
+      button: 0,
+      pointerType: 'touch',
+      clientX,
+      clientY: 100,
+    });
+    // Two fingers spread from 40 px to 160 px apart: three times as large, capped at 3.08.
+    fireEvent.pointerDown(floor, finger(1, 180));
+    fireEvent.pointerDown(floor, finger(2, 220));
+    fireEvent.pointerMove(floor, finger(1, 120));
+    fireEvent.pointerMove(floor, finger(2, 280));
+    fireEvent.pointerUp(floor, finger(1, 120));
+    fireEvent.pointerUp(floor, finger(2, 280));
+    expect(viewport().dataset.scale).toBe('3.08');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the whole room' }));
+    expect(viewport().dataset.scale).toBe('1.00');
+  });
+
   it('forgets a finger lifted outside the plan, so the next touch is not a pinch', async () => {
     signedIn();
     render(<FloorPage />);

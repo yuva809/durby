@@ -17,19 +17,22 @@ async function publishDiningRoomPlan(browser: Browser): Promise<void> {
   await page.getByRole('tab', { name: /Dining room/ }).click();
   await page.getByTestId('area-plan-link').click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Dining room');
-  // Already live from an earlier run: nothing to do.
+  // Tables not on the plan yet: place them and save (an earlier run may have done this already).
   const place = page.getByRole('button', { name: /^Put .+ on the plan$/ });
   if ((await place.count()) > 0) {
     while ((await place.count()) > 0) await place.first().click();
     await page.getByTestId('plan-save').click();
-    await expect(page.getByTestId('plan-save')).toBeDisabled();
+    await expect(page.getByText(/Saved as version \d+/)).toBeVisible();
   }
-  const publish = page.getByTestId('plan-publish');
-  if (await publish.isEnabled()) {
+  // Not live yet: publish the saved version.
+  const live = page.getByText(/Published: version \d+/);
+  if (!(await live.isVisible())) {
+    const publish = page.getByTestId('plan-publish');
+    await expect(publish).toBeEnabled();
     await publish.click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
   }
-  await expect(page.getByText(/Published: version \d+/)).toBeVisible();
+  await expect(live).toBeVisible();
   await page.context().close();
 }
 
