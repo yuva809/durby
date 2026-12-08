@@ -102,6 +102,8 @@
   "pos.order.ticket": "Ticket {sequence}",
   "pos.order.voidTicket": "Cancelled {sequence}",
   "pos.order.reprint": "Reprint",
+  "pos.order.pay": "Pay",
+  "pos.order.payTitle": "Pay {number}",
   "pos.order.void": "Cancel items",
   "pos.order.voidTitle": "Cancel items",
   "pos.order.voidDescription": "Choose how many of each item to cancel. The kitchen gets a CANCELLED ticket.",

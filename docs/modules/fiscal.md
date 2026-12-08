@@ -22,6 +22,8 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
   (`pos.bills.print`): the payments must equal the check total. Creates the receipt (series `pos.receipt`,
   `RE-{YYYY}-{seq}`), its payments and a receipt transaction (gross per VAT rate, amounts per payment type), signs it
   at once and answers the receipt with its TSE fields. `GET /api/v1/fiscal/receipts/:id` reads it again.
+- Where: at the billing counter (Checkout → View) and **at the table** (the order screen's Bills list → Pay), so a
+  waiter can take payment and print the signed receipt without leaving service. Same endpoint, same permission.
 - Not signed yet (fiskaly unreachable): `tseFailed: true`, printed as "TSE ausgefallen"; `fiscal.transaction.retry`
   signs it later. A final refusal marks the transaction failed for a person to look at.
 

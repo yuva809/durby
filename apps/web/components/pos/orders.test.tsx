@@ -927,6 +927,65 @@ describe('OrderPage (till)', () => {
     expect(within(printed).getByTestId('bill-number').textContent).toBe('Bill no. CHK-2026-000001');
   });
 
+  it('pays a check at the table and prints the TSE receipt, no trip to the counter', async () => {
+    signedInAs('cashier');
+    const billed: Order = {
+      ...ORDER,
+      unbilled: '0.00',
+      bills: [
+        {
+          id: id(71),
+          kind: 'single',
+          shareCount: null,
+          createdAt: '2026-10-27T12:30:00.000Z',
+          cancelled: false,
+          checks: [{ id: CHECK_ID, number: 'CHK-2026-000001', shareIndex: null, gross: '13.80' }],
+        },
+      ],
+    };
+    const receipt = {
+      id: id(90),
+      number: 'RE-2026-000001',
+      guestCheckNumber: 'CHK-2026-000001',
+      kind: 'sale',
+      training: false,
+      cancels: null,
+      reason: null,
+      cancelledBy: null,
+      refunds: null,
+      refundedBy: [],
+      tip: '0.00',
+      voucherSale: null,
+      vouchers: [],
+      locationId: ORDER.locationId,
+      operatorName: 'Bistro GmbH',
+      locationName: 'Mitte',
+      operatorAddress: 'Hauptstraße 1, 10115 Berlin',
+      timeZone: 'Europe/Berlin',
+      createdAt: '2026-10-27T12:31:00.000Z',
+      gross: '13.80',
+      byTaxRate: ORDER.totals.byTaxRate,
+      items: [],
+      payments: [{ method: 'cash', amount: '13.80' }],
+      tse: null,
+      tseFailed: true,
+    };
+    const writes = api({
+      ...withOrder(billed),
+      'POST /api/v1/fiscal/checkout': () => Response.json(receipt, { status: 201 }),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('pay-check-at-table'));
+    expect((await screen.findByRole('dialog')).textContent).toContain('Pay CHK-2026-000001');
+    await userEvent.click(await screen.findByTestId('pay-submit'));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    expect(writes.filter((w) => w.path === '/api/v1/fiscal/checkout').map((w) => w.body)).toEqual([
+      { guestCheckId: CHECK_ID, payments: [{ method: 'cash', amount: '13.80' }] },
+    ]);
+    const printed = within(document.getElementById('print-root')!).getByTestId('printed-receipt');
+    expect(printed.textContent).toContain('RE-2026-000001');
+  });
+
   it('lets a cashier see and print the bill with prices, without the menu', async () => {
     signedInAs('cashier');
     api({
