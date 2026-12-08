@@ -1,6 +1,7 @@
 # ADR 0034: Branch environments and building on the server
 
-- Status: accepted (2026-11-12), amended 2026-11-18 (see [Amendment](#amendment-2026-11-18-main-only))
+- Status: accepted (2026-11-12), amended 2026-11-18 (see [Amendment](#amendment-2026-11-18-main-only)), amended
+  2026-12-08 (see [Amendment](#amendment-2026-12-08-development-first): the 2026-11-18 amendment no longer applies)
 - Date: 2026-11-12
 - Step: hosting. Amends [ADR 0004](0004-staging-deployment.md) decision 1 ("the server never builds images") and replaces the
   CI workflow of [ADR 0003](0003-continuous-integration.md).
@@ -88,3 +89,23 @@ environment, production, deployed from `main` at `app.durby.tech` (`staging.durb
    deploy there first. That needs its own ADR.
 
 Decisions 3 and 4 (building on the server, deploy on push) are unchanged.
+
+## Amendment (2026-12-08): development first
+
+The dev stack is back, and the 2026-11-18 "main only" amendment no longer applies. Since 2026-12-01 the dev stack
+runs on its own server (`DEV_SSH_*` secrets, docs/ops/deploy.md → Environments and branches), with its own Postgres,
+Redis, volumes and backups. A dev deploy can't touch production data.
+
+1. **Code reaches production through `development` again (decision 2).** Feature branches branch from `development`
+   and their pull requests target `development`. A merge there deploys `dev.durby.tech`. Nothing is merged straight
+   into `main`.
+2. **A production release is a merge of `development` into `main`**, made once the change works on dev. That merge
+   deploys `app.durby.tech` (decision 4). Production may be a few releases behind dev, so migrations stay
+   expand/contract (ADR 0004).
+3. **The checks still run locally** before each merge into `development` or `main`
+   (`pnpm lint && pnpm typecheck && pnpm test`). Nothing runs them on GitHub.
+4. **A fix made on `main` by exception** (an urgent production fix) is merged back into `development` straight away,
+   so the two branches never hold different versions of the same change.
+
+Decisions 1 (one stack per long-lived branch), 3 and 4 are unchanged. The dev stack's own server replaces decision 1's
+"both on the same server".
