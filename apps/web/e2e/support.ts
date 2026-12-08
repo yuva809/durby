@@ -67,7 +67,8 @@ export async function invite(
   await dialog.getByTestId('team-name').fill('E2E Person');
   await dialog.getByTestId('team-email').fill(email);
   await dialog.getByTestId('team-send-email').click();
-  await dialog.getByTestId('team-role').filter({ hasText: role }).click();
+  // Exact: "Manager" must not match "Branch manager".
+  await dialog.getByRole('radio', { name: role, exact: true }).click();
   await dialog.getByTestId('team-save').click();
   await expect(page.getByTestId('team-result')).toBeVisible();
   await page.getByTestId('team-done').click();

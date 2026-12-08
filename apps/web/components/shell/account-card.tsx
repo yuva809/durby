@@ -103,7 +103,10 @@ export function AccountCard() {
               <span className="truncate text-sm font-medium" data-testid="user-email">
                 {session.user.email}
               </span>
-              <span className="truncate text-xs text-muted-foreground" data-testid="organization">
+              <span
+                className="truncate text-xs text-muted-foreground"
+                data-testid="account-active-organization"
+              >
                 {active?.name ?? t('auth.session.noOrganization')}
                 {session.activeRole && ` · ${roleName(session.activeRole, t)}`}
               </span>
