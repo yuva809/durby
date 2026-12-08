@@ -127,6 +127,16 @@ export const POS_ERROR_CODES = [
   'pos.print_job_not_found',
   'pos.print_job_not_claimed',
   'pos.print_job_not_reprintable',
+  'pos.bill_not_found',
+  'pos.check_not_found',
+  'pos.nothing_to_bill',
+  'pos.line_billed',
+  'pos.discount_not_found',
+  'pos.discount_invalid',
+  'pos.discount_exists',
+  'pos.discount_line_whole',
+  'pos.discount_active',
+  'pos.orders_not_same_location',
 ] as const;
 
 export type PosErrorCode = (typeof POS_ERROR_CODES)[number];

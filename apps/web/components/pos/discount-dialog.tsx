@@ -64,10 +64,7 @@ export function DiscountDialog({ order, onDone }: { order: Order; onDone: () => 
           kind,
           value: value.trim(),
           reason: t(REASON_LABEL[reason as (typeof REASONS)[number]]),
-        }).then((result) => {
-          if (!result.ok) setProblem(t(errorLabel(result.code)));
-          return result;
-        });
+        }); // the dialog shows a refusal once, below the form
       }}
       onDone={onDone}
     >
