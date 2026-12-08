@@ -93,6 +93,8 @@ export const guestCheckSchema = z.object({
   orders: z.array(checkOrderSchema),
   lines: z.array(checkLineSchema),
   totals: orderTotalsSchema,
+  /** The signed sale receipt once the check is paid (no storno); null while unpaid (ADR 0090). */
+  receiptId: z.uuid().nullish(),
 });
 
 export const billSchema = orderBillSchema.extend({
@@ -114,6 +116,8 @@ export const checkSummarySchema = z.object({
   cancelled: z.boolean(),
   tableNames: z.array(z.string()),
   orderNumbers: z.array(z.string()),
+  /** The signed sale receipt once the check is paid (no storno); null while unpaid (ADR 0090). */
+  receiptId: z.uuid().nullish(),
 });
 
 const date = z.iso.date();
