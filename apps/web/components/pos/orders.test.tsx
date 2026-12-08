@@ -986,6 +986,79 @@ describe('OrderPage (till)', () => {
     expect(printed.textContent).toContain('RE-2026-000001');
   });
 
+  it('shows a paid check as paid everywhere: Receipt and reprint give the TSE receipt, not the bill', async () => {
+    signedInAs('cashier');
+    const receipt = {
+      id: id(90),
+      number: 'RE-2026-000001',
+      guestCheckNumber: 'CHK-2026-000001',
+      kind: 'sale',
+      training: false,
+      cancels: null,
+      reason: null,
+      cancelledBy: null,
+      refunds: null,
+      refundedBy: [],
+      tip: '0.00',
+      voucherSale: null,
+      vouchers: [],
+      locationId: ORDER.locationId,
+      operatorName: 'Bistro GmbH',
+      locationName: 'Mitte',
+      operatorAddress: 'Hauptstraße 1, 10115 Berlin',
+      timeZone: 'Europe/Berlin',
+      createdAt: '2026-10-27T12:31:00.000Z',
+      gross: '13.80',
+      byTaxRate: ORDER.totals.byTaxRate,
+      items: [],
+      payments: [{ method: 'cash', amount: '13.80' }],
+      tse: null,
+      tseFailed: true,
+    };
+    const billed: Order = {
+      ...ORDER,
+      unbilled: '0.00',
+      bills: [
+        {
+          id: id(71),
+          kind: 'single',
+          shareCount: null,
+          createdAt: '2026-10-27T12:30:00.000Z',
+          cancelled: false,
+          checks: [
+            {
+              id: CHECK_ID,
+              number: 'CHK-2026-000001',
+              shareIndex: null,
+              gross: '13.80',
+              receiptId: receipt.id,
+            },
+          ],
+        },
+      ],
+    };
+    api({
+      ...withOrder(billed),
+      [`GET /api/v1/pos/checks/${CHECK_ID}`]: () =>
+        Response.json({ ...checkOf(billed), receiptId: receipt.id }),
+      [`GET /api/v1/fiscal/receipts/${receipt.id}`]: () => Response.json(receipt),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    expect((await screen.findByTestId('check-paid')).textContent).toBe('Paid');
+    expect(screen.queryByTestId('pay-check-at-table')).toBeNull();
+    await userEvent.click(screen.getByTestId('show-receipt-at-table'));
+    expect((await screen.findByTestId('check-receipt-paid')).textContent).toContain(
+      'RE-2026-000001',
+    );
+    expect(screen.queryByTestId('pay-submit')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByTestId('print-bill'));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    const root = within(document.getElementById('print-root')!);
+    expect(root.getByTestId('printed-receipt').textContent).toContain('RE-2026-000001');
+    expect(root.queryByTestId('printed-bill')).toBeNull();
+  });
+
   it('lets a cashier see and print the bill with prices, without the menu', async () => {
     signedInAs('cashier');
     api({

@@ -102,6 +102,8 @@
   "pos.order.ticket": "Bon {sequence}",
   "pos.order.voidTicket": "Storno {sequence}",
   "pos.order.reprint": "Erneut drucken",
+  "pos.order.paid": "Bezahlt",
+  "pos.order.receipt": "Beleg",
   "pos.order.pay": "Bezahlen",
   "pos.order.payTitle": "{number} bezahlen",
   "pos.order.void": "Stornieren",

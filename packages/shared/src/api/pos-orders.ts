@@ -130,6 +130,8 @@ export const billCheckSchema = z.object({
   /** 1..n on a share of an equal split; null on a whole bill. */
   shareIndex: z.int().nullable(),
   gross: z.string(),
+  /** The signed sale receipt once the check is paid (no storno); null while unpaid (ADR 0090). */
+  receiptId: z.uuid().nullish(),
 });
 
 /** A bill over this order (ADR 0036). */

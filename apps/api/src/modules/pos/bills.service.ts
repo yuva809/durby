@@ -42,7 +42,13 @@ const BILL_SELECT = {
   cancellation: { select: { createdAt: true } },
   orders: { select: { orderId: true }, orderBy: { orderId: 'asc' } },
   checks: {
-    select: { id: true, number: true, shareIndex: true, gross: true },
+    select: {
+      id: true,
+      number: true,
+      shareIndex: true,
+      gross: true,
+      receipts: { where: { kind: 'sale', cancelledBy: null }, select: { id: true }, take: 1 },
+    },
     orderBy: { shareIndex: 'asc' },
   },
 } as const;
@@ -55,7 +61,13 @@ interface BillRow {
   createdAt: Date;
   cancellation: { createdAt: Date } | null;
   orders: { orderId: string }[];
-  checks: { id: string; number: string; shareIndex: number; gross: DecimalValue }[];
+  checks: {
+    id: string;
+    number: string;
+    shareIndex: number;
+    gross: DecimalValue;
+    receipts: { id: string }[];
+  }[];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -310,6 +322,7 @@ export class BillsService {
         shareIndex: true,
         gross: true,
         createdAt: true,
+        receipts: { where: { kind: 'sale', cancelledBy: null }, select: { id: true }, take: 1 },
         bill: {
           select: {
             id: true,
@@ -338,6 +351,7 @@ export class BillsService {
         cancelled: row.bill.cancellation !== null,
         tableNames: row.bill.orders.map((o) => o.order.table.name),
         orderNumbers: row.bill.orders.map((o) => o.order.number),
+        receiptId: row.receipts[0]?.id ?? null,
       })),
       nextCursor: rows.length > CHECKS_PAGE_SIZE ? page[page.length - 1]!.id : null,
     };
@@ -352,6 +366,7 @@ export class BillsService {
         number: true,
         shareIndex: true,
         createdAt: true,
+        receipts: { where: { kind: 'sale', cancelledBy: null }, select: { id: true }, take: 1 },
         shares: { select: { taxRate: true, gross: true }, orderBy: { taxRate: 'asc' } },
         bill: {
           select: {
@@ -456,6 +471,7 @@ export class BillsService {
       createdAt: check.createdAt.toISOString(),
       cancelled: check.bill.cancellation !== null,
       cancelledAt: check.bill.cancellation?.createdAt.toISOString() ?? null,
+      receiptId: check.receipts[0]?.id ?? null,
       orders: orders.map((o) => ({
         id: o.id,
         number: o.number,
@@ -527,6 +543,7 @@ function billResponse(bill: BillRow): Bill {
     number: c.number,
     shareIndex: c.shareIndex === 0 ? null : c.shareIndex,
     gross: c.gross.toFixed(2),
+    receiptId: c.receipts[0]?.id ?? null,
   }));
   return {
     id: bill.id,

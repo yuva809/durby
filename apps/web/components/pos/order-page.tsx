@@ -76,6 +76,7 @@ import { renderBillImage } from '../../lib/print/bill-image';
 import { nativePrinter, type NativePrintOutcome } from '../../lib/print/native';
 import { queueBillPrintJob } from '../../lib/pos/print-jobs';
 import { createBill, loadCheck } from '../../lib/pos/bills';
+import { loadReceipt } from '../../lib/fiscal/api';
 import { deviceBillPrinter, setDeviceBillPrinter } from '../../lib/print/device-printer';
 import { nativePrintMessage, printBillNatively } from '../../lib/print/native-bill';
 import { useBrand } from '../theme-provider';
@@ -95,7 +96,7 @@ import { PrintWarnings } from './print-warnings';
 import { PrinterCommandRunner } from './printer-command-runner';
 import { CheckReceipt } from './check-receipt';
 import { FiscalReceipt } from './fiscal-receipt';
-import { PayCheck } from './pay-check';
+import { CheckPayment } from './pay-check';
 import { qrDataUrl } from '../../lib/pos/qr';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { tableColors } from './table-icon';
@@ -420,6 +421,16 @@ function TableOrder({
     const check = await loadCheck(store, checkId);
     if (!check.ok) {
       setError(t(errorLabel(check.code)));
+      return;
+    }
+    // Paid: the signed receipt, not the interim bill (ADR 0090).
+    if (check.data.receiptId) {
+      const receipt = await loadReceipt(store, check.data.receiptId);
+      if (!receipt.ok) {
+        setError(t(errorLabel(receipt.code)));
+        return;
+      }
+      printReceipt(receipt.data);
       return;
     }
     setPrint((prev) => ({ kind: 'bill', check: check.data, seq: (prev?.seq ?? 0) + 1 }));
@@ -844,14 +855,15 @@ function OrderBills({
               <span className="flex items-center gap-2">
                 {bill.cancelled && <Badge>{t('pos.order.billCancelled')}</Badge>}
                 <span className="tabular-nums">{money(check.gross)}</span>
+                {check.receiptId && <Badge data-testid="check-paid">{t('pos.order.paid')}</Badge>}
                 {!bill.cancelled && (
                   <Button
                     variant="outline"
                     className="h-8 px-2"
                     onClick={() => onPay(check.id)}
-                    data-testid="pay-check-at-table"
+                    data-testid={check.receiptId ? 'show-receipt-at-table' : 'pay-check-at-table'}
                   >
-                    {t('pos.order.pay')}
+                    {t(check.receiptId ? 'pos.order.receipt' : 'pos.order.pay')}
                   </Button>
                 )}
                 <Button
@@ -897,7 +909,7 @@ function PayAtTable({
         </DialogTitle>
         <DialogDescription className="sr-only">{t('pos.checkout.description')}</DialogDescription>
         <Loaded resource={check} reload={reload}>
-          {(data) => <PayCheck check={data} onPrint={onPrint} />}
+          {(data) => <CheckPayment check={data} onPrint={onPrint} />}
         </Loaded>
       </DialogContent>
     </Dialog>

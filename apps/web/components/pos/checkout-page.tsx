@@ -35,7 +35,7 @@ import { Loaded, NoAccess } from '../users/common';
 import { CheckReceipt } from './check-receipt';
 import { FiscalReceipt } from './fiscal-receipt';
 import { PrintRoot } from './kitchen-ticket';
-import { PayCheck } from './pay-check';
+import { CheckPayment } from './pay-check';
 import { CloseDayDialog, TillClosings } from './till-closings';
 import { CashMovementDialog, SellVoucherDialog, TillReceipts } from './till-receipts';
 import { MoneyProvider, useMoney } from './money';
@@ -349,6 +349,9 @@ function CheckRows({
           </div>
           <div className="flex items-center gap-3 text-sm">
             {check.cancelled && <Badge>{t('pos.checkout.cancelled')}</Badge>}
+            {check.receiptId && (
+              <Badge data-testid="checkout-check-paid">{t('pos.order.paid')}</Badge>
+            )}
             <span className="font-semibold tabular-nums">{money(check.gross)}</span>
             <Button
               variant="outline"
@@ -417,16 +420,19 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
               </div>
               <div className="flex flex-wrap justify-end gap-2">
                 {canCancel && !data.cancelled && <CancelBill check={data} onCancelled={reload} />}
-                <Button
-                  onClick={() =>
-                    setPrinting((prev) => ({ check: data, seq: (prev?.seq ?? 0) + 1 }))
-                  }
-                  data-testid="checkout-reprint"
-                >
-                  {t('pos.checkout.reprint')}
-                </Button>
+                {/* Paid: the signed receipt below is what prints, not the interim bill. */}
+                {!data.receiptId && (
+                  <Button
+                    onClick={() =>
+                      setPrinting((prev) => ({ check: data, seq: (prev?.seq ?? 0) + 1 }))
+                    }
+                    data-testid="checkout-reprint"
+                  >
+                    {t('pos.checkout.reprint')}
+                  </Button>
+                )}
               </div>
-              {canPay && !data.cancelled && <PayCheck check={data} onPrint={printReceipt} />}
+              {canPay && !data.cancelled && <CheckPayment check={data} onPrint={printReceipt} />}
             </div>
           )}
         </Loaded>
