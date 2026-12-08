@@ -1,6 +1,7 @@
 # ADR 0073: Floor plan designer and generator
 
-- Status: accepted (2026-11-20, amended 2026-11-24 before any code: decisions 2, 3, 4, 6 and 10)
+- Status: accepted (2026-11-20, amended 2026-11-24 before any code: decisions 2, 3, 4, 6 and 10; amended 2026-12-08:
+  decision 11, phones)
 - Date: 2026-11-20
 - Step: table management, floor plan (builds on areas and floor positions, [pos](../modules/pos.md) → Areas, and
   [ADR 0069](0069-table-management-placements-moves-merges.md)). Uses `pos.tables.read`, `.create`, `.edit` and
@@ -41,9 +42,23 @@ plain grid on Service; `dining_tables.floor_x` / `floor_y` are read by the table
    number and counts (no free text).
 10. **Two people editing**: a save or restore names the version it is based on. If a newer one exists it answers
     `409 pos.floor_plan_changed`. Writes lock the area's row.
-11. **Service shows the live plan** from 768 px, with a Plan / List switch kept in the page address. A table that left the
-    area or is out of service disappears from the plan; one of the area that is not on it is listed below. Areas without
-    a live plan, and phones, show the list.
+11. **Service shows the live plan** at every width, with a Plan / List switch kept in the page address. A table that left
+    the area or is out of service disappears from the plan; one of the area that is not on it is listed below. Areas
+    without a live plan show the list.
+    **Amended 2026-12-08 (phones):** waiters take orders on phones, so phones show the plan too, and phones, tablets and
+    desktops draw it through one component (`ZoomablePlan`):
+    - It starts with the whole room in view (fit). Pinch, Ctrl + wheel, the + / − / fit buttons and a double tap on empty
+      floor zoom, from fit up to the zoom at which the smallest table is about 96 px (between 2× and 6×). The viewport is at
+      most 70 % of the window high. A rotated phone or resized window recomputes fit: it stays at fit if nobody zoomed,
+      otherwise it keeps the middle point.
+    - Page scroll comes first: at fit one finger scrolls the page (`touch-action: pan-y`) and two fingers pinch the plan;
+      zoomed in, one finger moves the plan. A pointer that moved more than 8 px is a drag and opens no table. A tap on a
+      table opens its order at once (no double-tap delay on tables).
+    - Every table is a tap target of at least 44 px, cut back at the midline where it would reach a neighbour; the drawn
+      table keeps its size.
+    - Under 56 px on screen a table shows its name, its state's colour and the ready bell; larger, also minutes, bill and
+      next booking.
+    - Zoom is per area and not kept in the address; a newly published version starts again at fit.
 
 ## Consequences
 

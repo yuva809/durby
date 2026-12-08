@@ -1,0 +1,293 @@
+import type { FloorPlanBox } from '@durby/shared';
+import { describe, expect, it } from 'vitest';
+import {
+  clampView,
+  fitView,
+  isFit,
+  maxScale,
+  panBy,
+  PLAN_DETAIL_MIN,
+  PLAN_MAX_MAX_SCALE,
+  PLAN_MIN_MAX_SCALE,
+  type PlanFrame,
+  type PlanView,
+  pinch,
+  pixelsPerUnit,
+  planFrame,
+  refit,
+  reveal,
+  tableDetail,
+  tapTargets,
+  zoomAt,
+} from './pan-zoom';
+
+const frame = (width: number, height: number, room = { width: 1000, height: 600 }): PlanFrame =>
+  planFrame(room, width, height)!;
+const close = (view: PlanView, expected: PlanView) => {
+  expect(view.scale).toBeCloseTo(expected.scale, 6);
+  expect(view.x).toBeCloseTo(expected.x, 6);
+  expect(view.y).toBeCloseTo(expected.y, 6);
+};
+/** Where a room point is on screen. */
+const onScreen = (f: PlanFrame, v: PlanView, x: number, y: number) => ({
+  x: v.x + x * f.unit * v.scale,
+  y: v.y + y * f.unit * v.scale,
+});
+
+describe('the frame', () => {
+  it('fills the width of a wide room', () => {
+    const f = frame(390, 800);
+    expect(f.unit).toBeCloseTo(0.39);
+    expect(f.width).toBe(390);
+    expect(f.height).toBeCloseTo(234);
+    close(fitView(f), { scale: 1, x: 0, y: 0 });
+  });
+
+  it('keeps a deep room within 70 % of the window and centres it', () => {
+    const f = frame(390, 800, { width: 200, height: 1000 });
+    expect(f.height).toBeCloseTo(560);
+    expect(f.unit).toBeCloseTo(0.56);
+    const fit = fitView(f);
+    expect(fit.x).toBeCloseTo((390 - 200 * 0.56) / 2);
+    expect(fit.y).toBeCloseTo(0);
+  });
+
+  it('gives a very wide room some height to zoom into, with the room centred', () => {
+    const f = frame(390, 800, { width: 1000, height: 200 });
+    expect(f.height).toBe(200);
+    const fit = fitView(f);
+    expect(fit.x).toBeCloseTo(0);
+    expect(fit.y).toBeCloseTo((200 - 78) / 2);
+  });
+
+  it('is null with nothing to measure', () => {
+    expect(planFrame({ width: 1000, height: 500 }, 0, 800)).toBeNull();
+    expect(planFrame({ width: 1000, height: 500 }, 390, 0)).toBeNull();
+    expect(planFrame({ width: 1000, height: 500 }, Number.NaN, 800)).toBeNull();
+  });
+});
+
+describe('the strongest zoom', () => {
+  const f = frame(390, 800);
+  const table = (side: number): FloorPlanBox => ({ x: 0, y: 0, width: side, height: side * 2 });
+
+  it('brings the smallest table to about 96 px', () => {
+    // 60 units at 0.39 px: 23.4 px, 96 / 23.4 ≈ 4.1.
+    expect(maxScale(f, [table(200), table(60)])).toBeCloseTo(96 / 23.4);
+  });
+
+  it('stays between 2× and 6× for tiny and huge tables', () => {
+    expect(maxScale(f, [table(10)])).toBe(PLAN_MAX_MAX_SCALE);
+    expect(maxScale(f, [table(900)])).toBe(PLAN_MIN_MAX_SCALE);
+    expect(maxScale(f, [])).toBe(PLAN_MIN_MAX_SCALE);
+  });
+
+  it('works out for a hundred tables', () => {
+    const many = Array.from({ length: 100 }, (_, i) => table(40 + (i % 7) * 10));
+    expect(maxScale(f, many)).toBeCloseTo(Math.min(96 / (40 * 0.39), 6));
+  });
+});
+
+describe('zoom and pan', () => {
+  const f = frame(390, 800);
+  const max = 4;
+
+  it('never goes below fit or above the strongest zoom', () => {
+    close(clampView({ scale: 0.5, x: 30, y: 30 }, f, max), fitView(f));
+    expect(clampView({ scale: 9, x: 0, y: 0 }, f, max).scale).toBe(max);
+  });
+
+  it('keeps the room point under the finger while zooming', () => {
+    const focus = { x: 120, y: 90 };
+    const view = zoomAt(fitView(f), f, focus, 2, max);
+    expect(view.scale).toBe(2);
+    // The room point under the focus at fit.
+    const point = { x: 120 / f.unit, y: 90 / f.unit };
+    const after = onScreen(f, view, point.x, point.y);
+    expect(after.x).toBeCloseTo(120);
+    expect(after.y).toBeCloseTo(90);
+  });
+
+  it('never leaves a gap at an edge', () => {
+    const zoomed = zoomAt(fitView(f), f, { x: 0, y: 0 }, 2, max);
+    close(zoomed, { scale: 2, x: 0, y: 0 });
+    // Dragging right past the left wall stops at it.
+    close(panBy(zoomed, f, 500, 500, max), { scale: 2, x: 0, y: 0 });
+    // And left past the right wall.
+    const far = panBy(zoomed, f, -5000, -5000, max);
+    expect(far.x).toBeCloseTo(f.width - 1000 * f.unit * 2);
+    expect(far.y).toBeCloseTo(f.height - 600 * f.unit * 2);
+  });
+
+  it('cannot move the room at fit', () => {
+    close(panBy(fitView(f), f, 80, -40, max), fitView(f));
+  });
+
+  it('pinches around the middle of the fingers', () => {
+    const start = fitView(f);
+    const view = pinch(
+      start,
+      f,
+      [
+        { x: 150, y: 100 },
+        { x: 250, y: 100 },
+      ],
+      [
+        { x: 100, y: 100 },
+        { x: 300, y: 100 },
+      ],
+      max,
+    );
+    expect(view.scale).toBeCloseTo(2);
+    const point = onScreen(f, view, 200 / f.unit, 100 / f.unit);
+    expect(point.x).toBeCloseTo(200);
+    expect(point.y).toBeCloseTo(100);
+    expect(isFit(view)).toBe(false);
+  });
+
+  it('pinches no further than the strongest zoom and no smaller than fit', () => {
+    const near = [
+      { x: 190, y: 100 },
+      { x: 200, y: 100 },
+    ] as const;
+    const far = [
+      { x: 0, y: 100 },
+      { x: 390, y: 100 },
+    ] as const;
+    expect(pinch(fitView(f), f, near, far, max).scale).toBe(max);
+    expect(isFit(pinch({ scale: 2, x: 0, y: 0 }, f, far, near, max))).toBe(true);
+  });
+
+  it('shows a table that is out of sight, and leaves the view alone when it is in sight', () => {
+    const zoomed = { scale: 4, x: 0, y: 0 };
+    const near: FloorPlanBox = { x: 10, y: 10, width: 50, height: 50 };
+    expect(reveal(zoomed, f, near, max)).toBe(zoomed);
+    const far: FloorPlanBox = { x: 800, y: 300, width: 80, height: 80 };
+    const view = reveal(zoomed, f, far, max);
+    const middle = onScreen(f, view, 840, 340);
+    expect(middle.x).toBeCloseTo(195);
+    expect(middle.y).toBeCloseTo(f.height / 2);
+  });
+});
+
+describe('a turned phone or a resized window', () => {
+  const portrait = frame(390, 800);
+  const landscape = frame(800, 390);
+  const max = 4;
+
+  it('stays at fit when nobody zoomed', () => {
+    close(refit(fitView(portrait), portrait, landscape, max), fitView(landscape));
+    expect(landscape.width).toBe(800);
+    // 70 % of 390 limits the height: the room is centred sideways.
+    expect(landscape.height).toBeCloseTo(273);
+  });
+
+  it('keeps the middle point when zoomed', () => {
+    const view = zoomAt(fitView(portrait), portrait, { x: 300, y: 150 }, 3, max);
+    const centre = {
+      x: (portrait.width / 2 - view.x) / pixelsPerUnit(portrait, view),
+      y: (portrait.height / 2 - view.y) / pixelsPerUnit(portrait, view),
+    };
+    const after = refit(view, portrait, landscape, max);
+    expect(after.scale).toBe(3);
+    const point = onScreen(landscape, after, centre.x, centre.y);
+    expect(point.x).toBeCloseTo(landscape.width / 2);
+    expect(point.y).toBeCloseTo(landscape.height / 2);
+  });
+});
+
+describe('level of detail', () => {
+  const box = (width: number, height: number) => ({ x: 0, y: 0, width, height });
+
+  it('is compact under 56 px on screen and full from 56 px', () => {
+    expect(PLAN_DETAIL_MIN).toBe(56);
+    expect(tableDetail(box(100, 100), 0.55)).toBe('compact');
+    expect(tableDetail(box(100, 100), 0.56)).toBe('full');
+    expect(tableDetail(box(100, 100), 0.5599)).toBe('compact');
+  });
+
+  it('goes by the shorter side', () => {
+    expect(tableDetail(box(300, 50), 1)).toBe('compact');
+    expect(tableDetail(box(50, 300), 1.2)).toBe('full');
+  });
+
+  it('turns full as the plan zooms in', () => {
+    const f = frame(390, 800);
+    const table = box(80, 80);
+    expect(tableDetail(table, pixelsPerUnit(f, fitView(f)))).toBe('compact');
+    expect(tableDetail(table, pixelsPerUnit(f, { scale: 2, x: 0, y: 0 }))).toBe('full');
+  });
+});
+
+describe('tap targets', () => {
+  const t = (key: string, x: number, y: number, width = 20, height = 20) => ({
+    key,
+    x,
+    y,
+    width,
+    height,
+  });
+
+  it('grows a lone small table to the minimum around its middle', () => {
+    expect(tapTargets([t('a', 100, 100)], 44).get('a')).toEqual({
+      x: 88,
+      y: 88,
+      width: 44,
+      height: 44,
+    });
+  });
+
+  it('leaves a table that is large enough as drawn', () => {
+    expect(tapTargets([t('a', 100, 100, 60, 50)], 44).get('a')).toEqual({
+      x: 100,
+      y: 100,
+      width: 60,
+      height: 50,
+    });
+  });
+
+  it('cuts two neighbours at the midline between them', () => {
+    // 10 units apart: each may take 5.
+    const targets = tapTargets([t('a', 100, 100), t('b', 130, 100)], 44);
+    expect(targets.get('a')).toEqual({ x: 88, y: 88, width: 37, height: 44 });
+    expect(targets.get('b')).toEqual({ x: 125, y: 88, width: 37, height: 44 });
+  });
+
+  it('cuts diagonal neighbours along their wider gap', () => {
+    const targets = tapTargets([t('a', 100, 100), t('b', 125, 130)], 44);
+    const a = targets.get('a')!;
+    const b = targets.get('b')!;
+    // The vertical gap (10) is wider than the horizontal one (5).
+    expect(a.y + a.height).toBe(125);
+    expect(b.y).toBe(125);
+  });
+
+  it('never lets targets overlap, in a crowded room', () => {
+    const tables = Array.from({ length: 30 }, (_, i) =>
+      t(`t${i}`, (i % 6) * 26 + (i % 2) * 3, Math.floor(i / 6) * 27, 20, 18),
+    );
+    const targets = [...tapTargets(tables, 44).values()];
+    targets.forEach((a, i) =>
+      targets.slice(i + 1).forEach((b) => {
+        const apart =
+          a.x + a.width <= b.x + 1e-9 ||
+          b.x + b.width <= a.x + 1e-9 ||
+          a.y + a.height <= b.y + 1e-9 ||
+          b.y + b.height <= a.y + 1e-9;
+        expect(apart).toBe(true);
+      }),
+    );
+    // And every target still holds its drawn table.
+    tables.forEach((table) => {
+      const target = tapTargets(tables, 44).get(table.key)!;
+      expect(target.x).toBeLessThanOrEqual(table.x);
+      expect(target.x + target.width).toBeGreaterThanOrEqual(table.x + table.width);
+    });
+  });
+
+  it('keeps tables drawn on top of each other at their drawn size', () => {
+    const targets = tapTargets([t('a', 100, 100), t('b', 110, 110)], 44);
+    expect(targets.get('a')).toEqual({ x: 100, y: 100, width: 20, height: 20 });
+    expect(targets.get('b')).toEqual({ x: 110, y: 110, width: 20, height: 20 });
+  });
+});

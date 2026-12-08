@@ -13,6 +13,13 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ['*.localhost'],
   // `next upgrade --agent=security`: keep to security patch releases.
   experimental: { agentUpgrade: 'security' },
+  // The marketing site (durby.tech) and old bookmarks link to /sign-in; the sign-in page is /login.
+  redirects() {
+    return Promise.resolve([
+      { source: '/sign-in', destination: '/login', permanent: true },
+      { source: '/signin', destination: '/login', permanent: true },
+    ]);
+  },
   rewrites() {
     return Promise.resolve([{ source: '/api/v1/:path*', destination: `${apiUrl}/api/v1/:path*` }]);
   },
