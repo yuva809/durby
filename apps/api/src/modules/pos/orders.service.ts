@@ -205,6 +205,9 @@ export class OrdersService {
       },
       order: open ? await this.load(asTenantDb(this.db), open.id) : null,
       processing: await this.processing(table.locationId),
+      payAtTable:
+        (await this.settings.all({ locationId: table.locationId })).get('pos.payAtTable')?.value !==
+        false,
     };
   }
 

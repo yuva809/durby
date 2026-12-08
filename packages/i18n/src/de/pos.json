@@ -649,5 +649,9 @@
   "pos.billSettings.part.items": "Positionen",
   "pos.billSettings.part.total": "Summe",
   "pos.billSettings.part.footer": "Fußzeile",
-  "pos.billSettings.part.ticketItems": "Positionen auf dem Bon"
+  "pos.billSettings.part.ticketItems": "Positionen auf dem Bon",
+  "pos.processingSettings.pay": "Am Tisch bezahlen",
+  "pos.processingSettings.payOn": "Kellner sehen „Bezahlen“ in der Bestellansicht: abrechnen, bar oder Karte kassieren und den TSE-Beleg drucken, ohne zur Kasse zu gehen.",
+  "pos.processingSettings.payOff": "Aus: Bezahlen nur an der Kasse.",
+  "pos.order.payNow": "Bezahlen"
 }
