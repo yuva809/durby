@@ -11,6 +11,8 @@ const BOOKS_NOW = /(host-map|realtime|reservations)\.spec\.ts/;
 
 export default defineConfig({
   testDir: 'e2e',
+  // Ends open e2e parties an interrupted run left, before any test (e2e/parties.ts).
+  globalSetup: './e2e/global-setup.ts',
   fullyParallel: true,
   forbidOnly: ci,
   retries: ci ? 1 : 0,
