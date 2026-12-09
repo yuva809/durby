@@ -17,6 +17,22 @@ export async function signIn(page: Page, origin: string, email: string): Promise
   await expect(page.getByRole('main')).toContainText(/Overview|Back office/);
 }
 
+/**
+ * Signs in as seed-dev's owner and makes `organization` the active one. The owner works in Demo Bistro and Demo Café
+ * and lands in the one used last, which specs running alongside may have changed.
+ */
+export async function signInOwnerTo(
+  page: Page,
+  organization: 'Demo Bistro' | 'Demo Café',
+): Promise<void> {
+  await signIn(page, DOMAINS.durby, 'owner@durby.local');
+  if ((await page.getByTestId('organization').textContent()) !== organization) {
+    await page.getByTestId('organization-switcher').click();
+    await page.getByRole('menuitemradio', { name: organization }).click();
+    await expect(page.getByTestId('organization')).toHaveText(organization);
+  }
+}
+
 /** A theme token as the page computes it (the root layout's <style> on :root). */
 export function token(page: Page, name: string): Promise<string> {
   return page.evaluate(
@@ -103,7 +119,7 @@ export const uniqueEmail = (tag: string) =>
  */
 export async function publishDiningRoomPlan(browser: Browser): Promise<void> {
   const page = await (await browser.newContext()).newPage();
-  await signIn(page, DOMAINS.durby, 'owner@durby.local');
+  await signInOwnerTo(page, 'Demo Bistro');
   await page.goto(`${DOMAINS.durby}/tables`);
   await page.getByRole('tab', { name: /Dining room/ }).click();
   await page.getByTestId('area-plan-link').click();

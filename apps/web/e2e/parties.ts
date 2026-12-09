@@ -27,52 +27,81 @@ interface Booking {
 }
 
 /**
- * Ends the open parties whose guest name `matches`, at every location the owner sees, from three days back to two
- * weeks ahead: seated ones are finished, requests declined, the others cancelled. Returns how many it ended.
+ * Ends the open parties whose guest name `matches`, at every location of every organization the owner works in,
+ * from three days back to two weeks ahead: seated ones are finished, requests declined, the others cancelled.
+ * Returns how many it ended.
  */
 export async function endE2eParties(
   matches: (name: string | null) => boolean = isE2eGuest,
 ): Promise<number> {
   const api = await playwrightRequest.newContext();
   try {
-    const token = await signInApi(api);
-    const auth = { authorization: `Bearer ${token}` };
-    const locations = (
-      await json<{ data: { id: string }[] }>(api.get(`${API}/locations`, { headers: auth }))
-    ).data;
+    // The owner works in several organizations (seed-dev); a token sees only its active one.
+    const session = await signInApi(api);
     const from = new Date(Date.now() - 3 * 86_400_000).toISOString();
     const to = new Date(Date.now() + 14 * 86_400_000).toISOString();
     let ended = 0;
-    for (const { id: locationId } of locations) {
-      const query = new URLSearchParams({ locationId, from, to });
-      const bookings = (
-        await json<{ data: Booking[] }>(api.get(`${API}/reservations?${query}`, { headers: auth }))
+    for (const organization of session.organizations) {
+      const token =
+        organization.id === session.activeOrganizationId
+          ? session.accessToken
+          : (await switchTo(api, session.accessToken, organization.id)).accessToken;
+      const auth = { authorization: `Bearer ${token}` };
+      const locations = (
+        await json<{ data: { id: string }[] }>(api.get(`${API}/locations`, { headers: auth }))
       ).data;
-      for (const b of bookings) {
-        if (!OPEN.includes(b.status as (typeof OPEN)[number]) || !matches(b.guest.name)) continue;
-        const action =
-          b.status === 'seated' ? 'finish' : b.status === 'requested' ? 'decline' : 'cancel';
-        const res = await api.post(`${API}/reservations/${b.id}/${action}`, {
-          headers: { ...auth, 'Idempotency-Key': randomUUID() },
-          data: {},
-        });
-        if (res.ok()) ended++;
-        else console.warn(`e2e cleanup: ${action} ${b.id} answered ${res.status()}`);
+      for (const { id: locationId } of locations) {
+        const query = new URLSearchParams({ locationId, from, to });
+        const bookings = (
+          await json<{ data: Booking[] }>(
+            api.get(`${API}/reservations?${query}`, { headers: auth }),
+          )
+        ).data;
+        for (const b of bookings) {
+          if (!OPEN.includes(b.status as (typeof OPEN)[number]) || !matches(b.guest.name)) continue;
+          const action =
+            b.status === 'seated' ? 'finish' : b.status === 'requested' ? 'decline' : 'cancel';
+          const res = await api.post(`${API}/reservations/${b.id}/${action}`, {
+            headers: { ...auth, 'Idempotency-Key': randomUUID() },
+            data: {},
+          });
+          if (res.ok()) ended++;
+          else console.warn(`e2e cleanup: ${action} ${b.id} answered ${res.status()}`);
+        }
       }
     }
+    // Switching moves the owner's last-used organization: put it back, so the next sign-in lands where it did.
+    const last = session.organizations.at(-1)?.id;
+    if (session.activeOrganizationId && last && last !== session.activeOrganizationId)
+      await switchTo(api, session.accessToken, session.activeOrganizationId);
     return ended;
   } finally {
     await api.dispose();
   }
 }
 
-/** The owner of seed-dev's organization, through the api (the web's origin, as the browser would send it). */
-async function signInApi(api: APIRequestContext): Promise<string> {
-  const res = await api.post(`${API}/auth/login`, {
+interface Session {
+  accessToken: string;
+  activeOrganizationId: string | null;
+  organizations: { id: string }[];
+}
+
+/** The owner of seed-dev's organizations, through the api (the web's origin, as the browser would send it). */
+async function signInApi(api: APIRequestContext): Promise<Session> {
+  const res = api.post(`${API}/auth/login`, {
     headers: { origin: DOMAINS.durby, 'Idempotency-Key': randomUUID() },
     data: { email: 'owner@durby.local', password: DEV_PASSWORD },
   });
-  return (await json<{ accessToken: string }>(Promise.resolve(res))).accessToken;
+  return json<Session>(res);
+}
+
+function switchTo(api: APIRequestContext, token: string, organizationId: string): Promise<Session> {
+  return json<Session>(
+    api.post(`${API}/auth/switch-organization`, {
+      headers: { origin: DOMAINS.durby, authorization: `Bearer ${token}` },
+      data: { organizationId },
+    }),
+  );
 }
 
 async function json<T>(
