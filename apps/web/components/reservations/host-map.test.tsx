@@ -128,6 +128,16 @@ async function openMap(answers: Record<string, Answer> = MAP) {
 }
 
 describe('the host map', () => {
+  it('reads a version 2 plan with rotation (C0: drawn as before until C draws it)', async () => {
+    const v2 = { ...PLAN, layout: { ...PLAN.layout, schemaVersion: 2 as const } };
+    v2.layout.tables = v2.layout.tables.map((t, i) => (i === 0 ? { ...t, rotation: 45 } : t));
+    await openMap({
+      ...MAP,
+      'GET /api/v1/reservations/floor/plans': () => Response.json({ data: [v2] }),
+    });
+    expect(screen.getAllByTestId('host-map-table').length).toBeGreaterThan(0);
+  });
+
   it('draws each table in its booking state with an icon, a legend, and the tables off the plan', async () => {
     await openMap();
     const looks = Object.fromEntries(

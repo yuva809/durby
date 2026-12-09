@@ -8,6 +8,8 @@ import {
   overlap,
   overlappingTables,
   roomFromMetres,
+  rotatedBounds,
+  rotationOf,
   snap,
 } from './layout';
 
@@ -295,5 +297,87 @@ describe('floor plan generator (ADR 0073)', () => {
         generateFloorPlan(input({ width: 9, height: 7, tables: result.fits + 1, seats })).ok,
       ).toBe(false);
     }
+  });
+});
+
+describe('layout schema version 2: rotation (ADR 0073 amendment 2026-12-09)', () => {
+  const v2 = (tables: object[], pieces: object[] = []) => ({
+    schemaVersion: 2,
+    room,
+    tables,
+    pieces,
+  });
+
+  it('reads a version 1 layout exactly as stored: no schemaVersion, no rotation, every item at 0°', () => {
+    const stored = { room, tables: [table('a')], pieces: [piece('w')] };
+    const parsed = floorPlanLayoutSchema.parse(stored);
+    expect(parsed).toEqual(stored);
+    expect(parsed.tables.map(rotationOf)).toEqual([0]);
+  });
+
+  it('refuses a rotation in a version 1 layout', () => {
+    expect(ok({ room, tables: [table('a', { rotation: 45 })], pieces: [] })).toBe(false);
+    expect(ok({ room, tables: [], pieces: [piece('w', { rotation: 90 })] })).toBe(false);
+  });
+
+  it('takes version 2 with rotated tables and pieces, and items without rotation', () => {
+    const parsed = floorPlanLayoutSchema.parse(
+      v2(
+        [table('a', { rotation: 45 }), table('b', { x: 300, ...fresh('T2') })],
+        [piece('w', { y: 300, rotation: 90 })],
+      ),
+    );
+    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.tables.map(rotationOf)).toEqual([45, 0]);
+    expect(parsed.pieces[0]!.rotation).toBe(90);
+  });
+
+  it('takes whole degrees 0–359, stores 360 as 0, refuses negative or decimal degrees', () => {
+    for (const degrees of [0, 15, 359]) {
+      expect(
+        floorPlanLayoutSchema.parse(v2([table('a', { rotation: degrees })])).tables[0]!.rotation,
+      ).toBe(degrees);
+    }
+    expect(
+      floorPlanLayoutSchema.parse(v2([table('a', { rotation: 360 })])).tables[0]!.rotation,
+    ).toBe(0);
+    for (const bad of [-15, 7.5, 361, '90', null])
+      expect(ok(v2([table('a', { rotation: bad })]))).toBe(false);
+  });
+
+  it('refuses another schemaVersion', () => {
+    expect(ok({ schemaVersion: 1, room, tables: [], pieces: [] })).toBe(false);
+    expect(ok({ schemaVersion: 3, room, tables: [], pieces: [] })).toBe(false);
+  });
+
+  it('checks the rotated item against the room, not its unrotated box', () => {
+    // 40 × 200 against the top wall: upright it pokes out above, turned 90° it lies flat inside.
+    const long = { x: 300, y: -80, width: 40, height: 200 };
+    expect(ok(v2([table('a', long)]))).toBe(false);
+    expect(ok(v2([table('a', { ...long, rotation: 90 })]))).toBe(true);
+    // A square in the corner fits upright, but its corners leave the room at 45°.
+    const corner = { x: 0, y: 0, width: 80, height: 80 };
+    expect(ok(v2([table('a', corner)]))).toBe(true);
+    expect(ok(v2([table('a', { ...corner, rotation: 45 })]))).toBe(false);
+  });
+});
+
+describe('rotatedBounds', () => {
+  it('is the box itself at 0° and 180°, and swaps the sides at 90°', () => {
+    const box = { x: 100, y: 100, width: 200, height: 40 };
+    expect(rotatedBounds(box)).toEqual(box);
+    expect(rotatedBounds({ ...box, rotation: 180 })).toEqual(box);
+    const turned = rotatedBounds({ ...box, rotation: 90 });
+    expect(turned.width).toBeCloseTo(40);
+    expect(turned.height).toBeCloseTo(200);
+    expect(turned.x).toBeCloseTo(180);
+    expect(turned.y).toBeCloseTo(20);
+  });
+
+  it('grows a square to its diagonal at 45°, around the same centre', () => {
+    const b = rotatedBounds({ x: 100, y: 100, width: 80, height: 80, rotation: 45 });
+    expect(b.width).toBeCloseTo(80 * Math.SQRT2);
+    expect(b.x + b.width / 2).toBeCloseTo(140);
+    expect(b.y + b.height / 2).toBeCloseTo(140);
   });
 });

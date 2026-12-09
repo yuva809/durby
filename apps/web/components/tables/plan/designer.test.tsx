@@ -496,4 +496,29 @@ describe('floor plan designer', () => {
     render(<DesignerPage areaId={AREA.id} />);
     expect(screen.getByTestId('no-access')).toBeTruthy();
   });
+
+  it('loads a version 2 layout with rotation and saves it back with both kept', async () => {
+    const v2: FloorPlanLayout = {
+      ...LAYOUT,
+      schemaVersion: 2,
+      tables: [{ ...LAYOUT.tables[0]!, rotation: 45 }],
+    };
+    plan = { ...plan, latest: { version: 2, layout: v2 }, live: { version: 2, layout: v2 } };
+    signedIn();
+    await open();
+    expect(items()).toEqual(['wall-1', 't-1']);
+    drag(item('t-1'), 50, 0);
+    await userEvent.selectOptions(screen.getByLabelText('Room shape'), 'tall');
+    answers['POST /versions'] = () => {
+      const layout = savedLayout();
+      plan = { ...plan, latest: { version: 3, layout }, history: [info(3), ...plan.history] };
+      return Response.json({ version: 3, layout }, { status: 201 });
+    };
+    await userEvent.click(button('Save'));
+    await waitFor(() => expect(status()).toContain('Saved as version 3'));
+    expect(savedLayout()).toMatchObject({
+      schemaVersion: 2,
+      tables: [{ key: 't-1', rotation: 45 }],
+    });
+  });
 });
