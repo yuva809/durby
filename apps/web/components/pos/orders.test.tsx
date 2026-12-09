@@ -1435,6 +1435,7 @@ describe('with reservations', () => {
       live: true,
       timeZone: 'Europe/Berlin',
       horizonMinutes: 60,
+      slotIntervalMinutes: 15,
       serviceWindows: [],
     });
 

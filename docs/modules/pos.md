@@ -120,6 +120,7 @@ the table out of service or back.
 | `tablesAt(locationId)`   | the location's tables in service, floor order: id, location, name, seats, area id and name, shape, colour, sort order |
 | `table(id)`              | one table, archived or not (`archivedAt`), or `null`                                                                  |
 | `openOrders(locationId)` | `{ tableId, orderId, openedAt }` per open order, in floor order                                                       |
+| `livePlans(locationId)`  | the published floor plan per area, layout only (ADR 0073; the reservations host map)                                  |
 
 It reads in the current tenant (RLS) and checks **no permission keys**: callers check their own keys at the location
 first. pos never imports its consumers. A composite FK from another module to `(tenant_id, location_id, id)` uses

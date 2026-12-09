@@ -90,6 +90,8 @@ export const reservationsFloorResponseSchema = z.object({
   timeZone: z.string(),
   /** reservations.floorHorizonMinutes: how soon a booking counts as arriving (and offers Arrive). */
   horizonMinutes: z.int(),
+  /** reservations.slotIntervalMinutes: the step of the host map's time slider. */
+  slotIntervalMinutes: z.int(),
 });
 
 export type ReservationsFloorQuery = z.infer<typeof reservationsFloorQuerySchema>;

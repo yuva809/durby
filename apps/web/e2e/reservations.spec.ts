@@ -76,7 +76,8 @@ test('book, arrive, seat, undo, seat; the till closes the order and finishes the
 
   // The waiter's floor shows the seated booking; the till pre-fills its guests.
   const waiter = await as(browser, 'waiter@durby.local');
-  await waiter.goto(`${DOMAINS.durby}/service`);
+  // The list view: a published plan (service-plan.spec, host-map.spec) would show the map instead of the tiles.
+  await waiter.goto(`${DOMAINS.durby}/service?view=list`);
   const tile = waiter.locator(`[data-testid="floor-table"][data-name="${table}"]`);
   await expect(tile.getByTestId('floor-booking')).toContainText('From booking');
   await tile.getByRole('link').click();

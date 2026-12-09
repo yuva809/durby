@@ -96,3 +96,33 @@ export async function accept(browser: Browser, link: URL): Promise<Page> {
 
 export const uniqueEmail = (tag: string) =>
   `e2e-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
+
+/**
+ * Demo Bistro's dining room gets a published floor plan (ADR 0073), through the designer as its owner: once, and only
+ * what an earlier run left undone.
+ */
+export async function publishDiningRoomPlan(browser: Browser): Promise<void> {
+  const page = await (await browser.newContext()).newPage();
+  await signIn(page, DOMAINS.durby, 'owner@durby.local');
+  await page.goto(`${DOMAINS.durby}/tables`);
+  await page.getByRole('tab', { name: /Dining room/ }).click();
+  await page.getByTestId('area-plan-link').click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Dining room');
+  // Tables not on the plan yet: place them and save (an earlier run may have done this already).
+  const place = page.getByRole('button', { name: /^Put .+ on the plan$/ });
+  if ((await place.count()) > 0) {
+    while ((await place.count()) > 0) await place.first().click();
+    await page.getByTestId('plan-save').click();
+    await expect(page.getByText(/Saved as version \d+/)).toBeVisible();
+  }
+  // Not live yet: publish the saved version.
+  const live = page.getByText(/Published: version \d+/);
+  if (!(await live.isVisible())) {
+    const publish = page.getByTestId('plan-publish');
+    await expect(publish).toBeEnabled();
+    await publish.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
+  }
+  await expect(live).toBeVisible();
+  await page.context().close();
+}

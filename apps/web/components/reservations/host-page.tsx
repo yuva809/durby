@@ -10,7 +10,8 @@ import type {
 } from '@durby/shared';
 import type { LabelKey } from '@durby/i18n';
 import { ChevronLeft, ChevronRight, Clock, TriangleAlert, Users } from 'lucide-react';
-import { useCallback, useId, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
@@ -23,7 +24,6 @@ import {
   clockTime,
   dayCounts,
   type FloorMoment,
-  type HostAction,
   loadDay,
   loadFloor,
   localDate,
@@ -38,6 +38,12 @@ import {
   undoChange,
   undoMinutesLeft,
 } from '../../lib/reservations/host';
+import {
+  laterSteps,
+  loadHostPlans,
+  momentFromAddress,
+  partyFit,
+} from '../../lib/reservations/host-map';
 import { loadWaitlist, suggestTable } from '../../lib/reservations/waitlist';
 import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
@@ -56,8 +62,11 @@ import {
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Select } from '../ui/select';
-import { ConfirmAction, Loaded, NoAccess } from '../users/common';
+import { Loaded, NoAccess } from '../users/common';
+import { StatusActions, useBookingActions } from './booking-actions';
 import { BookingDialog, TablesDialog, WalkInDialog } from './host-dialogs';
+import { HostMap, TimeView } from './host-map';
+import { HostTablePanel } from './host-table-panel';
 import { RequestsPanel } from './requests-panel';
 import { WaitlistPanel, type WaitlistRights } from './waitlist-panel';
 
@@ -65,6 +74,15 @@ import { WaitlistPanel, type WaitlistRights } from './waitlist-panel';
 export const HOST_REFRESH_MS = 30_000;
 
 const READ = 'reservations.bookings.read';
+/** Published plans change rarely: reload them now and then (as on /service). */
+const PLANS_REFRESH_MS = 5 * 60_000;
+/** Statuses a party-fit search makes sense for: not yet seated, not over. */
+const FITTABLE: ReadonlySet<Reservation['status']> = new Set([
+  'requested',
+  'pending',
+  'booked',
+  'arrived',
+]);
 const MANAGE = 'reservations.bookings.edit';
 
 /** /host: the door of one location (docs/modules/reservations.md → Web, R1.8b). */
@@ -149,15 +167,57 @@ function HostScreen({
   const [locationId, setLocationId] = useState(locations[0]!.id);
   // null = today (live); another day starts at its first service window (the floor's default).
   const [day, setDay] = useState<LocalDate | null>(null);
-  const [at, setAt] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [acted, setActed] = useState<Reservation | null>(null);
+  // The host map (docs/modules/reservations.md → Host map): the table whose panel is open, the booking whose party
+  // the map shows tables for.
+  const [openTable, setOpenTable] = useState<string | null>(null);
+  const [fitFor, setFitFor] = useState<string | null>(null);
 
-  const moment: FloorMoment =
-    day === null ? { kind: 'now' } : at ? { kind: 'at', at } : { kind: 'date', date: day };
-  const [floor, reloadFloor] = useResource(`${locationId}|${day}|${at}`, () =>
+  // Plan or list, and the moment shown when it isn't now (an instant), live in the address.
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  // The moment starts from the address (a reload or a shared link keeps it) and is written back to it.
+  const [at, setMoment] = useState(() => momentFromAddress(search.get('at')));
+  const asList = search.get('view') === 'list';
+  const setAddress = (change: { at?: string | null; view?: 'plan' | 'list' }) => {
+    const next = new URLSearchParams(search.toString());
+    if (change.at !== undefined) {
+      if (change.at) next.set('at', change.at);
+      else next.delete('at');
+    }
+    if (change.view === 'list') next.set('view', 'list');
+    if (change.view === 'plan') next.delete('view');
+    const query = next.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
+  const setAt = (value: string | null) => {
+    setMoment(value);
+    setAddress({ at: value });
+  };
+  /** Today at Now: the only moment the floor's actions act on. */
+  const atNow = day === null && at === null;
+
+  const moment: FloorMoment = at
+    ? { kind: 'at', at }
+    : day === null
+      ? { kind: 'now' }
+      : { kind: 'date', date: day };
+  const [loaded, reloadFloor] = useResource(`${locationId}|${day}|${at}`, () =>
     loadFloor(store, locationId, moment),
   );
+  // While another moment of the same day loads, the floor shown so far stays: the map keeps its zoom and the time
+  // slider isn't pulled from under the finger.
+  const sameDay = `${locationId}|${day}`;
+  const [kept, setKept] = useState<{ day: string; data: ReservationsFloorResponse } | null>(null);
+  if (loaded.status === 'ready' && (kept?.day !== sameDay || kept.data !== loaded.data)) {
+    setKept({ day: sameDay, data: loaded.data });
+  }
+  const floor: typeof loaded =
+    loaded.status === 'loading' && kept?.day === sameDay
+      ? { status: 'ready', data: kept.data }
+      : loaded;
   const ready = floor.status === 'ready' ? floor.data : null;
   const date = day ?? ready?.date ?? null;
   const [bookings, reloadBookings] = useResource(date && `${locationId}|${date}`, () =>
@@ -183,11 +243,32 @@ function HostScreen({
     pollMs: HOST_REFRESH_MS,
   });
   const now = useNow(HOST_REFRESH_MS);
+  const [plans, reloadPlans] = useResource(locationId, () => loadHostPlans(store, locationId));
+  useNow(PLANS_REFRESH_MS, reloadPlans);
+  const livePlans = plans.status === 'ready' ? plans.data.data : [];
+  const showMap = !asList && livePlans.length > 0;
+  const dayList = bookings.status === 'ready' ? bookings.data : null;
+  const fitBooking = (fitFor && dayList?.find((b) => b.id === fitFor)) || null;
+  const fit = useMemo(
+    () =>
+      fitBooking && ready
+        ? partyFit({
+            booking: fitBooking,
+            tables: ready.data,
+            bookings: dayList ?? [],
+            now,
+            live: ready.live,
+          })
+        : null,
+    [fitBooking, ready, dayList, now],
+  );
 
   const today = ready ? localDate(now, ready.timeZone) : null;
   const goTo = (next: LocalDate | null) => {
     setDay(next === today ? null : next);
     setAt(null);
+    setOpenTable(null);
+    setFitFor(null);
   };
   const done = (booking: Reservation) => {
     setActed(booking);
@@ -300,6 +381,41 @@ function HostScreen({
               </Select>
             </div>
           )}
+          {day === null && ready && (
+            <TimeView
+              steps={laterSteps(
+                ready.serviceWindows,
+                now,
+                ready.slotIntervalMinutes,
+                ready.timeZone,
+              )}
+              at={at}
+              onChange={setAt}
+            />
+          )}
+          {livePlans.length > 0 && (
+            <div
+              role="group"
+              aria-label={t('reservations.host.view.label')}
+              className="flex rounded-md border border-border bg-card p-1"
+              data-testid="host-view"
+            >
+              {(['plan', 'list'] as const).map((view) => {
+                const active = asList === (view === 'list');
+                return (
+                  <Button
+                    key={view}
+                    variant={active ? 'default' : 'ghost'}
+                    className="min-h-9 px-4"
+                    aria-pressed={active}
+                    onClick={() => setAddress({ view })}
+                  >
+                    {t(`reservations.host.view.${view}`)}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
           {canManage && ready && (
             <>
               <Button data-testid="host-new-booking" onClick={() => setDialog({ kind: 'booking' })}>
@@ -355,6 +471,7 @@ function HostScreen({
                       floor={f}
                       now={now}
                       canManage={canManage}
+                      onShowFit={showMap ? (booking) => setFitFor(booking.id) : undefined}
                       onDone={done}
                       onChangeTables={(booking, mode) =>
                         setDialog({ kind: 'tables', booking, mode })
@@ -366,17 +483,82 @@ function HostScreen({
             </section>
             <section className="flex flex-col gap-3" aria-labelledby={`${id}-floor`}>
               <h2 id={`${id}-floor`} className="text-lg font-semibold">
-                {f.live
+                {atNow
                   ? t('reservations.host.floorNow')
                   : t('reservations.host.floorAt', { time: clockTime(f.at, f.timeZone) })}
               </h2>
-              <Floor
-                floor={f}
-                bookings={bookings.status === 'ready' ? bookings.data : []}
+              {showMap ? (
+                <>
+                  {fitBooking && fit && (
+                    <div
+                      className="flex flex-wrap items-center gap-2 rounded-md border border-primary bg-card px-3 py-2 text-sm"
+                      data-testid="host-fit"
+                    >
+                      <span>
+                        {t(
+                          fit.fits.size > 0
+                            ? 'reservations.host.map.fit'
+                            : 'reservations.host.map.fitNone',
+                          {
+                            guest: fitBooking.guest.name ?? t('reservations.host.noName'),
+                            count: String(fitBooking.partySize),
+                            start: clockTime(fitBooking.startsAt, f.timeZone),
+                            end: clockTime(fitBooking.endsAt, f.timeZone),
+                            fits: String(fit.fits.size),
+                          },
+                        )}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        data-testid="host-fit-clear"
+                        onClick={() => setFitFor(null)}
+                      >
+                        {t('reservations.host.map.fitClear')}
+                      </Button>
+                    </div>
+                  )}
+                  <HostMap
+                    tables={f.data}
+                    plans={livePlans}
+                    bookings={dayList ?? []}
+                    timeZone={f.timeZone}
+                    fit={fit}
+                    onOpen={setOpenTable}
+                  />
+                </>
+              ) : (
+                <Floor
+                  floor={f}
+                  bookings={dayList ?? []}
+                  now={now}
+                  canManage={canManage}
+                  onWalkIn={(tableId) => setDialog({ kind: 'walkIn', tableIds: [tableId] })}
+                  onDone={done}
+                />
+              )}
+              <HostTablePanel
+                table={(openTable && f.data.find((x) => x.id === openTable)) || null}
+                tables={f.data}
+                bookings={dayList ?? []}
+                timeZone={f.timeZone}
+                viewingAt={atNow ? null : clockTime(f.at, f.timeZone)}
                 now={now}
+                horizonMinutes={f.horizonMinutes}
                 canManage={canManage}
-                onWalkIn={(tableId) => setDialog({ kind: 'walkIn', tableIds: [tableId] })}
+                onClose={() => setOpenTable(null)}
                 onDone={done}
+                onChangeTables={(booking, mode) => {
+                  setOpenTable(null);
+                  setDialog({ kind: 'tables', booking, mode });
+                }}
+                onWalkIn={(tableId) => {
+                  setOpenTable(null);
+                  setDialog({ kind: 'walkIn', tableIds: [tableId] });
+                }}
+                onShowFit={(booking) => {
+                  setOpenTable(null);
+                  setFitFor(booking.id);
+                }}
               />
             </section>
             {f.live && (
@@ -456,6 +638,7 @@ function Timeline({
   floor,
   now,
   canManage,
+  onShowFit,
   onDone,
   onChangeTables,
 }: {
@@ -463,6 +646,8 @@ function Timeline({
   floor: ReservationsFloorResponse;
   now: number;
   canManage: boolean;
+  /** With the host map: show the tables a booking's party fits. */
+  onShowFit?: (booking: Reservation) => void;
   onDone: (booking: Reservation) => void;
   onChangeTables: (booking: Reservation, mode: 'move' | 'seat') => void;
 }) {
@@ -485,6 +670,7 @@ function Timeline({
           stillOccupied={occupied.has(booking.id)}
           now={now}
           canManage={canManage}
+          onShowFit={onShowFit && FITTABLE.has(booking.status) ? onShowFit : undefined}
           onDone={onDone}
           onChangeTables={onChangeTables}
         />
@@ -492,14 +678,6 @@ function Timeline({
     </ul>
   );
 }
-
-const ACTION_LABEL: Record<HostAction, LabelKey> = {
-  arrive: 'reservations.host.actions.arrive',
-  seat: 'reservations.host.actions.seat',
-  finish: 'reservations.host.actions.finish',
-  'no-show': 'reservations.host.actions.noShow',
-  cancel: 'reservations.host.actions.cancel',
-};
 
 function TimelineRow({
   booking,
@@ -510,6 +688,7 @@ function TimelineRow({
   stillOccupied: tableStillOccupied,
   now,
   canManage,
+  onShowFit,
   onDone,
   onChangeTables,
 }: {
@@ -521,14 +700,13 @@ function TimelineRow({
   stillOccupied: boolean;
   now: number;
   canManage: boolean;
+  onShowFit?: (booking: Reservation) => void;
   onDone: (booking: Reservation) => void;
   onChangeTables: (booking: Reservation, mode: 'move' | 'seat') => void;
 }) {
   const t = useT();
-  const { store } = useAuth();
-  const action = useActionKey();
-  const [failure, setFailure] = useState<ApiErrorCode | 'unknown' | null>(null);
-  const [busy, setBusy] = useState(false);
+  const state = useBookingActions(booking, onDone, onChangeTables);
+  const { busy, failure } = state;
   const guest =
     booking.guest.anonymisedAt !== null
       ? t('reservations.guest.erased')
@@ -537,36 +715,6 @@ function TimelineRow({
   const notInService = booking.tablesNotInService.length > 0;
   const actions = actionsFor(booking, now, horizonMinutes);
   const terminal = actions.length === 0;
-
-  // Cancel and no-show confirm first; ConfirmAction's onDone gets no answer, so pass it on here.
-  const confirmed = (what: 'cancel' | 'no-show') => async () => {
-    const result = await runAction(store, action, booking.id, what);
-    if (result.ok && result.data) onDone(result.data);
-    return result;
-  };
-
-  async function run(what: HostAction) {
-    setBusy(true);
-    setFailure(null);
-    const result = await runAction(store, action, booking.id, what);
-    setBusy(false);
-    if (result.ok && result.data) return onDone(result.data);
-    const code = result.ok ? 'unknown' : result.code;
-    // The booking's own table was archived since: seat it elsewhere.
-    if (what === 'seat' && code === 'reservations.table_not_in_service') {
-      return onChangeTables(booking, 'seat');
-    }
-    setFailure(code);
-  }
-
-  const undo = async () => {
-    setBusy(true);
-    setFailure(null);
-    const result = await undoChange(store, action, booking.id, booking.lastChange.id);
-    setBusy(false);
-    if (result.ok && result.data) onDone(result.data);
-    else setFailure(result.ok ? 'unknown' : result.code);
-  };
 
   return (
     <li
@@ -630,42 +778,13 @@ function TimelineRow({
       )}
       {canManage && (
         <div className="flex flex-wrap gap-2">
-          {live &&
-            actions
-              .filter((a) => a !== 'cancel' && a !== 'no-show')
-              .map((a) => (
-                <Button
-                  key={a}
-                  variant={a === 'seat' ? 'default' : 'outline'}
-                  disabled={busy}
-                  data-testid={`row-${a}`}
-                  onClick={() => void run(a)}
-                >
-                  {t(ACTION_LABEL[a])}
-                </Button>
-              ))}
-          {live && actions.includes('no-show') && (
-            <ConfirmAction
-              trigger={t('reservations.host.actions.noShow')}
-              title={t('reservations.host.confirmNoShow.title', { guest })}
-              description={t('reservations.host.confirmNoShow.description')}
-              confirm={t('reservations.host.actions.noShow')}
-              testId="row-no-show"
-              run={confirmed('no-show')}
-              onDone={() => undefined}
-            />
-          )}
-          {actions.includes('cancel') && (
-            <ConfirmAction
-              trigger={t('reservations.host.actions.cancel')}
-              title={t('reservations.host.confirmCancel.title', { guest })}
-              description={t('reservations.host.confirmCancel.description')}
-              confirm={t('reservations.host.actions.cancel')}
-              testId="row-cancel"
-              run={confirmed('cancel')}
-              onDone={() => undefined}
-            />
-          )}
+          <StatusActions
+            actions={actions}
+            live={live}
+            guest={guest}
+            testPrefix="row"
+            state={state}
+          />
           {(notInService || tableStillOccupied) && !terminal && (
             <Button
               variant="outline"
@@ -681,12 +800,22 @@ function TimelineRow({
               variant="ghost"
               disabled={busy}
               data-testid="row-undo"
-              onClick={() => void undo()}
+              onClick={() => void state.undo()}
             >
               {t('reservations.host.undo', { minutes: String(undoMinutesLeft(booking, now)) })}
             </Button>
           )}
         </div>
+      )}
+      {onShowFit && (
+        <Button
+          variant="ghost"
+          className="self-start"
+          data-testid="row-fit"
+          onClick={() => onShowFit(booking)}
+        >
+          {t('reservations.host.map.showFit')}
+        </Button>
       )}
       <Notice text={failure ? t(errorLabel(failure)) : null} tone="error" />
     </li>
