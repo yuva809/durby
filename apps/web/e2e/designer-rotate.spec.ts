@@ -1,5 +1,5 @@
 import { devices, expect, type Page, test } from '@playwright/test';
-import { DOMAINS, publishDiningRoomPlan, signIn } from './support';
+import { DOMAINS, publishDiningRoomPlan, signIn, signInOwnerTo } from './support';
 
 /**
  * Realistic tables (Feature C, ADR 0073 amendment 2026-12-09): the owner turns a table of Demo Bistro's dining room in
@@ -8,7 +8,7 @@ import { DOMAINS, publishDiningRoomPlan, signIn } from './support';
  */
 
 async function designer(page: Page): Promise<void> {
-  await signIn(page, DOMAINS.durby, 'owner@durby.local');
+  await signInOwnerTo(page, 'Demo Bistro');
   await page.goto(`${DOMAINS.durby}/tables`);
   await page.getByRole('tab', { name: /Dining room/ }).click();
   await page.getByTestId('area-plan-link').click();
