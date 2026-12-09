@@ -263,7 +263,11 @@ function HostScreen({
     [fitBooking, ready, dayList, now],
   );
 
-  const today = ready ? localDate(now, ready.timeZone) : null;
+  // Today is the service day Now shows: after midnight, while last night's late service runs, still last night
+  // (the floor decides, in the location's time zone). Next day from there is the calendar day that follows.
+  const [serviceToday, setServiceToday] = useState<LocalDate | null>(null);
+  if (ready && atNow && ready.live && ready.date !== serviceToday) setServiceToday(ready.date);
+  const today = serviceToday ?? (ready ? localDate(now, ready.timeZone) : null);
   const goTo = (next: LocalDate | null) => {
     setDay(next === today ? null : next);
     setAt(null);

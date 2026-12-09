@@ -7,6 +7,7 @@ import { defineConfig, devices } from '@playwright/test';
  * loopback.
  */
 const ci = Boolean(process.env.CI);
+const BOOKS_NOW = /(host-map|realtime|reservations)\.spec\.ts/;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -23,9 +24,16 @@ export default defineConfig({
     ...(process.env.PLAYWRIGHT_CHANNEL && { channel: process.env.PLAYWRIGHT_CHANNEL }),
   },
   projects: [
-    { name: 'chromium', testIgnore: /api-restart\.spec\.ts/ },
+    { name: 'chromium', testIgnore: [/api-restart\.spec\.ts/, BOOKS_NOW] },
+    // These book "a party of 2, now" at the same location and let the system pick the table: in parallel they race
+    // for it ("already booked"), so they run one at a time, next to the rest.
+    { name: 'books-now', testMatch: BOOKS_NOW, workers: 1 },
     // Restarts the api: alone, after everything else (docs/platform/realtime.md → Tests).
-    { name: 'api-restart', testMatch: /api-restart\.spec\.ts/, dependencies: ['chromium'] },
+    {
+      name: 'api-restart',
+      testMatch: /api-restart\.spec\.ts/,
+      dependencies: ['chromium', 'books-now'],
+    },
   ],
   webServer: [
     {

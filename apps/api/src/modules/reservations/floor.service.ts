@@ -7,7 +7,6 @@ import {
   type SettingKey,
   type SettingValue,
   zonedDayBounds,
-  zonedParts,
 } from '@durby/shared';
 import { Clock } from '../../platform/auth';
 import { type ResolvedSettings, SettingsService } from '../../platform/config/settings';
@@ -17,6 +16,7 @@ import { PosFloorReader } from '../pos';
 import { serviceWindows } from './availability/engine';
 import { BLOCKING_STATUSES } from './bookings/bookings.service';
 import { deriveFloor } from './floor/derive';
+import { serviceDayBounds, serviceDayOf } from './floor/service-day';
 import { readableLocation } from './setup/table-rules.service';
 
 /**
@@ -52,34 +52,21 @@ export class FloorService {
           serviceHours: setting(resolved, 'reservations.serviceHours'),
         };
 
-        // The moment: now, `at`, or a date (today = now; another day = its first service window).
-        const today = zonedParts(now, timeZone).date;
+        // The moment: now, `at`, or a date (today = now; another day = its first service window). Days are service
+        // days: a window past midnight belongs to the day it starts, so Now at 00:30 inside last night's 18:00–02:00
+        // service is still last night, live, with its guests in the room (Host map).
+        const today = serviceDayOf(now, timeZone, hours).date;
         let at = now;
         if (query.at) at = new Date(query.at);
-        const todays = serviceWindows({ date: today, timeZone, settings: hours });
-        // A window past midnight belongs to the day it starts (like the engine): `at` after midnight inside tonight's
-        // service is still tonight, live, not tomorrow's plan (Host map, time view).
-        const tonight =
-          query.at !== undefined &&
-          todays.some((w) => w.start <= at.getTime() && at.getTime() < w.end);
-        const date = tonight
-          ? today
-          : query.at
-            ? zonedParts(at, timeZone).date
-            : (query.date ?? today);
-        const windows =
-          date === today ? todays : serviceWindows({ date, timeZone, settings: hours });
+        const date = query.at ? serviceDayOf(at, timeZone, hours).date : (query.date ?? today);
+        const windows = serviceWindows({ date, timeZone, settings: hours });
         if (!query.at && date !== today) {
           at = new Date(windows[0]?.start ?? zonedDayBounds(date, timeZone).start.getTime());
         }
         const live = date === today;
 
-        const bounds = zonedDayBounds(date, timeZone);
-        // The day's bookings reach to the end of its last service window, also past midnight.
-        const day = {
-          start: bounds.start,
-          end: new Date(Math.max(bounds.end.getTime(), ...windows.map((w) => w.end))),
-        };
+        // The service day's bookings: after midnight up to the end of its last window, not those of the night before.
+        const day = serviceDayBounds(date, timeZone, hours);
         const [tables, rules, bookings, openOrders] = [
           await this.pos.tablesAt(locationId, tx),
           await tx.reservationTableRule.findMany({
