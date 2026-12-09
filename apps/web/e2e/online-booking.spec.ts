@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { DOMAINS, signIn } from './support';
+import { partiesOfEachTest } from './parties';
+import { DOMAINS, signInOwnerTo } from './support';
+
+// Every party a test makes is ended after it, passed or failed (e2e/parties.ts).
+const parties = partiesOfEachTest(test);
 
 /**
  * Online booking end to end (docs/modules/reservations.md → R2.6): the owner turns the booking page on; a guest on a
@@ -7,7 +11,7 @@ import { DOMAINS, signIn } from './support';
  */
 test('a guest books on the public page and cancels with the manage link', async ({ browser }) => {
   const owner = await (await browser.newContext()).newPage();
-  await signIn(owner, DOMAINS.durby, 'owner@durby.local');
+  await signInOwnerTo(owner, 'Demo Bistro');
   await owner.goto(`${DOMAINS.durby}/settings/reservations`);
   const card = owner.getByTestId('booking-page-card');
   await card.getByTestId('booking-page-slug').fill('e2e-bistro');
@@ -33,7 +37,7 @@ test('a guest books on the public page and cancels with the manage link', async 
   const times = guest.getByRole('region', { name: 'Times' });
   await times.getByRole('button').first().click();
   await expect(guest.getByText(/held for you until/)).toBeVisible();
-  await guest.getByLabel('Name').fill('Ada Lovelace');
+  await guest.getByLabel('Name').fill(parties.guest('Ada Lovelace'));
   await guest.getByLabel('Email').fill('ada@example.test');
   await guest.getByRole('button', { name: /Book table|Send request/ }).click();
   await expect(guest.getByRole('heading', { name: /booked|received|sent/ })).toBeVisible();

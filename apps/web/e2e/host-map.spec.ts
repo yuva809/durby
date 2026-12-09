@@ -1,5 +1,6 @@
 import { type Browser, devices, expect, type Locator, type Page, test } from '@playwright/test';
 import { DOMAINS, publishDiningRoomPlan, signIn } from './support';
+import { partiesOfEachTest } from './parties';
 
 /**
  * The host map (docs/modules/reservations.md → Host map; ADR 0073 decision 11, amended 2026-12-09): Demo Bistro's
@@ -64,6 +65,9 @@ async function bookNow(page: Page, guest: string): Promise<{ row: Locator; table
 const onMap = (page: Page, table: string) =>
   page.locator(`[data-testid="host-map-table"][data-name="${table}"]`);
 
+// Every party a test makes is ended after it, passed or failed (e2e/parties.ts).
+const parties = partiesOfEachTest(test);
+
 test.describe('the host map', () => {
   // Both tests book a party of 2 now, the system picking the table: one after the other, or they race for it.
   test.describe.configure({ mode: 'serial' });
@@ -80,7 +84,7 @@ test.describe('the host map', () => {
     await expect(page.getByTestId('host-plan-viewport')).toBeVisible();
     await expect(page.getByTestId('host-legend')).toContainText('Due now');
 
-    const guest = `Map ${Date.now()}`;
+    const guest = parties.guest('Map');
     const { row, table } = await bookNow(page, guest);
     // Its start has passed and nobody is here: due now, in words and with an icon.
     await expect(onMap(page, table)).toHaveAttribute('data-look', 'due');
@@ -155,7 +159,7 @@ test.describe('the host map', () => {
     test.setTimeout(90_000);
     const page = await hostOn(browser, PHONE);
     await expect(page.getByTestId('host-plan-viewport')).toHaveAttribute('data-scale', '1.00');
-    const guest = `Phone ${Date.now()}`;
+    const guest = parties.guest('Phone');
     const { row, table } = await bookNow(page, guest);
 
     await onMap(page, table).tap();
