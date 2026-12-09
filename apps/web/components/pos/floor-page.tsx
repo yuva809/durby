@@ -370,6 +370,15 @@ function AreaPlan({
                 shape={table.shape}
                 color={table.color}
                 className={order ? 'border-4 border-primary! bg-primary/15!' : undefined}
+                look={{
+                  width: item.width,
+                  height: item.height,
+                  rotation: item.rotation,
+                  seats: table.seats,
+                  // Small on screen (a phone at fit): no chairs, the plan stays clean.
+                  chairs: full,
+                  chairTone: order ? 'text-primary/50' : 'text-muted-foreground/40',
+                }}
               >
                 <span className={cn('font-semibold', full ? 'text-sm' : 'text-xs')}>
                   {table.name}

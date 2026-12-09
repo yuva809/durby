@@ -154,6 +154,13 @@ describe('the host map', () => {
       unavailable: 'unavailable',
       P6: 'free',
     });
+    // Seated: as many chairs taken as the party (T1: 3 of its 4), in the state's colour; T2 is not seated yet.
+    const filled = (name: string) =>
+      [...within(mapTable(name)).getByTestId('table-chairs').querySelectorAll('rect')].filter(
+        (c) => c.getAttribute('data-filled') === 'true',
+      ).length;
+    expect(filled('T1')).toBe(3);
+    expect(filled('T2')).toBe(0);
     // Colour is never the only signal: every table carries its state's icon, the label says it in words.
     for (const name of ['T1', 'T2', 'T3', 'T4', 'W5']) {
       expect(mapTable(name).querySelector('svg')).toBeTruthy();
@@ -188,6 +195,7 @@ describe('the host map', () => {
     await openMap();
     // 80 units at 0.39 px a unit: 31 px, under 56.
     expect(mapTable('T3').dataset.detail).toBe('compact');
+    expect(within(mapTable('T3')).queryByTestId('table-chairs')).toBeNull();
     expect(mapTable('T3').textContent).toBe('T3');
     expect(within(mapTable('T3')).queryByTestId('host-map-guest')).toBeNull();
   });

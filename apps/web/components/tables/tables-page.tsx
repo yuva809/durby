@@ -439,6 +439,14 @@ function AreaPlan({
                   shape={table.shape}
                   color={table.color}
                   className={open ? 'ring-2 ring-primary' : undefined}
+                  look={{
+                    width: item.width,
+                    height: item.height,
+                    rotation: item.rotation,
+                    seats: table.seats,
+                    chairs: true,
+                    chairTone: open ? 'text-primary/50' : 'text-muted-foreground/40',
+                  }}
                 >
                   <span className="text-sm font-semibold">{table.name}</span>
                   <span className="text-xs text-muted-foreground">

@@ -154,22 +154,116 @@ export function snap(value: number, step = FLOOR_PLAN_SNAP): number {
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-/** The box at its size, moved into the room (a box larger than the room is cut to it first). */
-export function intoRoom<T extends FloorPlanBox>(box: T, room: FloorPlanRoom, min: number): T {
+/**
+ * The box at its size, moved into the room (a box larger than the room is cut to it first). A rotated item is moved
+ * until the rotated item is inside, in whole units; one too big for the room at its angle is centred.
+ */
+export function intoRoom<T extends FloorPlanRotatedBox>(
+  box: T,
+  room: FloorPlanRoom,
+  min: number,
+): T {
   const width = clamp(box.width, min, room.width);
   const height = clamp(box.height, min, room.height);
+  if (rotationOf(box) % 180 === 0) {
+    return {
+      ...box,
+      width,
+      height,
+      x: clamp(box.x, 0, room.width - width),
+      y: clamp(box.y, 0, room.height - height),
+    };
+  }
+  const sized = { ...box, width, height };
+  const bounds = rotatedBounds(sized);
+  const axis = (position: number, start: number, size: number, wall: number) => {
+    if (size > wall) return Math.round(position + (wall - size) / 2 - start);
+    if (start < 0) return position + Math.ceil(-start - EPSILON);
+    const over = start + size - wall;
+    return over > 0 ? position - Math.ceil(over - EPSILON) : position;
+  };
   return {
-    ...box,
-    width,
-    height,
-    x: clamp(box.x, 0, room.width - width),
-    y: clamp(box.y, 0, room.height - height),
+    ...sized,
+    x: axis(box.x, bounds.x, bounds.width, room.width),
+    y: axis(box.y, bounds.y, bounds.height, room.height),
   };
 }
 
-/** Touching edges don't overlap. */
-export function overlap(a: FloorPlanBox, b: FloorPlanBox): boolean {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/** The four corners of an item at its angle, clockwise from its top left. */
+export function corners(item: FloorPlanRotatedBox): { x: number; y: number }[] {
+  const cx = item.x + item.width / 2;
+  const cy = item.y + item.height / 2;
+  const radians = (rotationOf(item) * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([sx, sy]) => {
+    const dx = (sx! * item.width) / 2;
+    const dy = (sy! * item.height) / 2;
+    return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+  });
+}
+
+/** Whether two convex polygons overlap (separating axis test); touching edges don't. */
+export function polygonsOverlap(
+  a: readonly { x: number; y: number }[],
+  b: readonly { x: number; y: number }[],
+): boolean {
+  for (const polygon of [a, b]) {
+    for (let i = 0; i < polygon.length; i++) {
+      const p = polygon[i]!;
+      const q = polygon[(i + 1) % polygon.length]!;
+      const axis = { x: q.y - p.y, y: p.x - q.x };
+      const project = (points: readonly { x: number; y: number }[]) => {
+        let min = Infinity;
+        let max = -Infinity;
+        for (const point of points) {
+          const value = point.x * axis.x + point.y * axis.y;
+          min = Math.min(min, value);
+          max = Math.max(max, value);
+        }
+        return { min, max };
+      };
+      const one = project(a);
+      const two = project(b);
+      const scale = Math.hypot(axis.x, axis.y) * EPSILON;
+      if (one.max <= two.min + scale || two.max <= one.min + scale) return false;
+    }
+  }
+  return true;
+}
+
+/** Touching edges don't overlap. Items at an angle are compared at their angle. */
+export function overlap(a: FloorPlanRotatedBox, b: FloorPlanRotatedBox): boolean {
+  const bounds = overlap0(rotatedBounds(a), rotatedBounds(b));
+  // Square to the walls, the bounds are the items; otherwise bounds that don't meet rule it out quickly.
+  if (!bounds || (rotationOf(a) % 90 === 0 && rotationOf(b) % 90 === 0)) return bounds;
+  return polygonsOverlap(corners(a), corners(b));
+}
+
+function overlap0(a: FloorPlanBox, b: FloorPlanBox): boolean {
+  const e = EPSILON;
+  return (
+    a.x < b.x + b.width - e &&
+    b.x < a.x + a.width - e &&
+    a.y < b.y + b.height - e &&
+    b.y < a.y + a.height - e
+  );
+}
+
+/** Snaps an item to the grid: its corner at 0°, its centre at an angle (whole units). */
+export function snapItem<T extends FloorPlanRotatedBox>(item: T, step = FLOOR_PLAN_SNAP): T {
+  if (rotationOf(item) % 180 === 0)
+    return { ...item, x: snap(item.x, step), y: snap(item.y, step) };
+  return {
+    ...item,
+    x: Math.round(snap(item.x + item.width / 2, step) - item.width / 2),
+    y: Math.round(snap(item.y + item.height / 2, step) - item.height / 2),
+  };
 }
 
 /** Keys of the tables that overlap another table or a wall, door or bar; decor may lie under a table (a carpet). */
