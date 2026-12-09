@@ -188,6 +188,26 @@ describe('the floor plan on Service', () => {
     expect(mockState.router.replace).toHaveBeenCalledWith('/service?view=list');
   });
 
+  it('reads a version 2 plan with rotation (C0: drawn as before until C draws it)', async () => {
+    signedIn();
+    answers['/api/v1/pos/floor/plans'] = () =>
+      Response.json({
+        data: [
+          {
+            ...PLAN,
+            layout: {
+              ...LAYOUT,
+              schemaVersion: 2,
+              tables: LAYOUT.tables.map((t, i) => (i === 0 ? { ...t, rotation: 90 } : t)),
+            },
+          },
+        ],
+      });
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    expect(names('floor-plan-table')).toEqual(['T1', 'T2']);
+  });
+
   it('is a list without plans, and when plans fail to load', async () => {
     signedIn();
     for (const answer of [
