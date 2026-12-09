@@ -20,6 +20,7 @@ import {
   type TenantPrismaClient,
   type TenantTransactionClient,
 } from '../../platform/tenancy';
+import { readLivePlans } from './live-plans';
 import { isUniqueViolation, posErrors } from './pos-errors';
 import { TablesService } from './tables.service';
 
@@ -105,22 +106,9 @@ export class FloorPlansService {
     if (!location || !(await this.access.can('pos.orders.read', { locationId }))) {
       throw posErrors.locationNotFound();
     }
-    return this.db.$transaction(
-      async (tx) => {
-        const areas = await tx.diningArea.findMany({
-          where: { locationId },
-          select: AREA_SELECT,
-          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
-        });
-        const plans: LivePlan[] = [];
-        for (const area of areas) {
-          const live = await this.live(tx, area.id);
-          if (live) plans.push({ areaId: area.id, areaName: area.name, ...live });
-        }
-        return plans;
-      },
-      { isolationLevel: 'RepeatableRead' },
-    );
+    return this.db.$transaction((tx) => readLivePlans(tx, locationId), {
+      isolationLevel: 'RepeatableRead',
+    });
   }
 
   async save(areaId: string, body: SaveFloorPlanRequest): Promise<FloorPlanVersion> {

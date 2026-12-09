@@ -486,8 +486,10 @@ blocking bookings, open orders), so a request takes 2 transactions (guards + flo
 **Which moment (R1.8a).** No `at` and no `date` → now. `at` → that instant. `date` → today's date means now; another
 date means the start of its first service window (opening hours narrowed by `reservations.serviceHours`, as in the
 engine), or the start of the day when it has none. The response echoes `at`, the local `date`, `live` and the date's
-`serviceWindows` (the time selector on `/host` offers those). **Live** means the local date of `at` is today at the
-location: only then do open pos orders, overrun and `arriving` count. Another day shows **bookings only** (a plan of
+`serviceWindows` (the time selector on `/host` offers those) and `slotIntervalMinutes` (the host map's time step). A
+window past midnight belongs to the day it starts, as in the engine: an `at` after midnight inside one of today's
+windows is still **today** (Host map, 2026-12-09), and today's bookings reach to the end of its last window. **Live**
+means that date is today at the location: only then do open pos orders, overrun and `arriving` count. Another day shows **bookings only** (a plan of
 the day): no open orders, no overrun, an `arrived` booking reads as `reserved`.
 
 | State           | When (first that applies)                                                                                        |
@@ -650,6 +652,7 @@ Staff (R1). Location-scoped keys are checked at the reservation's / table's loca
 | `POST /reservations/walk-ins`             | `reservations.bookings.manage` | `completion: 'transaction'` | `{ locationId, partySize, tableIds, name?, endsAt? }` → `seated`, source `walk_in`                                         |
 | `POST /reservations/guests/:id/anonymise` | `reservations.setup.manage`    | `completion: 'transaction'` | erasure on request (R1.9, GDPR below): `{ id, anonymisedAt }`; again on an anonymised guest: 200, nothing written          |
 | `GET /reservations/floor`                 | `reservations.bookings.read`   |                             | `?locationId=` (required) `&at=` or `&date=`: the derived floor (Derived floor state, R1.8a); polled every 30 s in R1      |
+| `GET /reservations/floor/plans`           | `reservations.bookings.read`   |                             | `?locationId=`: the published floor plan per area, layout only (Host map), through `PosFloorReader.livePlans`              |
 | `GET /reservations/stream`                | `reservations.bookings.read`   |                             | `?locationId=`: server-sent events, topic `reservations` (RT.1, ADR 0044)                                                  |
 
 pos changes (R0.4–R0.5, in pos.md): `pos_orders.covers int NULL CHECK (covers BETWEEN 1 AND 100)`;
@@ -1069,6 +1072,35 @@ drawer come later):
 - **Refresh:** both lists every 30 s while visible and after each own action.
 - API additions for the screen: the floor response carries the location's `timeZone`; `lastChange` carries `fromStatus`
   and `undoesId` (whether it can be undone).
+
+### Host map (2026-12-09, [ADR 0073](../adr/0073-floor-plan-designer-and-generator.md) decision 11)
+
+`/host` shows each area's published floor plan, every table drawn where it stands and coloured by its floor state, like
+`/service` ([pos](pos.md) → Web). **Plan / List** switch in the address (`?view=list` = the tile grid of R1.8b).
+
+- **Data:** `GET /reservations/floor/plans?locationId=` (layout only, on `reservations.bookings.read`: Host holds no
+  pos order key, so it can't call `GET /pos/floor/plans`) and the floor (`GET /reservations/floor`). Nothing new is
+  stored. One drawing path: `ZoomablePlan` (pinch, pan, fit, 44 px tap targets, detail under 56 px), as on `/service`;
+  live updates reload the floor without resetting the zoom.
+- **States** (colour is never the only signal; each has an icon, and some a border or pattern; a legend lists them):
+  Free · Reserved soon (`floorHorizonMinutes`) · **Due now** (`reserved`: the booking started, the guest isn't here) ·
+  Arriving · Seated (`occupied`) · Running over (`overrun`, striped) · Unavailable (on the plan but not in service:
+  hatched). A table held by a till order without a booking reads **"Occupied (walk-in/order)"**: never amounts or
+  items. Small tables show name, state colour and icon; larger ones also guest, time and party.
+- **Time view:** **Now** (default) or a slider over the rest of today's service windows, in `slotIntervalMinutes` steps,
+  including windows past midnight. The chosen moment is `?at=` (an ISO instant); labels and steps use the location's
+  `timeZone`, never the browser's. Another day keeps its time selector.
+- **Table panel** (a sheet: bottom on phones, side from `md`): the current and next booking (name, party, time, notes,
+  the other tables of a joined booking) with the existing actions: Arrive, Seat, Finish (frees the table), No-show, Move
+  tables, and Seat walk-in on a free table. **Away from Now**, actions are off and the panel says "Viewing 21:30 —
+  actions available at Now".
+- **Party fit:** selecting a booking (timeline or panel) highlights the tables that fit: seats ≥ party, not walk-in
+  only, and free for the booking's whole turn: from its start to its planned end (`endsAt`, set from
+  `reservations.turnTimes`) no other blocking booking overlaps (one ending exactly at the start is fine), and no till
+  order or seated party is expected to hold the table past the start. The smallest fitting tables are marked best.
+- **Joined tables:** every table of a booking shows its state and a "+T5" badge; tapping any opens the same booking.
+- **Later (B2):** assigning a booking by tapping a table, blocking a table for a time, lines between joined tables and
+  combination suggestions in the party fit.
 
 - **`/service` floor (pos)** adds reservation badges and the "occupied by booking" state by also calling
   `GET /reservations/floor` (only with the feature and `reservations.bookings.read`); the till pre-fills `covers`

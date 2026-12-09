@@ -1,7 +1,7 @@
 # ADR 0073: Floor plan designer and generator
 
 - Status: accepted (2026-11-20, amended 2026-11-24 before any code: decisions 2, 3, 4, 6 and 10; amended 2026-12-08:
-  decision 11, phones)
+  decision 11, phones; amended 2026-12-09: decision 11, host map)
 - Date: 2026-11-20
 - Step: table management, floor plan (builds on areas and floor positions, [pos](../modules/pos.md) → Areas, and
   [ADR 0069](0069-table-management-placements-moves-merges.md)). Uses `pos.tables.read`, `.create`, `.edit` and
@@ -59,6 +59,10 @@ plain grid on Service; `dining_tables.floor_x` / `floor_y` are read by the table
     - Under 56 px on screen a table shows its name, its state's colour and the ready bell; larger, also minutes, bill and
       next booking.
     - Zoom is per area and not kept in the address; a newly published version starts again at fit.
+      **Amended 2026-12-09 (host map):** `/host` shows the same live plans through the same `ZoomablePlan`, each table in
+      its booking state ([reservations](../modules/reservations.md) → Host map). Host holds no pos order key, so the plans
+      come from `GET /reservations/floor/plans` on `reservations.bookings.read`, through pos's read port
+      (`PosFloorReader.livePlans`): layout only, never order data. pos still knows nothing of bookings.
 
 ## Consequences
 
