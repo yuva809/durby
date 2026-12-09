@@ -486,10 +486,13 @@ blocking bookings, open orders), so a request takes 2 transactions (guards + flo
 **Which moment (R1.8a).** No `at` and no `date` → now. `at` → that instant. `date` → today's date means now; another
 date means the start of its first service window (opening hours narrowed by `reservations.serviceHours`, as in the
 engine), or the start of the day when it has none. The response echoes `at`, the local `date`, `live` and the date's
-`serviceWindows` (the time selector on `/host` offers those) and `slotIntervalMinutes` (the host map's time step). A
-window past midnight belongs to the day it starts, as in the engine: an `at` after midnight inside one of today's
-windows is still **today** (Host map, 2026-12-09), and today's bookings reach to the end of its last window. **Live**
-means that date is today at the location: only then do open pos orders, overrun and `arriving` count. Another day shows **bookings only** (a plan of
+`serviceWindows` (the time selector on `/host` offers those) and `slotIntervalMinutes` (the host map's time step). Days
+are **service days** (`floor/service-day.ts`, 2026-12-09): a window past midnight belongs to the day it starts, as in
+the engine. So now or an `at` at 00:30 inside yesterday's 18:00–02:00 window is still **yesterday's** service (a late
+venue's host still sees the guests in the room); with no such window it is the new day. A service day's bookings run
+from the end of the day before's late window (if it passed midnight) to the end of its own last window, so each
+booking belongs to exactly one day; `GET /reservations?date=` uses the same bounds. **Live** means that date is today's
+service day at the location: only then do open pos orders, overrun and `arriving` count. Another day shows **bookings only** (a plan of
 the day): no open orders, no overrun, an `arrived` booking reads as `reserved`.
 
 | State           | When (first that applies)                                                                                        |
@@ -636,7 +639,7 @@ Staff (R1). Location-scoped keys are checked at the reservation's / table's loca
 | `POST /reservations/combinations`         | `reservations.setup.manage`    | `completion: 'transaction'` | `{ locationId, name, tableIds (2–8, same location), minParty, maxParty, onlineBookable? }`                                 |
 | `PATCH /reservations/combinations/:id`    | `reservations.setup.manage`    | response                    | same fields, `archived?`                                                                                                   |
 | `GET /reservations/availability`          | `reservations.bookings.read`   |                             | `?locationId=&date=YYYY-MM-DD&partySize=&excludeReservationId=`                                                            |
-| `GET /reservations`                       | `reservations.bookings.read`   |                             | `?locationId=&date=` (local day) or `from=&to=`; `status=`                                                                 |
+| `GET /reservations`                       | `reservations.bookings.read`   |                             | `?locationId=&date=` (service day: Derived floor state) or `from=&to=`; `status=`                                          |
 | `GET /reservations/:id`                   | `reservations.bookings.read`   |                             | includes status history                                                                                                    |
 | `POST /reservations`                      | `reservations.bookings.manage` | `completion: 'transaction'` | `{ locationId, startsAt, partySize, tableIds?, guest: { name, email?, phone?, locale? }, guestNote?, staffNote?, force? }` |
 | `PATCH /reservations/:id`                 | `reservations.bookings.manage` | response                    | `{ startsAt?, endsAt?, partySize?, tableIds?, guest?, guestNote?, staffNote? }`                                            |
@@ -1089,7 +1092,8 @@ drawer come later):
   items. Small tables show name, state colour and icon; larger ones also guest, time and party.
 - **Time view:** **Now** (default) or a slider over the rest of today's service windows, in `slotIntervalMinutes` steps,
   including windows past midnight. The chosen moment is `?at=` (an ISO instant); labels and steps use the location's
-  `timeZone`, never the browser's. Another day keeps its time selector.
+  `timeZone`, never the browser's. After midnight during a late service, Now and Today are still that service's day
+  (the floor's `date`), and Next day is the calendar day after it. Another day keeps its time selector.
 - **Table panel** (a sheet: bottom on phones, side from `md`): the current and next booking (name, party, time, notes,
   the other tables of a joined booking) with the existing actions: Arrive, Seat, Finish (frees the table), No-show, Move
   tables, and Seat walk-in on a free table. **Away from Now**, actions are off and the panel says "Viewing 21:30 —

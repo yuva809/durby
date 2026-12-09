@@ -482,9 +482,8 @@ describe('GET /reservations/floor', () => {
       );
     });
 
-    it("keeps a time after midnight inside tonight's service on tonight, live", async () => {
-      const r = await restaurant();
-      // Saturday's service runs 18:00–02:00.
+    /** Every day 18:00–02:00 at `here`: a late venue. */
+    async function lateHours(r: { owner: Member; here: string }) {
       const hours = Object.fromEntries(
         ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [
           d,
@@ -497,6 +496,64 @@ describe('GET /reservations/floor', () => {
         .auth(await token(r.owner), { type: 'bearer' })
         .send({ value: hours });
       expect(set.status).toBe(200);
+    }
+    const guestsOn = async (m: Member, locationId: string, date: string) => {
+      const res = await get(m, `/reservations?locationId=${locationId}&date=${date}`);
+      expect(res.status).toBe(200);
+      return (res.body as { data: { guest: { name: string | null } }[] }).data.map(
+        (b) => b.guest.name,
+      );
+    };
+
+    it('keeps Now after midnight on last night while its late service runs, then the new day', async () => {
+      const r = await restaurant();
+      // No late window (default hours, 11:00–23:00): 00:30 is Sunday.
+      clock.set(new Date(at('00:30', SUN)));
+      expect(await floorOf(r.owner, `locationId=${r.here}`)).toMatchObject({
+        date: SUN,
+        live: true,
+      });
+
+      await lateHours(r);
+      clock.set(new Date(at('23:30')));
+      const late = await send(r.owner, 'post', '/reservations', {
+        locationId: r.here,
+        startsAt: at('00:15', SUN),
+        partySize: 2,
+        tableIds: [r.t.T2],
+        guest: { name: 'Nacht' },
+        force: true,
+      });
+      expect(late.status).toBe(201);
+
+      // 00:30 inside Saturday's 18:00–02:00: still Saturday's service, live, Nacht due on T2.
+      clock.set(new Date(at('00:30', SUN)));
+      const floor = await floorOf(r.owner, `locationId=${r.here}`);
+      expect(floor).toMatchObject({
+        date: SAT,
+        live: true,
+        at: new Date(at('00:30', SUN)).toISOString(),
+      });
+      expect(byName(floor.data).T2).toMatchObject({
+        state: 'reserved',
+        current: { guestName: 'Nacht' },
+      });
+      // The day lists agree: the 00:15 booking belongs to Saturday's service, not to Sunday.
+      expect(await guestsOn(r.owner, r.here, SAT)).toContain('Nacht');
+      expect(await guestsOn(r.owner, r.here, SUN)).not.toContain('Nacht');
+
+      // Once the late service is over, Now is Sunday.
+      clock.set(new Date(at('02:30', SUN)));
+      expect(await floorOf(r.owner, `locationId=${r.here}`)).toMatchObject({
+        date: SUN,
+        live: true,
+      });
+    });
+
+    it("keeps a time after midnight inside tonight's service on tonight, live", async () => {
+      const r = await restaurant();
+      // Saturday's service runs 18:00–02:00.
+      await lateHours(r);
       clock.set(new Date(at('23:00')));
       const late = await send(r.owner, 'post', '/reservations', {
         locationId: r.here,

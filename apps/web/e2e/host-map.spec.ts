@@ -4,9 +4,9 @@ import { DOMAINS, publishDiningRoomPlan, signIn } from './support';
 /**
  * The host map (docs/modules/reservations.md → Host map; ADR 0073 decision 11, amended 2026-12-09): Demo Bistro's
  * published plan on /host, each table in its booking state. On a desktop the host books a party, sees its table due
- * now, shows the tables its party fits, switches to the list and back, and (when the restaurant still serves later
- * today) looks ahead, where the panel offers no actions. On a phone the host taps the table, seats the party from the
- * bottom sheet and finishes it.
+ * now, shows the tables its party fits, switches to the list and back, and looks ahead later today, where the panel
+ * offers no actions (a pinned browser clock makes that step run at any hour). On a phone the host taps the table, seats
+ * the party from the bottom sheet and finishes it.
  */
 
 const PHONE = devices['Pixel 7'];
@@ -65,6 +65,9 @@ const onMap = (page: Page, table: string) =>
   page.locator(`[data-testid="host-map-table"][data-name="${table}"]`);
 
 test.describe('the host map', () => {
+  // Both tests book a party of 2 now, the system picking the table: one after the other, or they race for it.
+  test.describe.configure({ mode: 'serial' });
+
   test.beforeAll(async ({ browser }) => {
     await publishDiningRoomPlan(browser);
   });
@@ -104,25 +107,41 @@ test.describe('the host map', () => {
     await expect(page).not.toHaveURL(/view=list/);
     await expect(onMap(page, table)).toBeVisible();
 
-    // Later today, when the restaurant still serves: the panel shows the moment and no actions.
-    const slider = page.getByTestId('host-time-slider');
-    if (await slider.isVisible()) {
-      await slider.focus();
-      await page.keyboard.press('ArrowRight');
-      await expect(page).toHaveURL(/at=/);
-      const time = await page.getByTestId('host-time-label').textContent();
-      await expect(page.getByRole('heading', { name: `Floor at ${time}` })).toBeVisible();
-      await onMap(page, table).click();
-      await expect(page.getByTestId('panel-viewing')).toHaveText(
-        `Viewing ${time} — actions available at Now`,
-      );
-      await expect(
-        page.getByTestId('host-panel').getByRole('button', { name: 'Seat' }),
-      ).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await page.getByTestId('host-now').click();
-      await expect(page).not.toHaveURL(/at=/);
+    // Later today: the panel shows the moment and no actions. The step needs a later moment in today's service; when
+    // the real time leaves none (late at night), the browser's clock is pinned an hour into the floor's first service
+    // window, so the step runs at any hour. The server keeps its own clock.
+    const loaded = page.waitForResponse(
+      (r) => /\/api\/v1\/reservations\/floor\?/.test(r.url()) && r.request().method() === 'GET',
+    );
+    await page.reload();
+    const floor = (await (await loaded).json()) as {
+      serviceWindows: { start: string; end: string }[];
+      slotIntervalMinutes: number;
+    };
+    expect(floor.serviceWindows.length).toBeGreaterThan(0);
+    const lastEnd = Math.max(...floor.serviceWindows.map((w) => Date.parse(w.end)));
+    if (lastEnd - Date.now() < 2 * floor.slotIntervalMinutes * 60_000) {
+      await page.clock.setFixedTime(Date.parse(floor.serviceWindows[0]!.start) + 60 * 60_000);
+      await page.reload();
     }
+    const slider = page.getByTestId('host-time-slider');
+    await expect(slider).toBeVisible();
+    await slider.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/at=/);
+    const time = await page.getByTestId('host-time-label').textContent();
+    expect(time).toMatch(/^\d\d:\d\d$/);
+    await expect(page.getByRole('heading', { name: `Floor at ${time}` })).toBeVisible();
+    await onMap(page, table).click();
+    await expect(page.getByTestId('panel-viewing')).toHaveText(
+      `Viewing ${time} — actions available at Now`,
+    );
+    await expect(page.getByTestId('host-panel').getByRole('button', { name: 'Seat' })).toHaveCount(
+      0,
+    );
+    await page.keyboard.press('Escape');
+    await page.getByTestId('host-now').click();
+    await expect(page).not.toHaveURL(/at=/);
 
     // Leave the table free for the next run.
     await row.getByTestId('row-cancel').click();

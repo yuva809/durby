@@ -332,3 +332,37 @@ describe('the host map', () => {
     expect(DAY).toContain(WEBER);
   });
 });
+
+describe('after midnight, during a late service', () => {
+  /** Sunday 00:30 in Berlin; the floor says Now is still Saturday's 18:00–02:00 service. */
+  const LATE_FLOOR: ReservationsFloorResponse = {
+    ...MAP_FLOOR,
+    at: T('00:30', '2027-03-07'),
+    date: '2027-03-06',
+    live: true,
+    serviceWindows: [{ start: T('18:00'), end: T('02:00', '2027-03-07') }],
+  };
+
+  it("stays on last night's service: steps to 01:45, and Next day is Sunday", async () => {
+    vi.setSystemTime(new Date(T('00:30', '2027-03-07')));
+    const { reads } = await openMap({
+      ...MAP,
+      'GET /api/v1/reservations/floor': (q) =>
+        Response.json(
+          q.get('date') ? { ...MAP_FLOOR, date: q.get('date'), live: false } : LATE_FLOOR,
+        ),
+    });
+    expect(reads).toContain(`/api/v1/reservations?locationId=${id(1)}&date=2027-03-06`);
+    const slider = screen.getByTestId<HTMLInputElement>('host-time-slider');
+    // 00:45, 01:00, 01:15, 01:30, 01:45: the rest of the late window, in Berlin time.
+    expect(slider.max).toBe('4');
+    fireEvent.change(slider, { target: { value: '4' } });
+    expect(screen.getByTestId('host-time-label').textContent).toBe('01:45');
+    await userEvent.click(screen.getByTestId('host-now'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next day' }));
+    await waitFor(() =>
+      expect(reads).toContain(`/api/v1/reservations/floor?locationId=${id(1)}&date=2027-03-07`),
+    );
+  });
+});
