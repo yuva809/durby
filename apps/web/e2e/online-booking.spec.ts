@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { partiesOfEachTest } from './parties';
-import { DOMAINS, signIn } from './support';
+import { DOMAINS, signInOwnerTo } from './support';
 
 // Every party a test makes is ended after it, passed or failed (e2e/parties.ts).
 const parties = partiesOfEachTest(test);
@@ -11,7 +11,7 @@ const parties = partiesOfEachTest(test);
  */
 test('a guest books on the public page and cancels with the manage link', async ({ browser }) => {
   const owner = await (await browser.newContext()).newPage();
-  await signIn(owner, DOMAINS.durby, 'owner@durby.local');
+  await signInOwnerTo(owner, 'Demo Bistro');
   await owner.goto(`${DOMAINS.durby}/settings/reservations`);
   const card = owner.getByTestId('booking-page-card');
   await card.getByTestId('booking-page-slug').fill('e2e-bistro');

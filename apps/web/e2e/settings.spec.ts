@@ -1,19 +1,12 @@
 import { expect, type Page, test } from '@playwright/test';
-import { DOMAINS, signIn } from './support';
+import { DOMAINS, signInOwnerTo } from './support';
 
 // docs/platform/web-shell.md → Settings, labels, number series (PR c). On Demo Café, so the shell
 // tests (pinned to Demo Bistro) see default labels. Each test leaves the organization as it found
 // it, and copes with leftovers of an interrupted run.
 
 /** Signs in as the Durby owner and makes Demo Café the active organization. */
-async function onDemoCafe(page: Page): Promise<void> {
-  await signIn(page, DOMAINS.durby, 'owner@durby.local');
-  if ((await page.getByTestId('organization').textContent()) !== 'Demo Café') {
-    await page.getByTestId('organization-switcher').click();
-    await page.getByRole('menuitemradio', { name: 'Demo Café' }).click();
-    await expect(page.getByTestId('organization')).toHaveText('Demo Café');
-  }
-}
+const onDemoCafe = (page: Page) => signInOwnerTo(page, 'Demo Café');
 
 test('change a setting, then use the inherited value again', async ({ page }) => {
   await onDemoCafe(page);
