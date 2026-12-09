@@ -41,6 +41,8 @@ export interface OpenOrderRef {
   openedAt: Date;
   /** Guests at the table, or null when not recorded. */
   covers: number | null;
+  /** Who opened it (the waiter, ADR 0025): a user id only; names come from MemberNames. */
+  openedByUserId: string;
 }
 
 const TABLE_SELECT = {
@@ -146,7 +148,7 @@ export class PosFloorReader {
     if (!uuid.safeParse(locationId).success) return [];
     const rows = await asTenantDb(tx ?? this.db).posOrder.findMany({
       where: { locationId, status: 'open' },
-      select: { id: true, tableId: true, openedAt: true, covers: true },
+      select: { id: true, tableId: true, openedAt: true, covers: true, openedByUserId: true },
       orderBy: [{ table: { sortOrder: 'asc' } }, { table: { name: 'asc' } }, { tableId: 'asc' }],
     });
     return rows.map((r) => ({
@@ -154,6 +156,7 @@ export class PosFloorReader {
       orderId: r.id,
       openedAt: r.openedAt,
       covers: r.covers,
+      openedByUserId: r.openedByUserId,
     }));
   }
 }

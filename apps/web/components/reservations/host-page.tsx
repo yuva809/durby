@@ -37,6 +37,7 @@ import {
   undoable,
   undoChange,
   undoMinutesLeft,
+  walkInFacts,
 } from '../../lib/reservations/host';
 import {
   laterSteps,
@@ -526,6 +527,7 @@ function HostScreen({
                     plans={livePlans}
                     bookings={dayList ?? []}
                     timeZone={f.timeZone}
+                    now={now}
                     fit={fit}
                     onOpen={setOpenTable}
                   />
@@ -921,6 +923,7 @@ function FloorTile({
     next &&
     (next.status === 'booked' || next.status === 'arrived') &&
     actionsFor(next, now).includes('seat');
+  const walkIn = walkInFacts(table, now, timeZone, t);
 
   const body = (
     <>
@@ -943,27 +946,52 @@ function FloorTile({
         </span>
       </span>
       <span className="flex flex-col gap-1 text-sm">
-        {table.current && (
+        {walkIn ? (
+          // A till order without a booking: when, how long and its turn; never amounts or items.
           <span
             className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
             data-testid="tile-current"
           >
-            <span className="font-medium">
-              {table.current.guestName ??
-                (table.current.reservationId
-                  ? t('reservations.host.noName')
-                  : t('reservations.host.tillOrder'))}
-            </span>
-            {table.current.partySize !== null && (
+            <span className="font-medium">{walkIn.since}</span>
+            {table.current!.partySize !== null && (
               <span className="text-muted-foreground">
-                {t('reservations.host.partyOf', { count: String(table.current.partySize) })}
+                {t('reservations.host.partyOf', { count: String(table.current!.partySize) })}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 text-muted-foreground">
+            <span
+              className="inline-flex items-center gap-1 text-muted-foreground tabular-nums"
+              data-testid="tile-minutes"
+            >
               <Clock aria-hidden className="size-3.5" />
-              {t('reservations.host.since', { time: clockTime(table.current.since, timeZone) })}
+              {walkIn.minutes}
             </span>
+            {/* Past its turn the tile's Overrun badge says it. */}
+            {walkIn.turn && !table.overrun && (
+              <span className="text-muted-foreground" data-testid="tile-turn">
+                {walkIn.turn}
+              </span>
+            )}
           </span>
+        ) : (
+          table.current && (
+            <span
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
+              data-testid="tile-current"
+            >
+              <span className="font-medium">
+                {table.current.guestName ?? t('reservations.host.noName')}
+              </span>
+              {table.current.partySize !== null && (
+                <span className="text-muted-foreground">
+                  {t('reservations.host.partyOf', { count: String(table.current.partySize) })}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <Clock aria-hidden className="size-3.5" />
+                {t('reservations.host.since', { time: clockTime(table.current.since, timeZone) })}
+              </span>
+            </span>
+          )
         )}
         {table.next && (
           <span className="text-muted-foreground" data-testid="tile-next">
