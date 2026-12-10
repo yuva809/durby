@@ -218,6 +218,7 @@
   "orders.requestForm.branchOnly": "Requests are sent by the branches. You approve them in Order History.",
   "orders.requestForm.empty": "No items match.",
   "orders.requestForm.quantityInvalid": "Quantities above 0, with up to 3 decimals.",
+  "orders.requestForm.tooManyItems": "A request takes at most {max} items; this one has {count}. Remove some and send them in a second request.",
   "orders.requestForm.none": "Enter a quantity for at least one item.",
   "orders.requestsPage.intro": "Requests from the branches, from approval to delivery.",
   "orders.requestsPage.newRequest": "Request stock",

@@ -1,6 +1,10 @@
 'use client';
 
-import { formatPackSize, STOCK_REQUEST_NOTE_MAX_LENGTH } from '@durby/shared';
+import {
+  formatPackSize,
+  STOCK_REQUEST_MAX_LINES,
+  STOCK_REQUEST_NOTE_MAX_LENGTH,
+} from '@durby/shared';
 import { CheckCircle2, ShoppingCart, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useState } from 'react';
@@ -42,6 +46,15 @@ export function RequestCartSheet() {
     if (!route) return;
     if (!cartReady(lines)) {
       setError(t('orders.requestForm.quantityInvalid'));
+      return;
+    }
+    if (lines.length > STOCK_REQUEST_MAX_LINES) {
+      setError(
+        t('orders.requestForm.tooManyItems', {
+          max: String(STOCK_REQUEST_MAX_LINES),
+          count: String(lines.length),
+        }),
+      );
       return;
     }
     setBusy(true);

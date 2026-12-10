@@ -4,6 +4,7 @@ import {
   type RequestAvailability,
   type RequestDestination,
   type RequestWarehouse,
+  STOCK_REQUEST_MAX_LINES,
   STOCK_REQUEST_NOTE_MAX_LENGTH,
 } from '@durby/shared';
 import { CheckCircle2, Package, Search, ShoppingBasket, Trash2 } from 'lucide-react';
@@ -224,6 +225,15 @@ function Shop({
     // More than the warehouse has may be asked for (it follows once it is in); only a bad quantity stops it.
     if (!cartReady(lines)) {
       setError(t('orders.requestForm.quantityInvalid'));
+      return;
+    }
+    if (lines.length > STOCK_REQUEST_MAX_LINES) {
+      setError(
+        t('orders.requestForm.tooManyItems', {
+          max: String(STOCK_REQUEST_MAX_LINES),
+          count: String(lines.length),
+        }),
+      );
       return;
     }
     setBusy(true);
