@@ -3156,7 +3156,8 @@ model PosReceipt {
   id                  String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
   tenantId            String            @map("tenant_id") @db.Uuid
   locationId          String            @map("location_id") @db.Uuid
-  unitId              String            @map("unit_id") @db.Uuid
+  /// None with a plain bill: the location had no TSE (ADR 0096). Together with fiscalTransactionId.
+  unitId              String?           @map("unit_id") @db.Uuid
   /// None for a voucher sale and its storno (ADR 0095).
   guestCheckId        String?           @map("guest_check_id") @db.Uuid
   /// Series pos.receipt.
@@ -3164,7 +3165,7 @@ model PosReceipt {
   gross               Decimal           @db.Decimal(12, 2)
   /// Gross per VAT rate, e.g. {"19.00":"12.50","7.00":"8.40"}.
   grossPerRate        Json              @map("gross_per_rate")
-  fiscalTransactionId String            @map("fiscal_transaction_id") @db.Uuid
+  fiscalTransactionId String?           @map("fiscal_transaction_id") @db.Uuid
   kind                PosReceiptKind    @default(sale)
   /// The sale this storno cancels; each sale at most once.
   cancelsReceiptId    String?           @map("cancels_receipt_id") @db.Uuid
@@ -3181,9 +3182,9 @@ model PosReceipt {
   createdByUserId     String            @map("created_by_user_id") @db.Uuid
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   organization        Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  unit                FiscalUnit        @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit                FiscalUnit?       @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   guestCheck          PosGuestCheck?    @relation(fields: [tenantId, guestCheckId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  fiscalTransaction   FiscalTransaction @relation(fields: [tenantId, fiscalTransactionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  fiscalTransaction   FiscalTransaction? @relation(fields: [tenantId, fiscalTransactionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   cancels             PosReceipt?       @relation("PosReceiptStorno", fields: [tenantId, cancelsReceiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   cancelledBy         PosReceipt?       @relation("PosReceiptStorno")
   refunds             PosReceipt?       @relation("PosReceiptRefund", fields: [tenantId, refundsReceiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)

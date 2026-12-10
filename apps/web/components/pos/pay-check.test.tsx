@@ -166,4 +166,11 @@ describe('FiscalReceipt', () => {
     expect(screen.getByTestId('fiscal-receipt-tse-failed').textContent).toMatch(/TSE ausgefallen/);
     expect(screen.queryByTestId('fiscal-receipt-tse')).toBeNull();
   });
+
+  it('prints a plain bill without any TSE line when the location has no TSE', () => {
+    render(<FiscalReceipt receipt={{ ...RECEIPT, tse: null, tseFailed: false }} />);
+    expect(screen.getByTestId('fiscal-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('fiscal-receipt-tse')).toBeNull();
+    expect(screen.queryByTestId('fiscal-receipt-tse-failed')).toBeNull();
+  });
 });

@@ -18,7 +18,6 @@ import {
 } from './checkout.service';
 import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
-import { fiscalErrors } from './fiscal-setup.service';
 import type { ReceiptSchema } from './fiskaly.types';
 
 /**
@@ -82,33 +81,32 @@ export class RefundService {
         gross: a.gross.negated().toFixed(2),
       }));
       const payment = { method: body.method, amount: total.negated().toFixed(2) };
-      const schema: ReceiptSchema = {
+      const schema = (): ReceiptSchema => ({
         receipt: {
           receipt_type: 'CANCELLATION',
           amounts_per_vat_rate: vatAmounts(perRate, '0'),
           amounts_per_payment_type: mergePayments([payment]),
         },
-      };
-      const fiscal = await this.signer.record(tx, {
+      });
+      const fiscal = await this.signer.recordIfSwitchedOn(tx, {
         tenantId,
         locationId: sale.locationId,
         kind: 'receipt',
         sourceId: refundId,
         schema,
       });
-      if (!fiscal) throw fiscalErrors.notReady();
       const { number } = await this.numbering.next('pos.receipt', tx);
       await tx.posReceipt.create({
         data: {
           id: refundId,
           tenantId,
           locationId: sale.locationId,
-          unitId: fiscal.unitId,
+          unitId: fiscal?.unitId ?? null,
           guestCheckId: sale.guestCheckId,
           number,
           gross: payment.amount,
           grossPerRate: Object.fromEntries(perRate.map((r) => [r.taxRate, r.gross])),
-          fiscalTransactionId: fiscal.id,
+          fiscalTransactionId: fiscal?.id ?? null,
           kind: 'refund',
           refundsReceiptId: sale.id,
           reason: body.reason,
@@ -130,6 +128,7 @@ export class RefundService {
           reason: body.reason,
         }),
       });
+      if (!fiscal) return null;
       await this.outbox.add(
         tx,
         { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
@@ -137,7 +136,8 @@ export class RefundService {
       );
       return fiscal.id;
     });
-    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
+    if (pendingId)
+      await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
     return this.checkout.read(this.db, refundId);
   }
 }
