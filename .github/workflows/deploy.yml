@@ -24,6 +24,7 @@ jobs:
     if: github.ref_name == 'main' || github.ref_name == 'development'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # The GitHub environment holding the SSH secrets still has its old name; renaming it means re-entering them.
     environment:
       name: staging
       url: ${{ github.ref_name == 'main' && 'https://app.durby.tech' || 'https://dev.durby.tech' }}
@@ -36,7 +37,7 @@ jobs:
       # Only the server scripts are needed here; the server fetches and builds the code itself.
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: infra/staging/bin
+          sparse-checkout: infra/server/bin
 
       - name: Configure SSH
         env:
@@ -56,7 +57,7 @@ jobs:
         run: |
           ssh durby "test -f '$DEPLOY_DIR/.env'" ||
             { echo "::error::$DEPLOY_DIR/.env is missing (docs/ops/deploy.md → Environments and branches)"; exit 1; }
-          tar -C infra/staging -cz bin | ssh durby "tar -C '$DEPLOY_DIR' -xz"
+          tar -C infra/server -cz bin | ssh durby "tar -C '$DEPLOY_DIR' -xz"
 
       - name: Build and deploy on the server
         run: ssh durby "'$DEPLOY_DIR/bin/release.sh'"

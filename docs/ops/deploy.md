@@ -1,4 +1,4 @@
-# Staging deployment
+# Deployment (production and dev)
 
 The server runs on one Hetzner Cloud CPX22 (2 vCPU, 4 GB RAM, 80 GB NVMe, Ubuntu 24.04) with Docker Compose.
 Production is at **https://app.durby.tech** since [ADR 0039](../adr/0039-app-domain.md); the former
@@ -11,7 +11,7 @@ GitHub: push to main / development ─► Deploy (no CI gate, ADR 0034)
                                                          ├─ git fetch + docker build 3 images (tag = commit SHA)
                                                          └─ bin/deploy.sh <sha>
 
-Server /opt/durby (project "durby-staging"):
+Server /opt/durby (project "durby"):
   Internet ─► :80/:443 Caddy ─┬─ /api/*  ─► api:4000 ─┐      (network "edge")
                               └─ else    ─► web:3000  │
                                                       ├─► postgres:5432, redis:6379   (network "db", internal)
@@ -21,7 +21,7 @@ Server /opt/durby (project "durby-staging"):
 | Piece           | Where                                                                                                 |
 | --------------- | ----------------------------------------------------------------------------------------------------- |
 | Images          | built on the server: `<IMAGE_PREFIX>-{api,api-migrate,web}:<sha>`                                     |
-| Server config   | `infra/staging/` in the repo, copied on every deploy                                                  |
+| Server config   | `infra/server/` in the repo, copied on every deploy                                                   |
 | Secrets         | `/opt/durby/.env` on the server only (mode 600)                                                       |
 | Deploy workflow | `.github/workflows/deploy.yml`                                                                        |
 | Backups         | `/opt/durby/backups` (7 days) + Hetzner Storage Box (7 days, monthly archive 11 years), age-encrypted |
@@ -30,9 +30,9 @@ Server layout:
 
 ```
 /opt/durby/
-  .env                         secrets (never committed; template: infra/staging/.env.example)
-  docker-compose.staging.yml   ┐
-  caddy/Caddyfile              │ copied from infra/staging on every deploy
+  .env                         secrets (never committed; template: infra/server/.env.example)
+  docker-compose.yml   ┐
+  caddy/Caddyfile              │ copied from infra/server on every deploy
   postgres-init/0{1,2}-*.sh    │
   bin/{dc,deploy.sh,backup.sh,restore.sh}
   state/deployed.sha           release that is live
@@ -49,13 +49,13 @@ Server layout:
 Both long-lived branches run on this one server, as two stacks from the same files that differ only in their `.env`
 ([ADR 0034](../adr/0034-branch-environments.md)).
 
-**Since 2026-12-01 the dev stack runs on its own server** (`45.140.202.128`, its own Caddy, `EDGE` unset): the
-workflow deploys `development` with the `DEV_SSH_HOST`, `DEV_SSH_KEY` and `DEV_SSH_KNOWN_HOSTS` secrets and `main`
-with the `STAGING_SSH_*` ones. Production's server no longer serves the dev domains.
+**Since 2026-12-06 production and dev share one server** (`45.140.202.128`): production's Caddy serves both, and dev
+has `EDGE=false`. The workflow deploys `development` with the `DEV_SSH_*` secrets and `main` with the `STAGING_SSH_*`
+ones; only these GitHub names still say staging.
 
 | Branch        | Environment | Directory        | Compose project | Domain                                      | Mail UI port |
 | ------------- | ----------- | ---------------- | --------------- | ------------------------------------------- | ------------ |
-| `main`        | production  | `/opt/durby`     | `durby-staging` | `app.durby.tech`, `partner-demo.durby.tech` | 8025         |
+| `main`        | production  | `/opt/durby`     | `durby`         | `app.durby.tech`, `partner-demo.durby.tech` | 8025         |
 | `development` | dev         | `/opt/durby-dev` | `durby-dev`     | `dev.durby.tech`, `partner-dev.durby.tech`  | 8026         |
 
 `staging.durby.tech` (`REDIRECT_DOMAINS` in `/opt/durby/.env`) redirects to `app.durby.tech` with 308, except
@@ -103,7 +103,7 @@ You run these steps yourself. Nothing in CI has root on the server.
 
 ```bash
 # GitHub Actions deploy key (no passphrase; it lives only in GitHub secrets)
-ssh-keygen -t ed25519 -N '' -C github-actions-durby-staging -f ~/.ssh/durby-staging-deploy
+ssh-keygen -t ed25519 -N '' -C github-actions-durby -f ~/.ssh/durby-deploy
 
 # Backup encryption key. Keep durby-backup.key OFF the server (password manager / offline), in two places:
 # the monthly archive is kept 11 years (ADR 0094) and is unreadable without it.
@@ -138,7 +138,7 @@ Apply it to the server.
 `/opt/durby` already exists; the script keeps it and fixes ownership.
 
 ```bash
-scp infra/staging/server-setup.sh root@<server-ip>:/root/
+scp infra/server/server-setup.sh root@<server-ip>:/root/
 ssh root@<server-ip>
 ```
 
@@ -147,7 +147,7 @@ On the server, as root (keep this session open until step 5):
 ```bash
 ADMIN_USER=<your-username> \
 ADMIN_SSH_KEY="$(cat /root/.ssh/authorized_keys | head -n 1)" \
-DEPLOY_SSH_KEY="ssh-ed25519 AAAA... github-actions-durby-staging" \
+DEPLOY_SSH_KEY="ssh-ed25519 AAAA... github-actions-durby" \
 ACME_EMAIL=<you@example.com> \
 BACKUP_AGE_RECIPIENT=age1... \
 bash /root/server-setup.sh
@@ -193,12 +193,12 @@ sudo -u deploy -H bash -c '
     host uXXXXXX.your-storagebox.de user uXXXXXX port 23 \
     key_file ~/.ssh/storagebox known_hosts_file ~/.ssh/known_hosts \
     shell_type unix md5sum_command none sha1sum_command none
-  rclone mkdir storagebox:durby-staging
+  rclone mkdir storagebox:durby-production
   rclone lsd storagebox:
 '
 ```
 
-`BACKUP_RCLONE_REMOTE` in `.env` defaults to `storagebox:durby-staging`. Check that `BACKUP_AGE_RECIPIENT` is set
+`BACKUP_RCLONE_REMOTE` in `.env` defaults to `storagebox:durby-production`. Check that `BACKUP_AGE_RECIPIENT` is set
 (`sudo grep BACKUP_ /opt/durby/.env`).
 
 ### 7. GitHub
@@ -209,14 +209,14 @@ reviewer to approve each deploy. Add these **environment secrets**:
 | Secret                    | Value                                                                                                                                         |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `STAGING_SSH_HOST`        | server IPv4 address                                                                                                                           |
-| `STAGING_SSH_KEY`         | contents of `~/.ssh/durby-staging-deploy` (private key)                                                                                       |
+| `STAGING_SSH_KEY`         | contents of `~/.ssh/durby-deploy` (private key)                                                                                               |
 | `STAGING_SSH_KNOWN_HOSTS` | output of `ssh-keyscan -t ed25519 <server-ip>`; compare its fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server |
 
 No registry secret is needed: the server builds the images itself (`bin/release.sh`).
 
 ### 8. First deploy
 
-Merge to `main` (or push). After CI passes, **Deploy staging** builds the images and deploys. On the very first
+Merge to `main` (or push). After CI passes, **Deploy** builds the images and deploys. On the very first
 start Postgres initializes its volume and `postgres-init/01-roles.sh` creates `durby_migrator` and `durby_app` with
 the passwords from `.env`. Then:
 
@@ -243,12 +243,12 @@ sudo grep -c '^JWT_ACCESS_SECRET=' /opt/durby/.env   # 1
 
 Changing the secret later logs everyone out within one access-token lifetime (10 min); refresh tokens survive.
 
-**Step 1.10 (admin web shell)** needs `STAGING_DEMO_DOMAIN` and its DNS record (above). Add the record first and wait
+**Step 1.10 (admin web shell)** needs `DEMO_DOMAIN` and its DNS record (above). Add the record first and wait
 until it resolves (`dig +short partner-demo.durby.tech`), then on the server:
 
 ```bash
-sudo -u deploy sh -c 'grep -q "^STAGING_DEMO_DOMAIN=" /opt/durby/.env ||
-  printf "STAGING_DEMO_DOMAIN=partner-demo.durby.tech\n" >>/opt/durby/.env'
+sudo -u deploy sh -c 'grep -q "^DEMO_DOMAIN=" /opt/durby/.env ||
+  printf "DEMO_DOMAIN=partner-demo.durby.tech\n" >>/opt/durby/.env'
 ```
 
 Caddy requests the second certificate on the next deploy; `WEB_ORIGINS` then lists both origins.
@@ -292,7 +292,7 @@ cookies).
 
 ### First staff (admin portal)
 
-The portal at `https://<STAGING_DOMAIN>/platform` is for Durby staff (docs/platform/admin-portal.md). Create the
+The portal at `https://<APP_DOMAIN>/platform` is for Durby staff (docs/platform/admin-portal.md). Create the
 first super admins on the server; each gets an invitation link by mail (Mailpit) to set a password:
 
 ```bash
@@ -302,9 +302,9 @@ bin/dc run --rm --no-deps api node dist/cli/create-staff.js --email you@durby.te
 Do this for two people: the portal always keeps at least 2 active super admins. Further staff are invited in the
 portal (Staff → Invite).
 
-### Staging mail (Mailpit)
+### Mail (Mailpit)
 
-All staging mail (password links, verification links) goes to Mailpit; nothing leaves the server. Its UI listens on
+All mail (password links, verification links) goes to Mailpit; nothing leaves the server. Its UI listens on
 the server's `127.0.0.1:8025` only. From your laptop:
 
 ```bash
@@ -317,7 +317,7 @@ Messages live in memory: a Mailpit restart (or deploy that recreates it) drops t
 **Sending real mail.** By default `SMTP_URL` is `smtp://mailpit:1025`. To deliver to real inboxes, add `SMTP_URL`
 (and `MAIL_FROM`, on a domain verified at the provider) to `/opt/durby/.env`, then recreate the api and worker
 (`bin/dc up -d api worker`; both read the same `x-api-env`, only the api sends mail). Removing the line restores
-Mailpit. Staging's host blocks outbound port 465: use 2465 (`smtps://`) or 587 (`smtp://`). The api gives up on an unreachable relay
+Mailpit. The host blocks outbound port 465: use 2465 (`smtps://`) or 587 (`smtp://`). The api gives up on an unreachable relay
 after 10-15 s (`SmtpMailer` timeouts); a staff or owner mail that fails is logged as `staff.invitation_mail_failed` /
 `staff.customer.owner_mail_failed` (error `code`, `responseCode`, `command` only) while the request still succeeds, so resend
 the invitation from the portal once the relay works. Postgres, Redis and their volumes are not part of that recreate. The api and worker log a failed send by
@@ -331,7 +331,7 @@ Every push to `main` or `development` deploys that branch's stack (`.github/work
 is no CI gate: run `pnpm lint && pnpm typecheck && pnpm test` and `pnpm format:check` before you push. The workflow:
 
 1. **Connect:** SSH as `deploy` with the `staging` environment secrets (`STAGING_SSH_*`).
-2. **Scripts:** uploads `infra/staging/bin` from the pushed commit into the stack (`/opt/durby` for `main`,
+2. **Scripts:** uploads `infra/server/bin` from the pushed commit into the stack (`/opt/durby` for `main`,
    `/opt/durby-dev` for `development`); the stack's `.env` must already exist.
 3. **Release:** runs `bin/release.sh` there, which builds the branch head on the server and runs `bin/deploy.sh <sha>`
    ([Deploying from the server](#deploying-from-the-server-binreleasesh)).
@@ -374,7 +374,7 @@ cd /opt/durby && bin/dc pull postgres redis caddy && bin/dc up -d --wait
 ## Deploying from the server (`bin/release.sh`)
 
 Without GitHub Actions, deploy on the server itself. `bin/release.sh` builds the head of `DEPLOY_BRANCH` into the
-three images (tagged with the commit SHA), copies that commit's `infra/staging` files into `/opt/durby` and runs
+three images (tagged with the commit SHA), copies that commit's `infra/server` files into `/opt/durby` and runs
 `bin/deploy.sh <sha>` (all the steps above). The release that is running keeps serving during the build, which
 takes a few minutes.
 
@@ -393,8 +393,8 @@ curl -fsS https://<domain>/api/v1/health
 
 1. Production: add `DEPLOY_BRANCH=main` to `/opt/durby/.env` (`bin/add-stack.sh` writes the dev stack's).
 2. Copy the script there; later releases update it themselves:
-   `curl -fsSLo bin/release.sh https://raw.githubusercontent.com/yuva809/durby/development/infra/staging/bin/release.sh && chmod +x bin/release.sh`.
-   For a private repository, use `scp infra/staging/bin/release.sh deploy@<server>:/opt/durby/bin/` from your
+   `curl -fsSLo bin/release.sh https://raw.githubusercontent.com/yuva809/durby/development/infra/server/bin/release.sh && chmod +x bin/release.sh`.
+   For a private repository, use `scp infra/server/bin/release.sh deploy@<server>:/opt/durby/bin/` from your
    laptop instead.
 3. Private repository only: create a read-only deploy key, as deploy:
    `ssh-keygen -t ed25519 -N '' -C durby-release -f ~/.ssh/id_ed25519`. Add `~/.ssh/id_ed25519.pub` under GitHub →
@@ -431,15 +431,15 @@ cd /opt/durby && bin/deploy.sh --skip-migrations <sha>
 If a migration itself broke data, restore the last good backup (below) and then deploy the matching release.
 
 **Rolling back to a release before the outbox worker (step 1.9):** the workflow copies that release's
-`infra/staging`, whose compose file and `deploy.sh` don't know the `worker` service, so the newer worker keeps
+`infra/server`, whose compose file and `deploy.sh` don't know the `worker` service, so the newer worker keeps
 running. That is harmless (it only reads and writes the outbox tables, which stay), but remove it to keep the stack
-at one release: `docker rm -f durby-staging-worker-1`. A rollback with the current `deploy.sh` (on the server,
+at one release: `docker rm -f durby-worker-1`. A rollback with the current `deploy.sh` (on the server,
 `--skip-migrations`) removes it by itself.
 
 ## Contract migrations: check the data first
 
 A contract migration (`SET NOT NULL`, dropping a column) fails the deploy if old rows don't fit. Before merging one,
-check staging **as the superuser**:
+check **as the superuser**:
 
 ```bash
 bin/dc exec postgres psql -U postgres -d durby -c "SELECT count(*) FROM memberships WHERE role_id IS NULL"
@@ -544,7 +544,7 @@ downtime):
 sudo systemctl start durby-backup.service          # run now
 journalctl -u durby-backup.service -n 50            # output of the last runs
 systemctl list-timers durby-backup.timer            # next run
-sudo -u deploy rclone ls storagebox:durby-staging   # remote copies
+sudo -u deploy rclone ls storagebox:durby-production   # remote copies
 ```
 
 ## Restore a backup
@@ -559,7 +559,7 @@ cd /opt/durby
 ```
 
 **Fiscal archive** (ADR 0094): the first backup of each month is also copied to `BACKUP_ARCHIVE_REMOTE` (default
-`<BACKUP_RCLONE_REMOTE>-archive`) and kept 11 years. List it with `sudo -u deploy rclone ls storagebox:durby-staging-archive`;
+`<BACKUP_RCLONE_REMOTE>-archive`) and kept 11 years. List it with `sudo -u deploy rclone ls storagebox:durby-production-archive`;
 `restore.sh` finds archived names too. Turn on Storage Box snapshots (Hetzner console) so a compromised server cannot
 delete the archive.
 
@@ -570,11 +570,11 @@ migrations and row counts, then drops it. Live data is not touched.
 sudo -u deploy bin/restore.sh verify durby-20261021T030512Z.dump.age backup.key
 ```
 
-**Live restore** (replaces the staging database): stops api and web, recreates `durby` with the same ownership and
-grants as the init script, restores, starts api and web. It asks you to type `restore staging`.
+**Live restore** (replaces the live database): stops api and web, recreates `durby` with the same ownership and
+grants as the init script, restores, starts api and web. It asks you to type `restore durby` (`restore durby-dev` on dev).
 
 ```bash
-ls backups/; sudo -u deploy rclone ls storagebox:durby-staging     # pick a backup
+ls backups/; sudo -u deploy rclone ls storagebox:durby-production     # pick a backup
 sudo -u deploy bin/restore.sh live durby-20261021T030512Z.dump.age backup.key
 curl -fsS https://app.durby.tech/api/v1/health
 ```
@@ -601,8 +601,8 @@ password manager) so the role passwords match, deploy the last release, then do 
 - `deploy` is in the `docker` group, which is root-equivalent on this host. Its SSH key is restricted and stored
   only in GitHub environment secrets. Rotate it by replacing the line in `~deploy/.ssh/authorized_keys` and the
   `STAGING_SSH_KEY` secret.
-- No basic auth since [ADR 0018](../adr/0018-staging-without-basic-auth.md): both staging domains are public and the
-  app's own sign-in is the only gate, so **staging must not hold real customer or personal data**. Every response
+- No basic auth since [ADR 0018](../adr/0018-staging-without-basic-auth.md): both domains are public and the
+  app's own sign-in is the only gate, so sign-in must stay on everywhere. Every response
   carries `X-Robots-Tag: noindex, nofollow`. `/opt/durby/.env` keeps `BASIC_AUTH_USER`/`BASIC_AUTH_HASH`
   (unused now) so a rollback to a release from before ADR 0018 still deploys; that rollback turns basic auth back on
   until the next deploy.

@@ -1,10 +1,10 @@
 #!/bin/sh
-# Creates the two Durby database roles on the first start of the staging Postgres
+# Creates the two Durby database roles on the first start of a server's Postgres
 # (empty data volume). Same roles as infra/postgres/init/01-roles.sql; keep them in sync.
 #
 # Differences from local:
 # - Passwords come from the server's .env (DURBY_MIGRATOR_PASSWORD, DURBY_APP_PASSWORD).
-# - durby_migrator has NOCREATEDB: staging only runs `prisma migrate deploy` (ADR 0002 §2).
+# - durby_migrator has NOCREATEDB: a server only runs `prisma migrate deploy` (ADR 0002 §2).
 #
 # Passwords are read with \getenv, so they never appear in argv or in the SQL text.
 set -eu

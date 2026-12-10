@@ -1,11 +1,11 @@
-# Durby staging edge: TLS (Let's Encrypt), routing, request ids, access logs.
-# Values come from the server's .env via docker-compose.staging.yml.
+# Durby edge: TLS (Let's Encrypt), routing, request ids, access logs.
+# Values come from the server's .env via docker-compose.yml.
 {
 	email {$ACME_EMAIL}
 }
 
 # The Android app's updates (ADR 0033 §14): latest.json and the APKs it names, uploaded by hand to
-# downloads/android/ next to docker-compose.staging.yml. Read-only, no directory listing.
+# downloads/android/ next to docker-compose.yml. Read-only, no directory listing.
 (android_downloads) {
 	handle /downloads/android/* {
 		root * /srv
@@ -29,7 +29,7 @@
 	}
 	import android_downloads
 	handle {
-		redir https://{$STAGING_DOMAIN}{uri} 308
+		redir https://{$APP_DOMAIN}{uri} 308
 	}
 }
 
@@ -51,7 +51,7 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		# Staging is public since ADR 0018 (no basic auth): keep it out of search engines.
+		# Public since ADR 0018 (no basic auth): keep it out of search engines.
 		X-Robots-Tag "noindex, nofollow"
 		-Server
 	}
@@ -87,9 +87,9 @@
 }
 
 # This stack. Both domains of the two-domain demo (ADR 0015 §10): same routes, one certificate each. Web and api
-# read the original Host (Caddy passes it on and sets X-Forwarded-Host) to pick the partner theme. For production
-# STAGING_DOMAIN is app.durby.tech (ADR 0039); the name is kept so existing servers' .env files stay valid.
-{$STAGING_DOMAIN}, {$STAGING_DEMO_DOMAIN} {
+# read the original Host (Caddy passes it on and sets X-Forwarded-Host) to pick the partner theme. Production's
+# APP_DOMAIN is app.durby.tech (ADR 0039).
+{$APP_DOMAIN}, {$DEMO_DOMAIN} {
 	# Unique names on the shared network: there the plain `api`/`web` would also match another stack's.
 	import durby {$SHARED_ALIAS}-api:4000 {$SHARED_ALIAS}-web:3000
 }

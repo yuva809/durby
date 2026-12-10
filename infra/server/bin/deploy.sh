@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rolls the staging stack out to one release (a full git SHA; images are tagged with it).
+# Rolls this stack out to one release (a full git SHA; images are tagged with it).
 #
 #   bin/deploy.sh <sha>                    normal deploy: migrate, then start the new api/web
 #   bin/deploy.sh --skip-migrations <sha>  rollback to an older release (migrations are forward-only)
@@ -33,7 +33,7 @@ flock -n 9 || die "another deploy is running"
 #    current release keeps running. Values are never printed.
 env_value() { sed -n "s/^$1=//p" "$DEPLOY_DIR/.env" | tail -n 1 | tr -d "'\""; }
 required=(POSTGRES_SUPERUSER_PASSWORD DURBY_MIGRATOR_PASSWORD DURBY_APP_PASSWORD REDIS_PASSWORD
-  STAGING_DOMAIN STAGING_DEMO_DOMAIN ACME_EMAIL JWT_ACCESS_SECRET)
+  APP_DOMAIN DEMO_DOMAIN ACME_EMAIL JWT_ACCESS_SECRET)
 missing_keys=()
 for key in "${required[@]}"; do
   value="$(env_value "$key")"
@@ -44,7 +44,7 @@ done
 (($(env_value JWT_ACCESS_SECRET | wc -c) > 32)) ||
   die "JWT_ACCESS_SECRET must be at least 32 characters (openssl rand -hex 32)"
 
-# Former domains that redirect to STAGING_DOMAIN (ADR 0039): comma-separated host names, never the main domain.
+# Former domains that redirect to APP_DOMAIN (ADR 0039): comma-separated host names, never the main domain.
 redirect_domains=()
 IFS=',' read -ra _domains <<<"$(env_value REDIRECT_DOMAINS)"
 for domain in "${_domains[@]}"; do
@@ -52,7 +52,7 @@ for domain in "${_domains[@]}"; do
   [[ -z "$domain" ]] && continue
   [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] ||
     die "REDIRECT_DOMAINS: '$domain' is not a host name (example: staging.durby.tech)"
-  [[ "$domain" != "$(env_value STAGING_DOMAIN)" && "$domain" != "$(env_value STAGING_DEMO_DOMAIN)" ]] ||
+  [[ "$domain" != "$(env_value APP_DOMAIN)" && "$domain" != "$(env_value DEMO_DOMAIN)" ]] ||
     die "REDIRECT_DOMAINS: '$domain' is served by this stack; it can't also redirect"
   redirect_domains+=("$domain")
 done
@@ -68,7 +68,7 @@ for origin in "${_origins[@]}"; do
   [[ "$origin" =~ ^https://(([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})$ ]] ||
     die "PARTNER_ORIGINS: '$origin' is not a lower-case https origin (example: https://app.asiamight.site)"
   host="${BASH_REMATCH[1]}"
-  for taken in "$(env_value STAGING_DOMAIN)" "$(env_value STAGING_DEMO_DOMAIN)" "${redirect_domains[@]}"; do
+  for taken in "$(env_value APP_DOMAIN)" "$(env_value DEMO_DOMAIN)" "${redirect_domains[@]}"; do
     [[ "$host" != "$taken" ]] || die "PARTNER_ORIGINS: '$host' is already served by this stack"
   done
   partner_domains+=("$host")
@@ -115,7 +115,7 @@ if [[ "$(env_value EDGE)" != false ]]; then
       printf '\timport redirect_to_main\n'
       echo "}"
     } >"$redirects/redirects.caddy"
-    log "redirecting ${redirect_domains[*]} to $(env_value STAGING_DOMAIN)"
+    log "redirecting ${redirect_domains[*]} to $(env_value APP_DOMAIN)"
   else
     rm -f "$redirects/redirects.caddy"
   fi
@@ -137,8 +137,10 @@ if [[ "$(env_value EDGE)" != false ]]; then
   log "validating the Caddyfile"
   # In the running Caddy when there is one (same image, same environment); on a first deploy in a
   # one-off container of the same service.
+  # The running one may have been started before a variable the new file uses existed, so pass them.
   if [[ -n "$(dc ps -q --status running caddy 2>/dev/null || true)" ]]; then
-    validate=(dc exec -T caddy caddy validate --config /etc/caddy/Caddyfile)
+    validate=(dc exec -T -e "APP_DOMAIN=$(env_value APP_DOMAIN)" -e "DEMO_DOMAIN=$(env_value DEMO_DOMAIN)"
+      caddy caddy validate --config /etc/caddy/Caddyfile)
   else
     validate=(dc run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile)
   fi
