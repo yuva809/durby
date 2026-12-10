@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { TenantTransactionClient } from '../../platform/tenancy';
-import { FiscalSetupService } from './fiscal-setup.service';
+import { fiscalErrors, FiscalSetupService } from './fiscal-setup.service';
 import { FISKALY } from './fiscal.tokens';
 import {
   type FiskalyApi,
@@ -74,6 +74,27 @@ export class FiscalSigner {
         payload: asJson(input.schema),
       },
     });
+  }
+
+  /**
+   * The pending row of a sale, or null when the location's TSE was never switched on: a plain bill (ADR 0096). Once
+   * it was ready, a sale is always signed: a TSE or a key that went missing since refuses it, never skips signing.
+   * The schema is only built when there is something to sign.
+   */
+  async recordIfSwitchedOn(
+    tx: TenantTransactionClient,
+    input: Omit<Parameters<FiscalSigner['record']>[1], 'schema'> & {
+      schema: () => ReceiptSchema | OrderSchema;
+    },
+  ) {
+    const unit = await tx.fiscalUnit.findFirst({
+      where: { locationId: input.locationId },
+      select: { readyAt: true },
+    });
+    if (!unit?.readyAt) return null;
+    const row = await this.record(tx, { ...input, schema: input.schema() });
+    if (!row) throw fiscalErrors.notReady();
+    return row;
   }
 
   /** Signs a pending row at fiskaly and stores the answer. */

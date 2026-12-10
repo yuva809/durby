@@ -196,7 +196,8 @@ export const receiptSchema = z.object({
     z.object({ name: z.string(), quantity: z.int(), unitPrice: z.string(), total: z.string() }),
   ),
   payments: z.array(z.object({ method: z.enum(POS_PAYMENT_METHODS), amount: z.string() })),
-  /** The §6 KassenSichV fields; null while the TSE has not signed (then `tseFailed`). */
+  /** The §6 KassenSichV fields; null while the TSE has not signed (then `tseFailed`), and on a plain
+   * bill of a location without a TSE (ADR 0096). */
   tse: z
     .object({
       transactionNumber: z.int(),
@@ -322,5 +323,6 @@ export const FISCAL_ERROR_CODES = [
   'fiscal.voucher_expired',
   'fiscal.voucher_insufficient',
   'fiscal.voucher_used',
+  'fiscal.vat_rate_unsupported',
 ] as const;
 export type FiscalErrorCode = (typeof FISCAL_ERROR_CODES)[number];

@@ -319,19 +319,74 @@ describe('fiscal: orders and checkout', () => {
     expect(fiskaly.calls.length).toBe(before);
   });
 
-  it('refuses checkout without a ready TSE, with wrong amounts, and for waiters elsewhere', async () => {
+  it('bills without a TSE as a plain receipt, any VAT rate, and takes it back with a storno or refund', async () => {
     const r = await restaurant({ tse: false });
-    const checkId = await billedCheck(r);
-    expect(
-      (
+    await seed.as(r.org.id, (db) =>
+      db.product.update({ where: { id: r.soup }, data: { taxRate: '1' } }),
+    );
+    const pay = async () =>
+      receiptSchema.parse(
         (
           await post(r.owner, '/fiscal/checkout', {
             guestCheckId: checkId,
             payments: [{ method: 'cash', amount: '17.60' }],
-          }).expect(409)
-        ).body as { code: string }
-      ).code,
-    ).toBe('fiscal.not_ready');
+          }).expect(201)
+        ).body,
+      );
+    const checkId = await billedCheck(r);
+    const before = fiskaly.calls.length;
+    const receipt = await pay();
+    expect(receipt).toMatchObject({ gross: '17.60', tse: null, tseFailed: false });
+    expect(receipt.byTaxRate.map((x) => x.taxRate)).toEqual(['1.00', '19.00']);
+    const storno = receiptSchema.parse(
+      (
+        await post(r.owner, `/fiscal/receipts/${receipt.id}/cancel`, { reason: 'Wrong' }).expect(
+          201,
+        )
+      ).body,
+    );
+    expect(storno).toMatchObject({ gross: '-17.60', tse: null, tseFailed: false });
+    const again = await pay();
+    const refund = receiptSchema.parse(
+      (
+        await post(r.owner, `/fiscal/receipts/${again.id}/refund`, {
+          amounts: [{ taxRate: '19', gross: '1.00' }],
+          method: 'cash',
+          reason: 'Warm',
+        }).expect(201)
+      ).body,
+    );
+    expect(refund).toMatchObject({ gross: '-1.00', tse: null, tseFailed: false });
+    expect(fiskaly.calls.length).toBe(before);
+    expect(await seed.as(r.org.id, (db) => db.fiscalTransaction.count())).toBe(0);
+  });
+
+  it('never skips signing once the TSE was on, and refuses a VAT rate it cannot sign', async () => {
+    const r = await restaurant();
+    const checkId = await billedCheck(r);
+    const body = { guestCheckId: checkId, payments: [{ method: 'cash', amount: '17.60' }] };
+    const setState = (state: 'retired' | 'ready') =>
+      seed.as(r.org.id, (db) =>
+        db.fiscalUnit.updateMany({ where: { locationId: r.here }, data: { state } }),
+      );
+    await setState('retired');
+    expect((await post(r.owner, '/fiscal/checkout', body).expect(409)).body).toMatchObject({
+      code: 'fiscal.not_ready',
+    });
+    await setState('ready');
+    await post(r.owner, '/fiscal/checkout', body).expect(201);
+
+    const s = await restaurant();
+    await seed.as(s.org.id, (db) =>
+      db.product.update({ where: { id: s.soup }, data: { taxRate: '1' } }),
+    );
+    const odd = await billedCheck(s);
+    expect(
+      (await post(s.owner, '/fiscal/checkout', { ...body, guestCheckId: odd }).expect(422)).body,
+    ).toMatchObject({ code: 'fiscal.vat_rate_unsupported', details: { taxRate: '1.00' } });
+  });
+
+  it('refuses checkout with wrong amounts, and for waiters elsewhere', async () => {
     const s = await restaurant();
     const other = await billedCheck(s);
     const short = await post(s.owner, '/fiscal/checkout', {
