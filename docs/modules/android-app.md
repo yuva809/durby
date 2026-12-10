@@ -297,7 +297,7 @@ Ready when the till is on the same network.
   `update.download`, `update.none`); the notice says to try later.
 - Permission `REQUEST_INSTALL_PACKAGES`. Android itself refuses an update signed with another key.
 - **Hosting:** Caddy serves `/downloads/android/*` read-only from `downloads/android/` next to
-  `docker-compose.staging.yml` (`/opt/durby/downloads/android/`), `latest.json` with `Cache-Control: no-cache`. No
+  `docker-compose.yml` (`/opt/durby/downloads/android/`), `latest.json` with `Cache-Control: no-cache`. No
   listing.
 - **Publishing:** raise `versionCode`/`versionName` in `app/build.gradle.kts`, run
   `apps/android/scripts/publish-update.sh` (signed release build, `release/downloads/durby-<version>.apk` and

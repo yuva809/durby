@@ -218,6 +218,7 @@
   "orders.requestForm.branchOnly": "Anforderungen senden die Filialen. Sie geben sie im Bestellverlauf frei.",
   "orders.requestForm.empty": "Keine passenden Artikel.",
   "orders.requestForm.quantityInvalid": "Mengen über 0, mit bis zu 3 Nachkommastellen.",
+  "orders.requestForm.tooManyItems": "Eine Anforderung fasst höchstens {max} Artikel; diese hat {count}. Entfernen Sie einige und senden Sie sie in einer zweiten Anforderung.",
   "orders.requestForm.none": "Geben Sie für mindestens einen Artikel eine Menge ein.",
   "orders.requestsPage.intro": "Anforderungen der Filialen, von der Genehmigung bis zur Lieferung.",
   "orders.requestsPage.newRequest": "Ware anfordern",
