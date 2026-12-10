@@ -25,6 +25,7 @@ import {
 import type { LabelKey } from '@durby/i18n';
 import {
   ArrowLeft,
+  Banknote,
   Check,
   ChefHat,
   Minus,
@@ -458,6 +459,29 @@ function TableOrder({
     }
   }
 
+  // Pay (pos.payAtTable): bills what is unbilled, then opens the pay form; with all billed, the newest unpaid check.
+  async function payNow(order: Order) {
+    setError(null);
+    setBilling(true);
+    try {
+      if (order.status === 'open' && order.unbilled !== '0.00') {
+        const bill = await createBill(store, billKey, { orderIds: [order.id] });
+        if (!bill.ok) {
+          setError(t(errorLabel(bill.code)));
+          return;
+        }
+        reload();
+        const first = bill.data?.checks[0];
+        if (first) setPayingCheckId(first.id);
+        return;
+      }
+      const unpaid = latestChecks(order).find((c) => !c.receiptId);
+      if (unpaid) setPayingCheckId(unpaid.id);
+    } finally {
+      setBilling(false);
+    }
+  }
+
   /** `sent`: right after a send or void, when items that went straight to the bill don't print. */
   const printTickets = (order: Order, ticketIds: readonly string[], sent = false) => {
     const tickets = order.tickets.filter((x) => ticketIds.includes(x.id) && !(sent && x.direct));
@@ -539,7 +563,7 @@ function TableOrder({
 
   return (
     <Loaded resource={view} reload={reload}>
-      {({ table, order, processing }) => {
+      {({ table, order, processing, payAtTable }) => {
         const bill = order ? billLines(order) : [];
         const labels = sendLabels(cart, processing);
         const sendAction =
@@ -576,6 +600,18 @@ function TableOrder({
                   testId: 'print-order',
                   icon: <Printer aria-hidden />,
                 }
+            : null;
+        // Pay at the table (pos.payAtTable): while something is unbilled or a check is still unpaid.
+        const payAction =
+          payAtTable &&
+          access.canPrintBill &&
+          order &&
+          order.totals.itemCount > 0 &&
+          (order.unbilled !== '0.00' || latestChecks(order).some((c) => !c.receiptId))
+            ? {
+                label: `${t('pos.order.payNow')} · ${money(order.unbilled !== '0.00' ? order.unbilled : (latestChecks(order).find((c) => !c.receiptId)?.gross ?? '0.00'))}`,
+                run: () => void payNow(order),
+              }
             : null;
         const barAction = sendAction ?? printAction;
 
@@ -689,6 +725,7 @@ function TableOrder({
                       order={order}
                       onReprint={(id) => void printCheck(id)}
                       onPay={setPayingCheckId}
+                      canPay={payAtTable}
                     />
                   )}
                   {order && order.tickets.length > 0 && (
@@ -700,7 +737,7 @@ function TableOrder({
                     />
                   )}
                 </div>
-                {(sendAction || printAction || error) && (
+                {(sendAction || printAction || payAction || error) && (
                   <div
                     className="hidden shrink-0 flex-col gap-2 border-t border-border pt-3 lg:flex"
                     data-testid="order-panel-actions"
@@ -730,6 +767,17 @@ function TableOrder({
                         {printAction.label}
                       </Button>
                     )}
+                    {payAction && !sendAction && (
+                      <Button
+                        className="min-h-12 gap-2 text-base"
+                        disabled={billing}
+                        onClick={payAction.run}
+                        data-testid="pay-now"
+                      >
+                        <Banknote aria-hidden />
+                        {payAction.label}
+                      </Button>
+                    )}
                   </div>
                 )}
               </aside>
@@ -754,6 +802,17 @@ function TableOrder({
                   {barAction.icon}
                   {barAction.short}
                 </Button>
+                {payAction && !sendAction && (
+                  <Button
+                    className="min-h-12 gap-2"
+                    disabled={billing}
+                    onClick={payAction.run}
+                    data-testid="pay-now-bar"
+                  >
+                    <Banknote aria-hidden />
+                    {t('pos.order.payNow')}
+                  </Button>
+                )}
               </div>
             )}
             {access.canPrintBill && (
@@ -823,10 +882,13 @@ function OrderBills({
   order,
   onReprint,
   onPay,
+  canPay,
 }: {
   order: Order;
   onReprint: (checkId: string) => void;
   onPay: (checkId: string) => void;
+  /** pos.payAtTable: Pay per check; off, only a paid check's Receipt. */
+  canPay: boolean;
 }) {
   const t = useT();
   const money = useMoney();
@@ -856,7 +918,7 @@ function OrderBills({
                 {bill.cancelled && <Badge>{t('pos.order.billCancelled')}</Badge>}
                 <span className="tabular-nums">{money(check.gross)}</span>
                 {check.receiptId && <Badge data-testid="check-paid">{t('pos.order.paid')}</Badge>}
-                {!bill.cancelled && (
+                {!bill.cancelled && (canPay || check.receiptId) && (
                   <Button
                     variant="outline"
                     className="h-8 px-2"

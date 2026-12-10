@@ -1,20 +1,22 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  type LivePlansQuery,
+  type LivePlansResponse,
   type ReservationsFloorQuery,
   type ReservationsFloorResponse,
   type SettingKey,
   type SettingValue,
   zonedDayBounds,
-  zonedParts,
 } from '@durby/shared';
 import { Clock } from '../../platform/auth';
 import { type ResolvedSettings, SettingsService } from '../../platform/config/settings';
-import { AccessService } from '../../platform/rbac';
+import { AccessService, MemberNames } from '../../platform/rbac';
 import { TENANT_PRISMA, type TenantPrismaClient } from '../../platform/tenancy';
 import { PosFloorReader } from '../pos';
 import { serviceWindows } from './availability/engine';
 import { BLOCKING_STATUSES } from './bookings/bookings.service';
-import { deriveFloor } from './floor/derive';
+import { deriveFloor, firstName } from './floor/derive';
+import { serviceDayBounds, serviceDayOf } from './floor/service-day';
 import { readableLocation } from './setup/table-rules.service';
 
 /**
@@ -32,6 +34,7 @@ export class FloorService {
     private readonly settings: SettingsService,
     private readonly pos: PosFloorReader,
     private readonly clock: Clock,
+    private readonly names: MemberNames,
   ) {}
 
   floor(query: ReservationsFloorQuery): Promise<ReservationsFloorResponse> {
@@ -50,18 +53,21 @@ export class FloorService {
           serviceHours: setting(resolved, 'reservations.serviceHours'),
         };
 
-        // The moment: now, `at`, or a date (today = now; another day = its first service window).
-        const today = zonedParts(now, timeZone).date;
+        // The moment: now, `at`, or a date (today = now; another day = its first service window). Days are service
+        // days: a window past midnight belongs to the day it starts, so Now at 00:30 inside last night's 18:00–02:00
+        // service is still last night, live, with its guests in the room (Host map).
+        const today = serviceDayOf(now, timeZone, hours).date;
         let at = now;
         if (query.at) at = new Date(query.at);
-        const date = query.at ? zonedParts(at, timeZone).date : (query.date ?? today);
+        const date = query.at ? serviceDayOf(at, timeZone, hours).date : (query.date ?? today);
         const windows = serviceWindows({ date, timeZone, settings: hours });
         if (!query.at && date !== today) {
           at = new Date(windows[0]?.start ?? zonedDayBounds(date, timeZone).start.getTime());
         }
         const live = date === today;
 
-        const day = zonedDayBounds(date, timeZone);
+        // The service day's bookings: after midnight up to the end of its last window, not those of the night before.
+        const day = serviceDayBounds(date, timeZone, hours);
         const [tables, rules, bookings, openOrders] = [
           await this.pos.tablesAt(locationId, tx),
           await tx.reservationTableRule.findMany({
@@ -91,6 +97,11 @@ export class FloorService {
         ];
 
         const modeOf = new Map(rules.map((r) => [r.tableId, r.bookingMode]));
+        // The waiter's first name only (the bill prints the whole name); the order itself stays in pos.
+        const waiters = await this.names.forUsers(
+          tx,
+          openOrders.map((o) => o.openedByUserId),
+        );
         const states = deriveFloor({
           at,
           now,
@@ -115,7 +126,12 @@ export class FloorService {
             tableIds: b.tables.map((t) => t.tableId),
             guestName: b.guest.name,
           })),
-          openOrders,
+          openOrders: openOrders.map((o) => ({
+            tableId: o.tableId,
+            openedAt: o.openedAt,
+            covers: o.covers,
+            servedBy: firstName(waiters.get(o.openedByUserId)),
+          })),
         });
 
         return {
@@ -151,11 +167,27 @@ export class FloorService {
           live,
           timeZone,
           horizonMinutes: setting(resolved, 'reservations.floorHorizonMinutes'),
+          slotIntervalMinutes: setting(resolved, 'reservations.slotIntervalMinutes'),
           serviceWindows: windows.map((w) => ({
             start: new Date(w.start).toISOString(),
             end: new Date(w.end).toISOString(),
           })),
         };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  /**
+   * The location's published floor plans for the host map (docs/modules/reservations.md → Host map): layout only,
+   * through pos's read port, on the booking key. Host holds no pos order key and gets no order data here.
+   */
+  plans(query: LivePlansQuery): Promise<LivePlansResponse> {
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+        await readableLocation(tx, this.access, query.locationId);
+        return { data: await this.pos.livePlans(query.locationId, tx) };
       },
       { isolationLevel: 'RepeatableRead' },
     );

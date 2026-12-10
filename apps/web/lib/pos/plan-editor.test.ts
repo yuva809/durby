@@ -206,4 +206,26 @@ describe('floor plan editor', () => {
     const renamed = [{ id: id(1), name: 'T2' }];
     expect(withExisting(LAYOUT, renamed)).toBe(LAYOUT);
   });
+
+  it('keeps a version 2 layout and its rotations through every edit (C0 reads them, it does not draw them)', () => {
+    const v2: FloorPlanLayout = {
+      ...LAYOUT,
+      schemaVersion: 2,
+      tables: LAYOUT.tables.map((t, i) => (i === 0 ? { ...t, rotation: 90 } : t)),
+      pieces: LAYOUT.pieces.map((p) => ({ ...p, y: 200, rotation: 90 })),
+    };
+    const state = run(
+      initialEditor(v2),
+      place('t-1', { x: 200 }),
+      { type: 'addPiece', kind: 'bar' },
+      { type: 'rename', key: 't-2', create: { name: 'Window' } },
+      { type: 'room', room: { width: 1000, height: 800 } },
+      { type: 'undo' },
+      { type: 'redo' },
+    );
+    expect(state.layout.schemaVersion).toBe(2);
+    expect(state.layout.tables.map((t) => t.rotation)).toEqual([90, undefined]);
+    expect(state.layout.pieces[0]!.rotation).toBe(90);
+    expect(withoutGone(state.layout, new Set()).schemaVersion).toBe(2);
+  });
 });

@@ -73,7 +73,8 @@ build api-migrate apps/api/Dockerfile migrate
 build web apps/web/Dockerfile runtime
 
 # 3. Server config from the same commit, as the workflow's "Upload server config" step.
-tar -C "$SRC/infra/staging" -c docker-compose.staging.yml caddy postgres-init bin | tar -C "$DEPLOY_DIR" -x
+tar -C "$SRC/infra/server" -c docker-compose.yml caddy postgres-init bin | tar -C "$DEPLOY_DIR" -x
+rm -f "$DEPLOY_DIR/docker-compose.staging.yml" # the name before 2026-12-10
 
 # 4. Roll out (migrations, health checks, rollback on failure, image cleanup).
 exec "$DEPLOY_DIR/bin/deploy.sh" "$sha"

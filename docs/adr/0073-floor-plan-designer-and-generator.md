@@ -1,7 +1,7 @@
 # ADR 0073: Floor plan designer and generator
 
 - Status: accepted (2026-11-20, amended 2026-11-24 before any code: decisions 2, 3, 4, 6 and 10; amended 2026-12-08:
-  decision 11, phones)
+  decision 11, phones; amended 2026-12-09: decision 11, host map)
 - Date: 2026-11-20
 - Step: table management, floor plan (builds on areas and floor positions, [pos](../modules/pos.md) → Areas, and
   [ADR 0069](0069-table-management-placements-moves-merges.md)). Uses `pos.tables.read`, `.create`, `.edit` and
@@ -36,6 +36,22 @@ plain grid on Service; `dining_tables.floor_x` / `floor_y` are read by the table
 6. **Designer behaviour**: drag, resize, snap to a 10-unit grid, add and delete pieces, take a table off the plan (it
    stays a table), exact values and keyboard, undo and redo. Saved versions are the history beyond that.
 7. **No rotation in version one.** Rectangular tables keep the long-table shape, and rotation is a later decision.
+   **Amended 2026-12-09 (rotation, layout schema version 2):** tables and pieces may stand at an angle.
+   - **What rotation means:** `rotation` is whole degrees clockwise around the item's centre, 0–359 (360 is stored as 0;
+     negative or decimal values are refused). `x`, `y`, `width` and `height` stay the **unrotated** box, so its corner
+     may lie outside the room; what must lie inside is the rotated item (its bounding box). Chairs are drawn from the
+     table's seats and shape, never stored.
+   - **Versions inside the JSON, no migration:** a layout with rotation carries `schemaVersion: 2`. A layout without
+     `schemaVersion` is version 1: exactly the old shape, no `rotation` anywhere (a rotation in it is refused), read as
+     every item at 0°. Stored rows are never rewritten: the api stores and serves a layout as it was sent, so a version
+     written before keeps its bytes and its history. Code reads an item's angle as `rotation ?? 0`.
+   - **Release order (rollbacks and open tablets):** older images and bundles parse layouts strictly and would refuse
+     version 2, and service and host tablets can run an old bundle for hours. So it ships in two releases:
+     1. **C0, reader only** (api and web): every parser of layouts accepts version 2 and rotation; nothing writes it.
+        C0 goes `development` → `main` as its own release.
+     2. **C, the writer** (rotate in the designer, rotated drawing, chairs) is merged into `development` only once C0 has
+        been in production for about a day, so no running image or open bundle is older than C0. A rollback of C then
+        lands on C0, which still reads every saved plan.
 8. **Permissions**: viewing a plan needs `pos.tables.read` (on Service `pos.orders.read`); saving, restoring and publishing
    need `pos.tables.edit`, and publishing new tables also `pos.tables.create`, at the area's location.
 9. **Audit**: `pos.floor_plan.saved`, `pos.floor_plan.restored`, `pos.floor_plan.published`, with the area, the version
@@ -59,6 +75,10 @@ plain grid on Service; `dining_tables.floor_x` / `floor_y` are read by the table
     - Under 56 px on screen a table shows its name, its state's colour and the ready bell; larger, also minutes, bill and
       next booking.
     - Zoom is per area and not kept in the address; a newly published version starts again at fit.
+      **Amended 2026-12-09 (host map):** `/host` shows the same live plans through the same `ZoomablePlan`, each table in
+      its booking state ([reservations](../modules/reservations.md) → Host map). Host holds no pos order key, so the plans
+      come from `GET /reservations/floor/plans` on `reservations.bookings.read`, through pos's read port
+      (`PosFloorReader.livePlans`): layout only, never order data. pos still knows nothing of bookings.
 
 ## Consequences
 

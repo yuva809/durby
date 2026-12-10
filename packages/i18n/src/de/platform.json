@@ -1172,5 +1172,7 @@
   "platform.audit.fields.businessDate": "Geschäftstag",
   "platform.audit.fields.receiptCount": "Belege",
   "platform.audit.fields.from": "Von",
-  "platform.audit.fields.to": "Bis"
+  "platform.audit.fields.to": "Bis",
+  "platform.settings.posPayAtTable.name": "Am Tisch bezahlen",
+  "platform.settings.posPayAtTable.description": "Kellner kassieren in der Bestellansicht und drucken dort den TSE-Beleg. Aus: Bezahlen nur an der Kasse."
 }

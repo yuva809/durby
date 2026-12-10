@@ -6,23 +6,23 @@
 
 ## Decisions (2026-10-31)
 
-| #   | Decision                                                                                                                                                                                                                                                                                                                                 |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Q1  | Public page at `/b/{slug}` on the partner domain. The server resolves the slug and sets the tenant context; a client-sent organization id is never trusted. Public routes are rate-limited and carry a honeypot field. Needs an ADR amending hard rule 1 (R2.1).                                                                         |
-| Q2  | Audit gets a `guest` actor kind for online and self-service actions.                                                                                                                                                                                                                                                                     |
-| Q3  | Seating does **not** open an empty pos order. No `reservations → pos` consumer.                                                                                                                                                                                                                                                          |
-| Q4  | Realtime is SSE over `fetch` streaming + Redis pub/sub with polling as fallback; it ships after R1 (step RT.1) and never blocks it.                                                                                                                                                                                                      |
-| Q5  | Tables are read through a pos read port (`PosFloorReader`); no floor module split.                                                                                                                                                                                                                                                       |
-| Q6  | Two feature keys: `reservations` (staff/host) and `reservations.online` (widget), both in the `full` plan only (amended 2026-10-31: "Growth"/"Pro" don't exist). A standalone add-on is an [open question](#open-questions).                                                                                                             |
-| Q7  | `pos_orders.covers` (nullable). The web pre-fills it from the seated reservation when the waiter opens the table (frontend composition; pos never reads reservations).                                                                                                                                                                   |
-| Q8  | Guest retention is per organization (`reservations.guestRetentionMonths`), default 12 months after the guest's last visit.                                                                                                                                                                                                               |
-| Q9  | Guest notices by email or in person for the MVP, behind a `GuestNotifier` channel interface (SMS later as another channel).                                                                                                                                                                                                              |
-| G1  | Seating a walk-in from the host screen creates a reservation (source `walk_in`). Availability treats tables with an open pos order as occupied now (via `PosFloorReader`).                                                                                                                                                               |
-| G2  | A `seated` booking keeps blocking its table past its planned end until finished / `pos.order.closed` (availability + write check, see [Overrun](#overrun)).                                                                                                                                                                              |
-| G3  | Opening hours are platform settings added in **R0** (`openingHours`, `closedDates`); `reservations.serviceHours` only narrows them.                                                                                                                                                                                                      |
-| G4  | `btree_gist`: `durby_migrator` owns the database and the extension is trusted, so the migration's `CREATE EXTENSION IF NOT EXISTS` works without a superuser. Verified locally (PG 18, same role setup as staging); the staging check is the first task of R1.3. Fallback: create it once as superuser in `infra/staging/postgres-init`. |
-| G5  | **pos never imports reservations.** The `/host` screen and the `/service` floor are composed in the web app from both APIs.                                                                                                                                                                                                              |
-| G6  | R1 `/host` ships on 30 s polling. SSE (RT.1) needs proxy buffering off (Caddy `flush_interval -1` on the stream route) and a heartbeat comment every 15 s.                                                                                                                                                                               |
+| #   | Decision                                                                                                                                                                                                                                                                                                                                |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q1  | Public page at `/b/{slug}` on the partner domain. The server resolves the slug and sets the tenant context; a client-sent organization id is never trusted. Public routes are rate-limited and carry a honeypot field. Needs an ADR amending hard rule 1 (R2.1).                                                                        |
+| Q2  | Audit gets a `guest` actor kind for online and self-service actions.                                                                                                                                                                                                                                                                    |
+| Q3  | Seating does **not** open an empty pos order. No `reservations → pos` consumer.                                                                                                                                                                                                                                                         |
+| Q4  | Realtime is SSE over `fetch` streaming + Redis pub/sub with polling as fallback; it ships after R1 (step RT.1) and never blocks it.                                                                                                                                                                                                     |
+| Q5  | Tables are read through a pos read port (`PosFloorReader`); no floor module split.                                                                                                                                                                                                                                                      |
+| Q6  | Two feature keys: `reservations` (staff/host) and `reservations.online` (widget), both in the `full` plan only (amended 2026-10-31: "Growth"/"Pro" don't exist). A standalone add-on is an [open question](#open-questions).                                                                                                            |
+| Q7  | `pos_orders.covers` (nullable). The web pre-fills it from the seated reservation when the waiter opens the table (frontend composition; pos never reads reservations).                                                                                                                                                                  |
+| Q8  | Guest retention is per organization (`reservations.guestRetentionMonths`), default 12 months after the guest's last visit.                                                                                                                                                                                                              |
+| Q9  | Guest notices by email or in person for the MVP, behind a `GuestNotifier` channel interface (SMS later as another channel).                                                                                                                                                                                                             |
+| G1  | Seating a walk-in from the host screen creates a reservation (source `walk_in`). Availability treats tables with an open pos order as occupied now (via `PosFloorReader`).                                                                                                                                                              |
+| G2  | A `seated` booking keeps blocking its table past its planned end until finished / `pos.order.closed` (availability + write check, see [Overrun](#overrun)).                                                                                                                                                                             |
+| G3  | Opening hours are platform settings added in **R0** (`openingHours`, `closedDates`); `reservations.serviceHours` only narrows them.                                                                                                                                                                                                     |
+| G4  | `btree_gist`: `durby_migrator` owns the database and the extension is trusted, so the migration's `CREATE EXTENSION IF NOT EXISTS` works without a superuser. Verified locally (PG 18, same role setup as staging); the staging check is the first task of R1.3. Fallback: create it once as superuser in `infra/server/postgres-init`. |
+| G5  | **pos never imports reservations.** The `/host` screen and the `/service` floor are composed in the web app from both APIs.                                                                                                                                                                                                             |
+| G6  | R1 `/host` ships on 30 s polling. SSE (RT.1) needs proxy buffering off (Caddy `flush_interval -1` on the stream route) and a heartbeat comment every 15 s.                                                                                                                                                                              |
 
 Restaurants take table bookings (by staff now, online later), run the door from a host screen and hand seated
 parties to table service (`pos`). Code (planned): `apps/api/src/modules/reservations/`. Domain logic is modelled on
@@ -486,8 +486,13 @@ blocking bookings, open orders), so a request takes 2 transactions (guards + flo
 **Which moment (R1.8a).** No `at` and no `date` → now. `at` → that instant. `date` → today's date means now; another
 date means the start of its first service window (opening hours narrowed by `reservations.serviceHours`, as in the
 engine), or the start of the day when it has none. The response echoes `at`, the local `date`, `live` and the date's
-`serviceWindows` (the time selector on `/host` offers those). **Live** means the local date of `at` is today at the
-location: only then do open pos orders, overrun and `arriving` count. Another day shows **bookings only** (a plan of
+`serviceWindows` (the time selector on `/host` offers those) and `slotIntervalMinutes` (the host map's time step). Days
+are **service days** (`floor/service-day.ts`, 2026-12-09): a window past midnight belongs to the day it starts, as in
+the engine. So now or an `at` at 00:30 inside yesterday's 18:00–02:00 window is still **yesterday's** service (a late
+venue's host still sees the guests in the room); with no such window it is the new day. A service day's bookings run
+from the end of the day before's late window (if it passed midnight) to the end of its own last window, so each
+booking belongs to exactly one day; `GET /reservations?date=` uses the same bounds. **Live** means that date is today's
+service day at the location: only then do open pos orders, overrun and `arriving` count. Another day shows **bookings only** (a plan of
 the day): no open orders, no overrun, an `arrived` booking reads as `reserved`.
 
 | State           | When (first that applies)                                                                                        |
@@ -501,13 +506,17 @@ the day): no open orders, no overrun, an `arrived` booking reads as `reserved`.
 Each table also carries:
 
 - `current`: what the state comes from (`occupied`, `arriving`, `reserved`): `{ reservationId | null, partySize |
-null, guestName | null, since, until | null }`. An open order has no reservation (`partySize` = its covers, `since` =
-  opened); a seated booking with an open order counts once, as the booking.
+null, guestName | null, since, until | null, servedBy | null }`. An open order has no reservation (`partySize` = its
+  covers, `since` = opened, `until` = its turn end, at least the rolling window); a seated booking with an open order
+  counts once, as the booking. An open order's turn is `reservations.turnTimes` for its covers, or for the table's
+  seats when the till recorded none. `servedBy` (live): the first word of the display name of whoever opened the
+  table's open order (the waiter), through the platform's `MemberNames`; pos's read port gives only the user id.
+  It is shown on walk-ins and on seated bookings alike; nothing else of the order reaches the floor.
 - `next`: the earliest other blocking booking on the table that hasn't ended at `at`:
   `{ reservationId, startsAt, partySize, guestName, tableStillOccupied }`. `tableStillOccupied` (live only) is the
   Overrun flag: the table is `occupied` by something else (an overrunning party, a till order without a booking) whose
   occupancy reaches past `next.startsAt`, so the host moves that booking.
-- `overrun` (live): a seated party is past its `ends_at`.
+- `overrun` (live): a seated party is past its `ends_at`, or a till order without a booking is past its turn end.
 - `occupied`, `occupiedSince`, `covers` (R1.1 fields): `state === 'occupied'`, `current.since`, the order's covers
   or the seated party size.
 
@@ -634,7 +643,7 @@ Staff (R1). Location-scoped keys are checked at the reservation's / table's loca
 | `POST /reservations/combinations`         | `reservations.setup.manage`    | `completion: 'transaction'` | `{ locationId, name, tableIds (2–8, same location), minParty, maxParty, onlineBookable? }`                                 |
 | `PATCH /reservations/combinations/:id`    | `reservations.setup.manage`    | response                    | same fields, `archived?`                                                                                                   |
 | `GET /reservations/availability`          | `reservations.bookings.read`   |                             | `?locationId=&date=YYYY-MM-DD&partySize=&excludeReservationId=`                                                            |
-| `GET /reservations`                       | `reservations.bookings.read`   |                             | `?locationId=&date=` (local day) or `from=&to=`; `status=`                                                                 |
+| `GET /reservations`                       | `reservations.bookings.read`   |                             | `?locationId=&date=` (service day: Derived floor state) or `from=&to=`; `status=`                                          |
 | `GET /reservations/:id`                   | `reservations.bookings.read`   |                             | includes status history                                                                                                    |
 | `POST /reservations`                      | `reservations.bookings.manage` | `completion: 'transaction'` | `{ locationId, startsAt, partySize, tableIds?, guest: { name, email?, phone?, locale? }, guestNote?, staffNote?, force? }` |
 | `PATCH /reservations/:id`                 | `reservations.bookings.manage` | response                    | `{ startsAt?, endsAt?, partySize?, tableIds?, guest?, guestNote?, staffNote? }`                                            |
@@ -650,6 +659,7 @@ Staff (R1). Location-scoped keys are checked at the reservation's / table's loca
 | `POST /reservations/walk-ins`             | `reservations.bookings.manage` | `completion: 'transaction'` | `{ locationId, partySize, tableIds, name?, endsAt? }` → `seated`, source `walk_in`                                         |
 | `POST /reservations/guests/:id/anonymise` | `reservations.setup.manage`    | `completion: 'transaction'` | erasure on request (R1.9, GDPR below): `{ id, anonymisedAt }`; again on an anonymised guest: 200, nothing written          |
 | `GET /reservations/floor`                 | `reservations.bookings.read`   |                             | `?locationId=` (required) `&at=` or `&date=`: the derived floor (Derived floor state, R1.8a); polled every 30 s in R1      |
+| `GET /reservations/floor/plans`           | `reservations.bookings.read`   |                             | `?locationId=`: the published floor plan per area, layout only (Host map), through `PosFloorReader.livePlans`              |
 | `GET /reservations/stream`                | `reservations.bookings.read`   |                             | `?locationId=`: server-sent events, topic `reservations` (RT.1, ADR 0044)                                                  |
 
 pos changes (R0.4–R0.5, in pos.md): `pos_orders.covers int NULL CHECK (covers BETWEEN 1 AND 100)`;
@@ -1069,6 +1079,40 @@ drawer come later):
 - **Refresh:** both lists every 30 s while visible and after each own action.
 - API additions for the screen: the floor response carries the location's `timeZone`; `lastChange` carries `fromStatus`
   and `undoesId` (whether it can be undone).
+
+### Host map (2026-12-09, [ADR 0073](../adr/0073-floor-plan-designer-and-generator.md) decision 11)
+
+`/host` shows each area's published floor plan, every table drawn where it stands and coloured by its floor state, like
+`/service` ([pos](pos.md) → Web). **Plan / List** switch in the address (`?view=list` = the tile grid of R1.8b).
+
+- **Data:** `GET /reservations/floor/plans?locationId=` (layout only, on `reservations.bookings.read`: Host holds no
+  pos order key, so it can't call `GET /pos/floor/plans`) and the floor (`GET /reservations/floor`). Nothing new is
+  stored. One drawing path: `ZoomablePlan` (pinch, pan, fit, 44 px tap targets, detail under 56 px), as on `/service`;
+  live updates reload the floor without resetting the zoom.
+- **States** (colour is never the only signal; each has an icon, and some a border or pattern; a legend lists them):
+  Free · Reserved soon (`floorHorizonMinutes`) · **Due now** (`reserved`: the booking started, the guest isn't here) ·
+  Arriving · Seated (`occupied`) · Running over (`overrun`, striped) · Unavailable (on the plan but not in service:
+  hatched). A table held by a till order without a booking reads **"Walk-in · since 13:05"** with the minutes seated,
+  and "Expected until 14:35" or **Running over** past its turn (tile, the map's full detail and the panel): never
+  amounts or items. The panel also says **"Served by Anna"** when the table has an open order whose waiter has a name.
+  Small tables show name, state colour and icon; larger ones also guest, time and party.
+- **Time view:** **Now** (default) or a slider over the rest of today's service windows, in `slotIntervalMinutes` steps,
+  including windows past midnight. The chosen moment is `?at=` (an ISO instant); labels and steps use the location's
+  `timeZone`, never the browser's. After midnight during a late service, Now and Today are still that service's day
+  (the floor's `date`), and Next day is the calendar day after it. Another day keeps its time selector.
+- **Table panel** (a sheet: bottom on phones, side from `md`): the current and next booking (name, party, time, notes,
+  the other tables of a joined booking) with the existing actions: Arrive, Seat, Finish (frees the table), No-show, Move
+  tables, and Seat walk-in on a free table. **Away from Now**, actions are off and the panel says "Viewing 21:30 —
+  actions available at Now".
+- **Party fit:** selecting a booking (timeline or panel) highlights the tables that fit: seats ≥ party, not walk-in
+  only, and free for the booking's whole turn: from its start to its planned end (`endsAt`, set from
+  `reservations.turnTimes`) no other blocking booking overlaps (one ending exactly at the start is fine), and no till
+  order or seated party is expected to hold the table past the start. The smallest fitting tables are marked best.
+- **Joined tables:** every table of a booking shows its state and a "+T5" badge; tapping any opens the same booking.
+- **Later (B2):** assigning a booking by tapping a table, blocking a table for a time, **linking a walk-in on the till
+  to a booking or giving it a guest name and party size** (the engine refuses a table with an open order today, and
+  the till finishes only a booking whose order opened near its start: both need "this order is this party's"), lines
+  between joined tables and combination suggestions in the party fit.
 
 - **`/service` floor (pos)** adds reservation badges and the "occupied by booking" state by also calling
   `GET /reservations/floor` (only with the feature and `reservations.bookings.read`); the till pre-fills `covers`

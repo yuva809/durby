@@ -1,7 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
+  diningAreaSchema,
   diningTableSchema,
+  livePlansResponseSchema,
   productCategorySchema,
   productSchema,
   reservationSchema,
@@ -151,7 +153,7 @@ describe('GET /reservations/floor', () => {
     };
     await act(b.t3.id, 'seat');
     await act(b.t4.id, 'arrive');
-    return { org, owner, here, there, t, b };
+    return { org, owner, here, there, t, b, soup: soup.id };
   }
 
   const floorOf = async (m: Member, query: string) => {
@@ -223,6 +225,63 @@ describe('GET /reservations/floor', () => {
       'state',
       'walkInOnly',
     ]);
+  });
+
+  it('gives Host the walk-in time, turn and the waiter first name, still without order data', async () => {
+    const r = await restaurant();
+    const host = await member(r.org, 'host');
+    // A waiter with a full name opens orders on T6 (no covers recorded) and on T3 (Klein's seated party).
+    const userId = await seed.user();
+    await seed.member(r.org.id, userId, r.org.roles.waiter, { displayName: 'Anna Maria Okonkwo' });
+    const waiter = { userId, orgId: r.org.id };
+    for (const table of [r.t.T6, r.t.T3]) {
+      const res = await send(waiter, 'post', `/pos/tables/${table}/tickets`, {
+        lines: [{ productId: r.soup, quantity: 2 }],
+      });
+      expect(res.status).toBe(201);
+    }
+
+    const floor = await floorOf(host, `locationId=${r.here}`);
+    const t = byName(floor.data);
+    // pos stamps the opening with the database's clock, hours before this test's 19:00: past the turn time.
+    const since = Date.parse(t.T6!.current!.since);
+    expect(t.T6).toMatchObject({ state: 'occupied', overrun: true, covers: null });
+    // Past its turn (by T6's 4 seats, no covers; derive.spec.ts checks the band): held through the rolling window.
+    expect(Date.parse(t.T6!.current!.until!)).toBeGreaterThan(Date.parse(floor.at));
+    expect(since).toBeLessThan(Date.parse(floor.at));
+    expect(t.T6!.current).toMatchObject({ reservationId: null, guestName: null, servedBy: 'Anna' });
+    // A seated booking with an open order shows its waiter too; T1's order (opened by the owner, no name) none.
+    expect(t.T3!.current).toMatchObject({ reservationId: r.b.t3.id, servedBy: 'Anna' });
+    expect(t.T1!.current?.servedBy).toBeNull();
+    // Still no product, price, line, order or total data, and not the waiter's full name.
+    expect(Object.keys(t.T6!.current!).sort()).toEqual([
+      'guestName',
+      'partySize',
+      'reservationId',
+      'servedBy',
+      'since',
+      'until',
+    ]);
+    const text = JSON.stringify(floor);
+    for (const leak of [
+      'Soup',
+      '6.90',
+      '13.80',
+      'gross',
+      'net',
+      'total',
+      'lines',
+      'quantity',
+      'product',
+      'price',
+      'orderId',
+      'number',
+      'ticket',
+      'Okonkwo',
+      'Maria',
+    ]) {
+      expect(text).not.toContain(leak);
+    }
   });
 
   it('keeps an overrunning party on its table and flags the booking due next', async () => {
@@ -379,5 +438,207 @@ describe('GET /reservations/floor', () => {
     const ids = own.data.flatMap((x) => [x.current?.reservationId, x.next?.reservationId]);
     expect(ids).not.toContain(a.b.t2.id);
     expect(byName(own.data).T2!.next?.reservationId).toBe(b.b.t2.id);
+  });
+
+  describe('the host map', () => {
+    /** The dining room's plan with T1 (the till order) and T2, published. */
+    async function withPlan() {
+      const r = await restaurant();
+      const area = diningAreaSchema.parse(
+        (await send(r.owner, 'post', '/pos/areas', { locationId: r.here, name: 'Dining room' }))
+          .body,
+      ).id;
+      for (const name of ['T1', 'T2'] as const) {
+        expect(
+          (await send(r.owner, 'patch', `/pos/tables/${r.t[name]}`, { areaId: area })).status,
+        ).toBe(200);
+      }
+      const box = (n: number, tableId: string) => ({
+        key: `t-${n}`,
+        x: n * 200,
+        y: 100,
+        width: 120,
+        height: 120,
+        tableId,
+        create: null,
+      });
+      const layout = {
+        room: { width: 1000, height: 600 },
+        tables: [box(1, r.t.T1!), box(2, r.t.T2!)],
+        pieces: [],
+      };
+      const saved = await send(r.owner, 'post', `/pos/areas/${area}/floor-plan/versions`, {
+        baseVersion: 0,
+        layout,
+      });
+      expect(saved.status).toBe(201);
+      const published = await send(r.owner, 'post', `/pos/areas/${area}/floor-plan/publish`, {
+        version: 1,
+      });
+      expect(published.status).toBe(201);
+      return { ...r, area, layout };
+    }
+
+    it('gives Host the published layout and nothing about the till order on T1', async () => {
+      const r = await withPlan();
+      const host = await member(r.org, 'host');
+      // Host holds no pos order key: the pos route stays closed.
+      expect((await get(host, `/pos/floor/plans?locationId=${r.here}`)).status).toBe(403);
+
+      const res = await get(host, `/reservations/floor/plans?locationId=${r.here}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        data: [{ areaId: r.area, areaName: 'Dining room', version: 1, layout: r.layout }],
+      });
+      // Layout only: no order, amount, line or product data anywhere in the answer.
+      expect(livePlansResponseSchema.strict().parse(res.body)).toBeTruthy();
+      const text = JSON.stringify(res.body);
+      for (const leak of ['Soup', '6.90', 'gross', 'lines', 'orderId', 'covers', 'ticket']) {
+        expect(text).not.toContain(leak);
+      }
+      // The floor itself shows the till table as occupied by an order without a booking, no amounts either.
+      const floor = await floorOf(host, `locationId=${r.here}`);
+      expect(byName(floor.data).T1!.current).toMatchObject({
+        reservationId: null,
+        guestName: null,
+      });
+      expect(JSON.stringify(floor)).not.toContain('6.90');
+    });
+
+    it('is for holders of reservations.bookings.read at that location', async () => {
+      const r = await withPlan();
+      const kitchen = await member(r.org, 'kitchen');
+      expect((await get(kitchen, `/reservations/floor/plans?locationId=${r.here}`)).status).toBe(
+        403,
+      );
+      const elsewhere = await member(r.org, 'host', [r.there]);
+      expect((await get(elsewhere, `/reservations/floor/plans?locationId=${r.here}`)).status).toBe(
+        404,
+      );
+      const there = await get(elsewhere, `/reservations/floor/plans?locationId=${r.there}`);
+      expect(there.status).toBe(200);
+      expect(there.body).toEqual({ data: [] });
+      expect((await get(r.owner, '/reservations/floor/plans?locationId=nope')).status).toBe(400);
+    });
+
+    it('needs the reservations feature', async () => {
+      const r = await withPlan();
+      await entitlements.setPlan(r.org.id, 'inventory', 'cli.entitlements');
+      expect((await get(r.owner, `/reservations/floor/plans?locationId=${r.here}`)).status).toBe(
+        403,
+      );
+    });
+
+    it("never shows another organization's plans", async () => {
+      const r = await withPlan();
+      const other = await seed.org();
+      await entitlements.setPlan(other.id, 'full', 'cli.entitlements');
+      const stranger = await member(other, 'owner');
+      expect((await get(stranger, `/reservations/floor/plans?locationId=${r.here}`)).status).toBe(
+        404,
+      );
+    });
+
+    /** Every day 18:00–02:00 at `here`: a late venue. */
+    async function lateHours(r: { owner: Member; here: string }) {
+      const hours = Object.fromEntries(
+        ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [
+          d,
+          [{ from: '18:00', to: '02:00' }],
+        ]),
+      );
+      const set = await request(server)
+        .put(`/api/v1/settings/openingHours?locationId=${r.here}`)
+        .set('Idempotency-Key', uuidv7())
+        .auth(await token(r.owner), { type: 'bearer' })
+        .send({ value: hours });
+      expect(set.status).toBe(200);
+    }
+    const guestsOn = async (m: Member, locationId: string, date: string) => {
+      const res = await get(m, `/reservations?locationId=${locationId}&date=${date}`);
+      expect(res.status).toBe(200);
+      return (res.body as { data: { guest: { name: string | null } }[] }).data.map(
+        (b) => b.guest.name,
+      );
+    };
+
+    it('keeps Now after midnight on last night while its late service runs, then the new day', async () => {
+      const r = await restaurant();
+      // No late window (default hours, 11:00–23:00): 00:30 is Sunday.
+      clock.set(new Date(at('00:30', SUN)));
+      expect(await floorOf(r.owner, `locationId=${r.here}`)).toMatchObject({
+        date: SUN,
+        live: true,
+      });
+
+      await lateHours(r);
+      clock.set(new Date(at('23:30')));
+      const late = await send(r.owner, 'post', '/reservations', {
+        locationId: r.here,
+        startsAt: at('00:15', SUN),
+        partySize: 2,
+        tableIds: [r.t.T2],
+        guest: { name: 'Nacht' },
+        force: true,
+      });
+      expect(late.status).toBe(201);
+
+      // 00:30 inside Saturday's 18:00–02:00: still Saturday's service, live, Nacht due on T2.
+      clock.set(new Date(at('00:30', SUN)));
+      const floor = await floorOf(r.owner, `locationId=${r.here}`);
+      expect(floor).toMatchObject({
+        date: SAT,
+        live: true,
+        at: new Date(at('00:30', SUN)).toISOString(),
+      });
+      expect(byName(floor.data).T2).toMatchObject({
+        state: 'reserved',
+        current: { guestName: 'Nacht' },
+      });
+      // The day lists agree: the 00:15 booking belongs to Saturday's service, not to Sunday.
+      expect(await guestsOn(r.owner, r.here, SAT)).toContain('Nacht');
+      expect(await guestsOn(r.owner, r.here, SUN)).not.toContain('Nacht');
+
+      // Once the late service is over, Now is Sunday.
+      clock.set(new Date(at('02:30', SUN)));
+      expect(await floorOf(r.owner, `locationId=${r.here}`)).toMatchObject({
+        date: SUN,
+        live: true,
+      });
+    });
+
+    it("keeps a time after midnight inside tonight's service on tonight, live", async () => {
+      const r = await restaurant();
+      // Saturday's service runs 18:00–02:00.
+      await lateHours(r);
+      clock.set(new Date(at('23:00')));
+      const late = await send(r.owner, 'post', '/reservations', {
+        locationId: r.here,
+        startsAt: at('00:30', SUN),
+        partySize: 2,
+        tableIds: [r.t.T2],
+        guest: { name: 'Nacht' },
+        force: true,
+      });
+      expect(late.status).toBe(201);
+
+      const floor = await floorOf(
+        r.owner,
+        `locationId=${r.here}&at=${encodeURIComponent(at('00:45', SUN))}`,
+      );
+      expect(floor).toMatchObject({ date: SAT, live: true });
+      expect(floor.slotIntervalMinutes).toBeGreaterThan(0);
+      expect(floor.serviceWindows.at(-1)!.end).toBe(new Date(at('02:00', SUN)).toISOString());
+      expect(byName(floor.data).T2).toMatchObject({
+        state: 'reserved',
+        current: { guestName: 'Nacht' },
+      });
+      // After tonight's service it is Sunday's plan again.
+      const sunday = await floorOf(
+        r.owner,
+        `locationId=${r.here}&at=${encodeURIComponent(at('03:00', SUN))}`,
+      );
+      expect(sunday).toMatchObject({ date: SUN, live: false });
+    });
   });
 });

@@ -60,6 +60,7 @@ describe('settings registry', () => {
       'pos.printJobMaxAgeSeconds',
       'pos.kitchenProcessing',
       'pos.barProcessing',
+      'pos.payAtTable',
       'inventory.valuationMethod',
       'inventory.targetFoodCostPercent',
       'inventory.allowNegativeStock',

@@ -1,6 +1,6 @@
 'use client';
 
-import type { LocationSummary, PrepStation, ResolvedSetting, SettingKey } from '@durby/shared';
+import type { LocationSummary, ResolvedSetting, SettingKey } from '@durby/shared';
 import { useId, useState } from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
@@ -17,10 +17,14 @@ import { Label } from '../ui/label';
 import { Select } from '../ui/select';
 import { Loaded, NoAccess } from '../users/common';
 
-const SWITCHES: readonly { station: PrepStation; key: SettingKey }[] = [
+/** Each switch: its labels (`pos.processingSettings.<station>`, `…On`, `…Off`) and its setting. */
+const SWITCHES = [
   { station: 'kitchen', key: 'pos.kitchenProcessing' },
   { station: 'bar', key: 'pos.barProcessing' },
-];
+  // Pay at the table (ADR 0090): Pay on the order screen, not only at Checkout.
+  { station: 'pay', key: 'pos.payAtTable' },
+] as const satisfies readonly { station: string; key: SettingKey }[];
+type Station = (typeof SWITCHES)[number]['station'];
 
 /**
  * /settings/service (docs/modules/pos.md → Kitchen and bar processing, ADR 0031): whether the
@@ -110,10 +114,16 @@ function ProcessingEditor({
   const t = useT();
   const id = useId();
   const { store, session } = useAuth();
-  const kitchenAction = useActionKey();
-  const barAction = useActionKey();
-  const resetKitchen = useActionKey();
-  const resetBar = useActionKey();
+  const actions: Record<Station, ReturnType<typeof useActionKey>> = {
+    kitchen: useActionKey(),
+    bar: useActionKey(),
+    pay: useActionKey(),
+  };
+  const resets: Record<Station, ReturnType<typeof useActionKey>> = {
+    kitchen: useActionKey(),
+    bar: useActionKey(),
+    pay: useActionKey(),
+  };
   const canManage = session?.activePermissions.includes('platform.settings.manage') ?? false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,10 +132,10 @@ function ProcessingEditor({
   const ownHere =
     locationId !== null && SWITCHES.some(({ key }) => stored(key)?.source === 'location');
 
-  async function toggle(station: PrepStation, key: SettingKey, on: boolean) {
+  async function toggle(station: Station, key: SettingKey, on: boolean) {
     setBusy(true);
     setError(null);
-    const action = station === 'kitchen' ? kitchenAction : barAction;
+    const action = actions[station];
     const result = await putSetting(store, action, key, on, locationId ?? undefined);
     setBusy(false);
     if (result.ok) onChanged();
@@ -136,10 +146,10 @@ function ProcessingEditor({
     setBusy(true);
     setError(null);
     const scope = locationId ?? undefined;
-    const results = [
-      await deleteSetting(store, resetKitchen, 'pos.kitchenProcessing', scope),
-      await deleteSetting(store, resetBar, 'pos.barProcessing', scope),
-    ];
+    const results = [];
+    for (const { station, key } of SWITCHES) {
+      results.push(await deleteSetting(store, resets[station], key, scope));
+    }
     setBusy(false);
     const failed = results.find((r) => !r.ok);
     if (failed && !failed.ok) setError(t(errorLabel(failed.code)));

@@ -218,6 +218,74 @@ describe('floor plans', () => {
     expect((await plan(s.owner, s.room)).history).toEqual([]);
   });
 
+  describe('layout schema version 2 (ADR 0073 amendment 2026-12-09)', () => {
+    const v2 = (...tables: object[]) =>
+      ({ ...layout(...tables), schemaVersion: 2 }) as FloorPlanLayout;
+    const stored = async (org: SeededOrg, areaId: string) =>
+      seed.as(org.id, (db) =>
+        db.posFloorPlanVersion.findMany({
+          where: { areaId },
+          select: { version: true, layout: true },
+          orderBy: { version: 'asc' },
+        }),
+      );
+
+    it('stores and serves a version 1 layout byte for byte, and a rotated version 2 one', async () => {
+      const s = await setup();
+      const one = layout(at(1, { tableId: s.t1 }));
+      const two = v2(at(1, { tableId: s.t1, rotation: 45 }), at(3, { tableId: s.t2 }));
+      await saved(s.owner, s.room, 0, one);
+      await saved(s.owner, s.room, 1, two);
+      await publish(s.owner, s.room, 2).expect(201);
+      // As sent: no schemaVersion or rotation added to version 1, nothing taken from version 2.
+      expect((await stored(s.org, s.room)).map((r) => r.layout)).toEqual([one, two]);
+      const res = await plan(s.owner, s.room);
+      expect(res.latest?.layout).toEqual(two);
+      expect(res.live?.layout).toEqual(two);
+      const first = await get(s.owner, `${path(s.room)}/versions/1`).expect(200);
+      expect(first.body).toMatchObject({ version: 1, layout: one });
+      expect(JSON.stringify(first.body)).not.toMatch(/schemaVersion|rotation/);
+      expect((await live(s.owner, s.here))[0]?.layout).toEqual(two);
+    });
+
+    it('takes whole degrees 0–359, stores 360 as 0, refuses negative or decimal degrees', async () => {
+      const s = await setup();
+      let version = 0;
+      for (const degrees of [0, 15, 359]) {
+        const res = await saved(
+          s.owner,
+          s.room,
+          version++,
+          v2(at(1, { tableId: s.t1, rotation: degrees })),
+        );
+        expect(res.layout.tables[0]?.rotation).toBe(degrees);
+      }
+      const full = await saved(
+        s.owner,
+        s.room,
+        version++,
+        v2(at(1, { tableId: s.t1, rotation: 360 })),
+      );
+      expect(full.layout.tables[0]?.rotation).toBe(0);
+      expect((await stored(s.org, s.room)).at(-1)?.layout).toMatchObject({
+        tables: [{ rotation: 0 }],
+      });
+      for (const bad of [-15, -1, 7.5, 361, '90']) {
+        await save(s.owner, s.room, version, v2(at(1, { tableId: s.t1, rotation: bad }))).expect(
+          400,
+        );
+      }
+      // A rotated item must lie inside the room; its unrotated box may not.
+      const long = { tableId: s.t1, x: 300, y: -80, width: 40, height: 200 };
+      await save(s.owner, s.room, version, v2(at(1, long))).expect(400);
+      await save(s.owner, s.room, version, v2(at(1, { ...long, rotation: 90 }))).expect(201);
+      await save(s.owner, s.room, version + 1, {
+        ...v2(),
+        schemaVersion: 3,
+      } as unknown as FloorPlanLayout).expect(400);
+    });
+  });
+
   it('restores an old version as a new one', async () => {
     const s = await setup();
     const one = layout(at(1, { tableId: s.t1 }));

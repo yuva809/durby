@@ -1,5 +1,5 @@
 import { type Browser, type CDPSession, devices, expect, type Page, test } from '@playwright/test';
-import { DOMAINS, signIn } from './support';
+import { DOMAINS, publishDiningRoomPlan, signIn } from './support';
 
 /**
  * The floor plan on a waiter's phone (ADR 0073 decision 11, amended 2026-12-08): Demo Bistro (seed-dev) gets a
@@ -9,29 +9,6 @@ import { DOMAINS, signIn } from './support';
  */
 
 const PHONE = devices['Pixel 7'];
-
-async function publishDiningRoomPlan(browser: Browser): Promise<void> {
-  const page = await (await browser.newContext()).newPage();
-  await signIn(page, DOMAINS.durby, 'owner@durby.local');
-  await page.goto(`${DOMAINS.durby}/tables`);
-  await page.getByRole('tab', { name: /Dining room/ }).click();
-  await page.getByTestId('area-plan-link').click();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Dining room');
-  // Already live from an earlier run: nothing to do.
-  const place = page.getByRole('button', { name: /^Put .+ on the plan$/ });
-  if ((await place.count()) > 0) {
-    while ((await place.count()) > 0) await place.first().click();
-    await page.getByTestId('plan-save').click();
-    await expect(page.getByTestId('plan-save')).toBeDisabled();
-  }
-  const publish = page.getByTestId('plan-publish');
-  if (await publish.isEnabled()) {
-    await publish.click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
-  }
-  await expect(page.getByText(/Published: version \d+/)).toBeVisible();
-  await page.context().close();
-}
 
 async function waiterOnPhone(browser: Browser): Promise<{ page: Page; cdp: CDPSession }> {
   const context = await browser.newContext({ ...PHONE });

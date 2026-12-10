@@ -188,6 +188,26 @@ describe('the floor plan on Service', () => {
     expect(mockState.router.replace).toHaveBeenCalledWith('/service?view=list');
   });
 
+  it('reads a version 2 plan with rotation (C0: drawn as before until C draws it)', async () => {
+    signedIn();
+    answers['/api/v1/pos/floor/plans'] = () =>
+      Response.json({
+        data: [
+          {
+            ...PLAN,
+            layout: {
+              ...LAYOUT,
+              schemaVersion: 2,
+              tables: LAYOUT.tables.map((t, i) => (i === 0 ? { ...t, rotation: 90 } : t)),
+            },
+          },
+        ],
+      });
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    expect(names('floor-plan-table')).toEqual(['T1', 'T2']);
+  });
+
   it('is a list without plans, and when plans fail to load', async () => {
     signedIn();
     for (const answer of [
@@ -356,6 +376,29 @@ describe('zooming the floor plan on Service', () => {
     tap(floor, 300);
     tap(floor, 300);
     expect(viewport().dataset.scale).toBe('2.00');
+  });
+
+  it('takes the first tap on a zoom button right after a pinch', async () => {
+    signedIn();
+    render(<FloorPage />);
+    const floor = await screen.findByTestId('floor-plan');
+    const finger = (pointerId: number, clientX: number) => ({
+      pointerId,
+      button: 0,
+      pointerType: 'touch',
+      clientX,
+      clientY: 100,
+    });
+    // Two fingers spread from 40 px to 160 px apart: three times as large, capped at 3.08.
+    fireEvent.pointerDown(floor, finger(1, 180));
+    fireEvent.pointerDown(floor, finger(2, 220));
+    fireEvent.pointerMove(floor, finger(1, 120));
+    fireEvent.pointerMove(floor, finger(2, 280));
+    fireEvent.pointerUp(floor, finger(1, 120));
+    fireEvent.pointerUp(floor, finger(2, 280));
+    expect(viewport().dataset.scale).toBe('3.08');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the whole room' }));
+    expect(viewport().dataset.scale).toBe('1.00');
   });
 
   it('forgets a finger lifted outside the plan, so the next touch is not a pinch', async () => {

@@ -17,6 +17,22 @@ export async function signIn(page: Page, origin: string, email: string): Promise
   await expect(page.getByRole('main')).toContainText(/Overview|Back office/);
 }
 
+/**
+ * Signs in as seed-dev's owner and makes `organization` the active one. The owner works in Demo Bistro and Demo Café
+ * and lands in the one used last, which specs running alongside may have changed.
+ */
+export async function signInOwnerTo(
+  page: Page,
+  organization: 'Demo Bistro' | 'Demo Café',
+): Promise<void> {
+  await signIn(page, DOMAINS.durby, 'owner@durby.local');
+  if ((await page.getByTestId('organization').textContent()) !== organization) {
+    await page.getByTestId('organization-switcher').click();
+    await page.getByRole('menuitemradio', { name: organization }).click();
+    await expect(page.getByTestId('organization')).toHaveText(organization);
+  }
+}
+
 /** A theme token as the page computes it (the root layout's <style> on :root). */
 export function token(page: Page, name: string): Promise<string> {
   return page.evaluate(
@@ -67,7 +83,8 @@ export async function invite(
   await dialog.getByTestId('team-name').fill('E2E Person');
   await dialog.getByTestId('team-email').fill(email);
   await dialog.getByTestId('team-send-email').click();
-  await dialog.getByTestId('team-role').filter({ hasText: role }).click();
+  // Exact: "Manager" must not match "Branch manager".
+  await dialog.getByRole('radio', { name: role, exact: true }).click();
   await dialog.getByTestId('team-save').click();
   await expect(page.getByTestId('team-result')).toBeVisible();
   await page.getByTestId('team-done').click();
@@ -95,3 +112,33 @@ export async function accept(browser: Browser, link: URL): Promise<Page> {
 
 export const uniqueEmail = (tag: string) =>
   `e2e-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
+
+/**
+ * Demo Bistro's dining room gets a published floor plan (ADR 0073), through the designer as its owner: once, and only
+ * what an earlier run left undone.
+ */
+export async function publishDiningRoomPlan(browser: Browser): Promise<void> {
+  const page = await (await browser.newContext()).newPage();
+  await signInOwnerTo(page, 'Demo Bistro');
+  await page.goto(`${DOMAINS.durby}/tables`);
+  await page.getByRole('tab', { name: /Dining room/ }).click();
+  await page.getByTestId('area-plan-link').click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Dining room');
+  // Tables not on the plan yet: place them and save (an earlier run may have done this already).
+  const place = page.getByRole('button', { name: /^Put .+ on the plan$/ });
+  if ((await place.count()) > 0) {
+    while ((await place.count()) > 0) await place.first().click();
+    await page.getByTestId('plan-save').click();
+    await expect(page.getByText(/Saved as version \d+/)).toBeVisible();
+  }
+  // Not live yet: publish the saved version.
+  const live = page.getByText(/Published: version \d+/);
+  if (!(await live.isVisible())) {
+    const publish = page.getByTestId('plan-publish');
+    await expect(publish).toBeEnabled();
+    await publish.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
+  }
+  await expect(live).toBeVisible();
+  await page.context().close();
+}

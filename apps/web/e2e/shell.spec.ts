@@ -26,11 +26,12 @@ test.describe('default partner domain', () => {
     await expect(page.getByRole('menuitemradio')).toHaveText(['Demo Bistro', 'Demo Café']);
     await page.keyboard.press('Escape');
 
-    for (const id of ['inventory', 'catalog', 'service', 'tables', 'settings']) {
+    // Reports shipped with ADR 0081.
+    for (const id of ['inventory', 'catalog', 'service', 'tables', 'reports', 'settings']) {
       await expect(nav.getByTestId(`nav-${id}`)).toBeVisible();
     }
     // Modules not built yet stay out of the menu (their pages still open by URL).
-    for (const id of ['billing', 'pos', 'reports']) {
+    for (const id of ['billing', 'pos']) {
       await expect(nav.getByTestId(`nav-${id}`)).toHaveCount(0);
     }
   });
@@ -52,8 +53,10 @@ test.describe('demo partner domain', () => {
     await expect(nav.getByTestId('nav-tables')).toHaveCount(0);
     // Partner terminology: the inventory plan's module under the partner's name.
     await expect(nav.getByTestId('nav-inventory')).toContainText('Stock');
-    // One organization: its name, no switcher; the Durby organizations stay invisible.
-    await expect(page.getByTestId('organization')).toHaveText('Demo Trattoria');
+    // One organization: its name in the account card (ADR 0046), no switcher; the Durby organizations stay invisible.
+    await expect(page.getByTestId('account-active-organization')).toHaveText(
+      'Demo Trattoria · Owner',
+    );
     await expect(page.getByTestId('organization-switcher')).toHaveCount(0);
 
     await page.goto(`${DOMAINS.demo}/billing`);

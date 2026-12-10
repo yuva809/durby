@@ -1059,6 +1059,28 @@ describe('OrderPage (till)', () => {
     expect(root.queryByTestId('printed-bill')).toBeNull();
   });
 
+  it('Pay bills what is unbilled and opens the pay form at once; off by setting, no Pay', async () => {
+    signedInAs('cashier');
+    const writes = api(withOrder(ORDER));
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('pay-now'));
+    expect((await screen.findByRole('dialog')).textContent).toContain('Pay CHK-2026-000001');
+    expect(await screen.findByTestId('pay-submit')).toBeTruthy();
+    expect(writes.filter((w) => w.path === '/api/v1/pos/bills').map((w) => w.body)).toEqual([
+      { orderIds: [ORDER.id] },
+    ]);
+    cleanup();
+
+    api({
+      ...withOrder(ORDER),
+      [`GET /api/v1/pos/tables/${TABLE.id}/order`]: () =>
+        Response.json({ table: TABLE, order: ORDER, processing: ON, payAtTable: false }),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    expect(await screen.findByTestId('print-bill')).toBeTruthy();
+    expect(screen.queryByTestId('pay-now')).toBeNull();
+  });
+
   it('lets a cashier see and print the bill with prices, without the menu', async () => {
     signedInAs('cashier');
     api({
@@ -1413,6 +1435,7 @@ describe('with reservations', () => {
       live: true,
       timeZone: 'Europe/Berlin',
       horizonMinutes: 60,
+      slotIntervalMinutes: 15,
       serviceWindows: [],
     });
 

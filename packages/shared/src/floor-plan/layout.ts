@@ -19,7 +19,21 @@ export const FLOOR_PLAN_MIN_PIECE = 10;
 export const FLOOR_PLAN_PIECES = ['wall', 'door', 'bar', 'decor'] as const;
 export type FloorPlanPieceKind = (typeof FLOOR_PLAN_PIECES)[number];
 
-const coordinate = z.int().min(0).max(FLOOR_PLAN_UNITS);
+/**
+ * Version 2 lets items stand at an angle (ADR 0073 amendment 2026-12-09). A layout without `schemaVersion` is version 1:
+ * the old shape, no rotation. Layouts are stored and served as sent; readers take `rotation ?? 0`.
+ */
+export const FLOOR_PLAN_SCHEMA_VERSION = 2;
+
+/** Whole degrees clockwise around the item's centre; 360 is 0. */
+export const floorPlanRotationSchema = z
+  .int()
+  .min(0)
+  .max(360)
+  .transform((degrees) => degrees % 360);
+
+// The unrotated box's corner may lie outside the room when the item is rotated; the rotated item must be inside.
+const coordinate = z.int().min(-FLOOR_PLAN_UNITS).max(FLOOR_PLAN_UNITS);
 const side = (min: number) => z.int().min(min).max(FLOOR_PLAN_UNITS);
 
 /** Identifies an item inside one layout (new tables have no id yet). */
@@ -41,6 +55,7 @@ const box = (min: number) => ({
   y: coordinate,
   width: side(min),
   height: side(min),
+  rotation: floorPlanRotationSchema.optional(),
 });
 
 export const floorPlanTableSchema = z
@@ -61,13 +76,17 @@ const unique = (values: readonly string[]) => new Set(values).size === values.le
 
 export const floorPlanLayoutSchema = z
   .strictObject({
+    schemaVersion: z.literal(FLOOR_PLAN_SCHEMA_VERSION).optional(),
     room: floorPlanRoomSchema,
     tables: z.array(floorPlanTableSchema).max(FLOOR_PLAN_MAX_TABLES),
     pieces: z.array(floorPlanPieceSchema).max(FLOOR_PLAN_MAX_PIECES),
   })
   .superRefine((layout, ctx) => {
     const items = [...layout.tables, ...layout.pieces];
-    if (items.some((i) => !insideRoom(i, layout.room))) {
+    if (layout.schemaVersion === undefined && items.some((i) => i.rotation !== undefined)) {
+      ctx.addIssue({ code: 'custom', message: 'Rotation needs schemaVersion 2' });
+    }
+    if (items.some((i) => !insideRoom(rotatedBounds(i), layout.room))) {
       ctx.addIssue({ code: 'custom', message: 'An item is outside the room' });
     }
     if (!unique(items.map((i) => i.key))) {
@@ -94,9 +113,37 @@ export interface FloorPlanBox {
   height: number;
 }
 
+/** A box at an angle: degrees clockwise around its centre (absent: 0). */
+export interface FloorPlanRotatedBox extends FloorPlanBox {
+  rotation?: number;
+}
+
+/** An item's angle: version 1 layouts have none. */
+export const rotationOf = (item: { rotation?: number }): number => item.rotation ?? 0;
+
+/** The axis-aligned box around a rotated item (the item itself at 0°). */
+export function rotatedBounds(item: FloorPlanRotatedBox): FloorPlanBox {
+  const degrees = rotationOf(item) % 180;
+  if (degrees === 0) return { x: item.x, y: item.y, width: item.width, height: item.height };
+  const radians = (degrees * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(radians));
+  const sin = Math.abs(Math.sin(radians));
+  const width = item.width * cos + item.height * sin;
+  const height = item.width * sin + item.height * cos;
+  const cx = item.x + item.width / 2;
+  const cy = item.y + item.height / 2;
+  return { x: cx - width / 2, y: cy - height / 2, width, height };
+}
+
+/** Rounding of rotated corners: a hair over the wall still counts as inside. */
+const EPSILON = 1e-6;
+
 export function insideRoom(box: FloorPlanBox, room: FloorPlanRoom): boolean {
   return (
-    box.x >= 0 && box.y >= 0 && box.x + box.width <= room.width && box.y + box.height <= room.height
+    box.x >= -EPSILON &&
+    box.y >= -EPSILON &&
+    box.x + box.width <= room.width + EPSILON &&
+    box.y + box.height <= room.height + EPSILON
   );
 }
 

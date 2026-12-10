@@ -2,7 +2,7 @@
 # Restores an encrypted backup made by bin/backup.sh. See docs/ops/deploy.md, "Restore a backup".
 #
 #   bin/restore.sh verify <backup> <age-identity-file>   restore into a scratch database, report, drop it
-#   bin/restore.sh live   <backup> <age-identity-file>   replace the staging database (stops api/web)
+#   bin/restore.sh live   <backup> <age-identity-file>   replace the live database (stops api/web)
 #
 # <backup> is a file in backups/ or a file name on the Storage Box, daily folder or archive (fetched with rclone).
 # The age identity (private key) is copied to the server only for the restore; delete it afterwards.
@@ -56,8 +56,8 @@ if [[ "$mode" == verify ]]; then
   exit 0
 fi
 
-read -r -p "Replace the staging database with $(basename "$backup")? Type 'restore staging': " answer
-[[ "$answer" == "restore staging" ]] || die "aborted"
+read -r -p "Replace the database of $DEPLOY_DIR with $(basename "$backup")? Type 'restore $(basename "$DEPLOY_DIR")': " answer
+[[ "$answer" == "restore $(basename "$DEPLOY_DIR")" ]] || die "aborted"
 
 log "stopping api and web"
 dc stop api web
@@ -73,4 +73,4 @@ log "restoring"
 restore_into durby
 log "starting api and web"
 dc up -d --wait api web
-log "done. Check: curl -fsS https://\$STAGING_DOMAIN/api/v1/health"
+log "done. Check: curl -fsS https://\$APP_DOMAIN/api/v1/health"

@@ -52,7 +52,7 @@ function busyDelay(res: Response): number | null {
  * 0021); a second busy answer is final. A write's retry carries the same Idempotency-Key: sendAction
  * keeps the key after a 5xx, and the api never stores 5xx answers, so the write runs once.
  */
-async function retryOnceIfBusy(send: () => Promise<Response>): Promise<Response> {
+export async function retryOnceIfBusy(send: () => Promise<Response>): Promise<Response> {
   const res = await send();
   const delay = busyDelay(res);
   if (delay === null) return res;

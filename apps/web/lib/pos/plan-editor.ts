@@ -210,7 +210,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     }
     case 'room': {
       const { room } = action;
+      // `...layout`: a version 2 layout keeps its schemaVersion (ADR 0073 amendment 2026-12-09).
       return change(state, {
+        ...layout,
         room,
         tables: layout.tables.map((t) => intoRoom(t, room, FLOOR_PLAN_MIN_TABLE)),
         pieces: layout.pieces.map((p) => intoRoom(p, room, FLOOR_PLAN_MIN_PIECE)),

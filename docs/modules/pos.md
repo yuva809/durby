@@ -120,6 +120,7 @@ the table out of service or back.
 | `tablesAt(locationId)`   | the location's tables in service, floor order: id, location, name, seats, area id and name, shape, colour, sort order |
 | `table(id)`              | one table, archived or not (`archivedAt`), or `null`                                                                  |
 | `openOrders(locationId)` | `{ tableId, orderId, openedAt }` per open order, in floor order                                                       |
+| `livePlans(locationId)`  | the published floor plan per area, layout only (ADR 0073; the reservations host map)                                  |
 
 It reads in the current tenant (RLS) and checks **no permission keys**: callers check their own keys at the location
 first. pos never imports its consumers. A composite FK from another module to `(tenant_id, location_id, id)` uses
@@ -492,7 +493,10 @@ A plan per dining area, saved as append-only versions; publishing makes one live
 **Layout** (`floorPlanLayoutSchema`, `packages/shared/src/floor-plan/`): a room (longer side 1000 units, the same unit both
 ways, at most 1 : 5), up to 100 tables and 100 pieces (`wall`, `door`, `bar`, `decor`), each inside the room. A table is an
 existing one (`tableId`) or a new one (`create`: name, seats, shape). Seats, shape and colour of an existing table are the
-table's own.
+table's own. **Schema version 2** (ADR 0073 amendment 2026-12-09): `schemaVersion: 2` lets items carry `rotation` (whole
+degrees 0–359 clockwise around the centre; 360 is stored as 0). The box stays unrotated; the rotated item must lie
+inside the room. A layout without `schemaVersion` is version 1 and may not carry `rotation`. Layouts are stored and
+served as sent, never rewritten; readers take `rotation ?? 0`.
 
 **Generator** (`generateFloorPlan`): room in metres (2–60), tables in all, seats and shape of new tables. Even rows with at least 1.2 m
 between tables and 0.6 m to the walls; existing tables first, in their order; new names go on with the area's numbering.
