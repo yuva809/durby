@@ -5,7 +5,7 @@ import { Users } from 'lucide-react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { errorLabel } from '../../lib/auth/errors';
-import { actionsFor, clockTime } from '../../lib/reservations/host';
+import { actionsFor, clockTime, walkInFacts } from '../../lib/reservations/host';
 import { joinedWith, lookOf } from '../../lib/reservations/host-map';
 import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
@@ -115,6 +115,7 @@ function PanelBody({
   const atNow = viewingAt === null;
   const byId = new Map(bookings.map((b) => [b.id, b]));
   const current = table.current;
+  const walkIn = walkInFacts(table, now, timeZone, t);
   const currentBooking = current?.reservationId ? byId.get(current.reservationId) : undefined;
   const nextBooking = table.next ? byId.get(table.next.reservationId) : undefined;
   const joined = joinedWith(table, tables, bookings);
@@ -170,24 +171,33 @@ function PanelBody({
           {currentBooking ? (
             <BookingCard booking={currentBooking} {...card} />
           ) : (
-            <p className="flex flex-wrap gap-x-2 text-sm">
+            <p className="flex flex-wrap gap-x-2 text-sm" data-testid="panel-walk-in">
               {/* A till order shows no amounts or items: Host holds no pos order key. */}
               <span className="font-medium">
-                {current.guestName ??
-                  t(
-                    current.reservationId
-                      ? 'reservations.host.noName'
-                      : 'reservations.host.tillOrder',
-                  )}
-              </span>
-              <span className="text-muted-foreground">
-                {t('reservations.host.since', { time: clockTime(current.since, timeZone) })}
+                {walkIn?.since ?? current.guestName ?? t('reservations.host.noName')}
               </span>
               {current.partySize !== null && (
                 <span className="text-muted-foreground">
                   {t('reservations.host.partyOf', { count: String(current.partySize) })}
                 </span>
               )}
+              {walkIn ? (
+                <span className="text-muted-foreground tabular-nums">{walkIn.minutes}</span>
+              ) : (
+                <span className="text-muted-foreground">
+                  {t('reservations.host.since', { time: clockTime(current.since, timeZone) })}
+                </span>
+              )}
+              {walkIn?.turn && (
+                <span className={cn('text-muted-foreground', table.overrun && 'text-destructive')}>
+                  {walkIn.turn}
+                </span>
+              )}
+            </p>
+          )}
+          {current.servedBy && (
+            <p className="text-sm text-muted-foreground" data-testid="panel-served-by">
+              {t('reservations.host.servedBy', { name: current.servedBy })}
             </p>
           )}
         </section>

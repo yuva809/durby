@@ -42,7 +42,7 @@ export const reservationsFloorTableSchema = z.object({
   color: z.enum(TABLE_COLORS),
   sortOrder: z.int(),
   state: z.enum(FLOOR_STATES),
-  /** Live: a seated party is past its planned end. */
+  /** Live: a seated party is past its planned end, or a till order without a booking past its turn time. */
   overrun: z.boolean(),
   /** The table takes walk-ins only (badge). */
   walkInOnly: z.boolean(),
@@ -54,7 +54,13 @@ export const reservationsFloorTableSchema = z.object({
       partySize: z.int().nullable(),
       guestName: z.string().nullable(),
       since: z.iso.datetime(),
+      /** Planned end, or how long a till order is expected to hold the table (its turn, at least the rolling window). */
       until: z.iso.datetime().nullable(),
+      /**
+       * Live: the first name of the waiter whose open order is on the table (no order data), or null. Defaults to
+       * null for an api from before it (rollback, ADR 0004).
+       */
+      servedBy: z.string().nullable().default(null),
     })
     .nullable(),
   /** The earliest other booking on the table that hasn't ended. */

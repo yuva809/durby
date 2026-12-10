@@ -31,6 +31,8 @@ export interface FloorOpenOrder {
   tableId: string;
   openedAt: Date;
   covers: number | null;
+  /** The first name of who opened it (the waiter), or null without a name. */
+  servedBy: string | null;
 }
 
 export interface FloorInput {
@@ -57,8 +59,10 @@ export interface FloorCurrent {
   partySize: number | null;
   guestName: string | null;
   since: Date;
-  /** Planned end, or how long an open order is expected to hold the table. */
+  /** Planned end, or how long an open order is expected to hold the table (its turn, at least the rolling window). */
   until: Date | null;
+  /** Live: the first name of the waiter whose open order is on this table, or null. */
+  servedBy: string | null;
 }
 
 export interface FloorNext {
@@ -165,7 +169,8 @@ export function deriveFloor(input: FloorInput): TableFloorState[] {
 
 /**
  * Seated bookings over their period (live: an overrunning one until the rolling end), then an open
- * order without a seated booking from its opening until max(turn end, rolling end).
+ * order without a seated booking from its opening until max(turn end, rolling end); past its turn
+ * end it is overrun. Orders are only given live.
  */
 function occupantsOf(
   input: FloorInput,
@@ -180,27 +185,29 @@ function occupantsOf(
     if (b.status !== 'seated') continue;
     const overrun = input.live && b.end.getTime() <= now;
     occupants.push({
-      current: fromBooking(b),
+      current: { ...fromBooking(b), servedBy: order?.servedBy ?? null },
       start: b.start.getTime(),
       end: overrun ? rolling : b.end.getTime(),
       overrun,
     });
   }
   if (order && occupants.length === 0) {
+    // A walk-in on the till: its turn time by the covers, or by the table's seats when the till recorded none.
     const size = order.covers ?? table.seats;
     const turnEnd = order.openedAt.getTime() + turnTimeFor(size, input.turnTimes) * MINUTE;
-    const end = Math.max(turnEnd, rolling);
     occupants.push({
       current: {
         reservationId: null,
         partySize: order.covers,
         guestName: null,
         since: order.openedAt,
-        until: new Date(end),
+        // Holds the table at least through the rolling window (Host map → Party fit reads it).
+        until: new Date(Math.max(turnEnd, rolling)),
+        servedBy: order.servedBy,
       },
       start: order.openedAt.getTime(),
-      end,
-      overrun: false,
+      end: Math.max(turnEnd, rolling),
+      overrun: turnEnd <= now,
     });
   }
   return occupants;
@@ -212,6 +219,7 @@ const fromBooking = (b: FloorBooking): FloorCurrent => ({
   guestName: b.guestName,
   since: b.seatedAt ?? b.start,
   until: b.end,
+  servedBy: null,
 });
 
 /** Earliest start, then id: deterministic. */
@@ -219,4 +227,9 @@ function earliest(bookings: readonly FloorBooking[]): FloorBooking | undefined {
   return [...bookings].sort(
     (a, b) => a.start.getTime() - b.start.getTime() || a.id.localeCompare(b.id),
   )[0];
+}
+
+/** The first word of a member's display name (the host sees no more), or null without one. */
+export function firstName(displayName: string | undefined): string | null {
+  return displayName?.trim().split(/\s+/)[0] || null;
 }

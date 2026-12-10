@@ -1,6 +1,12 @@
 import { DEFAULT_TURN_TIMES, zonedInstant } from '@durby/shared';
 import { describe, expect, it } from 'vitest';
-import { deriveFloor, type FloorBooking, type FloorInput, type TableFloorState } from './derive';
+import {
+  deriveFloor,
+  firstName,
+  type FloorBooking,
+  type FloorInput,
+  type TableFloorState,
+} from './derive';
 
 /** docs/modules/reservations.md → Derived floor state: the pure core, no database, no clock. */
 
@@ -81,11 +87,12 @@ describe('states', () => {
       guestName: 'Guest S',
       since: at(SAT, '18:41'),
       until: at(SAT, '20:30'),
+      servedBy: null,
     });
   });
 
   it('is occupied by an open pos order without a booking (covers as party size)', () => {
-    const order = { tableId: 'T4', openedAt: at(SAT, '18:20'), covers: 3 };
+    const order = { tableId: 'T4', openedAt: at(SAT, '18:20'), covers: 3, servedBy: null };
     const t = stateOf(deriveFloor(input({ openOrders: [order] })));
     expect(t.state).toBe('occupied');
     // 3 covers → 120 min turn: until 20:20.
@@ -95,12 +102,13 @@ describe('states', () => {
       guestName: null,
       since: at(SAT, '18:20'),
       until: at(SAT, '20:20'),
+      servedBy: null,
     });
   });
 
   it('counts a seated booking with its open order once, as the booking', () => {
     const seated = booking('S', 'seated', '18:30', '20:30');
-    const order = { tableId: 'T4', openedAt: at(SAT, '18:35'), covers: 5 };
+    const order = { tableId: 'T4', openedAt: at(SAT, '18:35'), covers: 5, servedBy: null };
     const t = stateOf(deriveFloor(input({ bookings: [seated], openOrders: [order] })));
     expect(t.state).toBe('occupied');
     expect(t.current?.reservationId).toBe('S');
@@ -226,28 +234,56 @@ describe('overrun (live)', () => {
 
   it('flags the next booking when a till order without a booking runs into it', () => {
     // Walk-in at the till at 18:30 with 4 covers (turn 120 → 20:30); the next booking is at 20:00.
-    const order = { tableId: 'T4', openedAt: at(SAT, '18:30'), covers: 4 };
+    const order = { tableId: 'T4', openedAt: at(SAT, '18:30'), covers: 4, servedBy: null };
     const eight = booking('E', 'booked', '20:00', '22:00');
     const t = stateOf(deriveFloor(input({ openOrders: [order], bookings: [eight] })));
     expect(t.state).toBe('occupied');
     expect(t.next).toMatchObject({ reservationId: 'E', tableStillOccupied: true });
   });
 
-  it('keeps an open order past its turn in the rolling window', () => {
-    // Opened 17:00, 2 covers (90 min → 18:30); at 19:00 still open → until 19:00 + 15 = 19:15;
-    // at 19:01 → 19:15 + 15 = 19:30.
-    const order = { tableId: 'T4', openedAt: at(SAT, '17:00'), covers: 2 };
+  it('keeps an open order past its turn in the rolling window, running over', () => {
+    // Opened 17:00, 2 covers (90 min → 18:30); at 19:00 still open: occupied and running over.
+    const order = { tableId: 'T4', openedAt: at(SAT, '17:00'), covers: 2, servedBy: null };
     let t = stateOf(deriveFloor(input({ openOrders: [order] })));
     expect(t.state).toBe('occupied');
+    expect(t.overrun).toBe(true);
+    // It still holds the table through the rolling window: 19:00 + 15.
     expect(t.current?.until).toEqual(at(SAT, '19:15'));
-    const now = at(SAT, '19:01');
-    t = stateOf(deriveFloor(input({ now, at: now, openOrders: [order] })));
+    // Still occupied at a later moment in the rolling window (19:15): the order holds the table.
+    t = stateOf(deriveFloor(input({ at: at(SAT, '19:10'), openOrders: [order] })));
+    expect(t.state).toBe('occupied');
+  });
+
+  it('is not running over before its turn time', () => {
+    const order = { tableId: 'T4', openedAt: at(SAT, '18:00'), covers: 2, servedBy: null };
+    const t = stateOf(deriveFloor(input({ openOrders: [order] })));
+    expect(t.overrun).toBe(false);
     expect(t.current?.until).toEqual(at(SAT, '19:30'));
+  });
+
+  it('picks the turn band by the table seats when the till recorded no covers', () => {
+    // A 4-seat table, no covers: the 3–4 band (120 min), not the first band (90 min).
+    const order = { tableId: 'T4', openedAt: at(SAT, '18:00'), covers: null, servedBy: null };
+    const t = stateOf(deriveFloor(input({ tables: [table('T4', 4)], openOrders: [order] })));
+    expect(t.current).toMatchObject({ partySize: null, until: at(SAT, '20:00') });
+    expect(t.overrun).toBe(false);
+  });
+
+  it('names the waiter of the open order, on a walk-in and on a seated booking', () => {
+    const order = { tableId: 'T4', openedAt: at(SAT, '18:35'), covers: 2, servedBy: 'Anna' };
+    let t = stateOf(deriveFloor(input({ openOrders: [order] })));
+    expect(t.current).toMatchObject({ reservationId: null, servedBy: 'Anna' });
+    const seated = booking('S', 'seated', '18:30', '20:30');
+    t = stateOf(deriveFloor(input({ bookings: [seated], openOrders: [order] })));
+    expect(t.current).toMatchObject({ reservationId: 'S', servedBy: 'Anna' });
+    // A booking without an order on its table has no waiter.
+    t = stateOf(deriveFloor(input({ bookings: [seated] })));
+    expect(t.current?.servedBy).toBeNull();
   });
 
   it('uses the table seats for an order without covers', () => {
     // 6 seats → 150 min turn: opened 18:00, until 20:30.
-    const order = { tableId: 'T6', openedAt: at(SAT, '18:00'), covers: null };
+    const order = { tableId: 'T6', openedAt: at(SAT, '18:00'), covers: null, servedBy: null };
     const t = stateOf(deriveFloor(input({ tables: [table('T6', 6)], openOrders: [order] })), 'T6');
     expect(t.current).toMatchObject({ partySize: null, until: at(SAT, '20:30') });
   });
@@ -270,7 +306,7 @@ describe('another day: bookings only', () => {
     input({ now: at(SAT, '19:00'), at: at(SUN, '18:00'), live: false, ...over });
 
   it('ignores open orders', () => {
-    const order = { tableId: 'T4', openedAt: at(SAT, '18:30'), covers: 4 };
+    const order = { tableId: 'T4', openedAt: at(SAT, '18:30'), covers: 4, servedBy: null };
     const t = stateOf(deriveFloor(planned({ openOrders: [order] })));
     expect(t.state).toBe('free');
     expect(t.current).toBeNull();
@@ -319,5 +355,15 @@ describe('another day: bookings only', () => {
       ),
     );
     expect(t).toMatchObject({ state: 'free', next: { reservationId: 'B' } });
+  });
+});
+
+describe('firstName', () => {
+  it('keeps the first word of a display name', () => {
+    expect(firstName('Anna Maria Schmidt')).toBe('Anna');
+    expect(firstName('  Jo  ')).toBe('Jo');
+    expect(firstName('')).toBeNull();
+    expect(firstName('   ')).toBeNull();
+    expect(firstName(undefined)).toBeNull();
   });
 });

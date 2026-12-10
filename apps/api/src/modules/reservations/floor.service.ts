@@ -10,12 +10,12 @@ import {
 } from '@durby/shared';
 import { Clock } from '../../platform/auth';
 import { type ResolvedSettings, SettingsService } from '../../platform/config/settings';
-import { AccessService } from '../../platform/rbac';
+import { AccessService, MemberNames } from '../../platform/rbac';
 import { TENANT_PRISMA, type TenantPrismaClient } from '../../platform/tenancy';
 import { PosFloorReader } from '../pos';
 import { serviceWindows } from './availability/engine';
 import { BLOCKING_STATUSES } from './bookings/bookings.service';
-import { deriveFloor } from './floor/derive';
+import { deriveFloor, firstName } from './floor/derive';
 import { serviceDayBounds, serviceDayOf } from './floor/service-day';
 import { readableLocation } from './setup/table-rules.service';
 
@@ -34,6 +34,7 @@ export class FloorService {
     private readonly settings: SettingsService,
     private readonly pos: PosFloorReader,
     private readonly clock: Clock,
+    private readonly names: MemberNames,
   ) {}
 
   floor(query: ReservationsFloorQuery): Promise<ReservationsFloorResponse> {
@@ -96,6 +97,11 @@ export class FloorService {
         ];
 
         const modeOf = new Map(rules.map((r) => [r.tableId, r.bookingMode]));
+        // The waiter's first name only (the bill prints the whole name); the order itself stays in pos.
+        const waiters = await this.names.forUsers(
+          tx,
+          openOrders.map((o) => o.openedByUserId),
+        );
         const states = deriveFloor({
           at,
           now,
@@ -120,7 +126,12 @@ export class FloorService {
             tableIds: b.tables.map((t) => t.tableId),
             guestName: b.guest.name,
           })),
-          openOrders,
+          openOrders: openOrders.map((o) => ({
+            tableId: o.tableId,
+            openedAt: o.openedAt,
+            covers: o.covers,
+            servedBy: firstName(waiters.get(o.openedByUserId)),
+          })),
         });
 
         return {

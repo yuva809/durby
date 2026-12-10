@@ -94,7 +94,15 @@ describe('today (live)', () => {
       'occupied',
       'free',
     ]);
-    expect(within(tileOf('T1')).getByText('Occupied (walk-in/order)')).toBeTruthy();
+    // A walk-in on the till: since when, minutes seated and its turn; no waiter on the tile, no amounts.
+    expect(within(tileOf('T1')).getByTestId('tile-current').textContent).toBe(
+      'Walk-in · since 18:203 p.40 minExpected until 20:20',
+    );
+    // Past its turn: the Overrun badge says it once.
+    expect(within(tileOf('T4')).queryByTestId('tile-turn')).toBeNull();
+    expect(within(tileOf('T4')).getByTestId('tile-overrun')).toBeTruthy();
+    expect(within(tileOf('T4')).getByTestId('tile-minutes').textContent).toBe('120 min');
+    expect(tileOf('T1').textContent).not.toContain('Anna');
     expect(within(tileOf('T2')).getByTestId('tile-next').textContent).toBe(
       'Next 19:30 · Weber · 2 p.',
     );

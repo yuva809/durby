@@ -506,13 +506,17 @@ the day): no open orders, no overrun, an `arrived` booking reads as `reserved`.
 Each table also carries:
 
 - `current`: what the state comes from (`occupied`, `arriving`, `reserved`): `{ reservationId | null, partySize |
-null, guestName | null, since, until | null }`. An open order has no reservation (`partySize` = its covers, `since` =
-  opened); a seated booking with an open order counts once, as the booking.
+null, guestName | null, since, until | null, servedBy | null }`. An open order has no reservation (`partySize` = its
+  covers, `since` = opened, `until` = its turn end, at least the rolling window); a seated booking with an open order
+  counts once, as the booking. An open order's turn is `reservations.turnTimes` for its covers, or for the table's
+  seats when the till recorded none. `servedBy` (live): the first word of the display name of whoever opened the
+  table's open order (the waiter), through the platform's `MemberNames`; pos's read port gives only the user id.
+  It is shown on walk-ins and on seated bookings alike; nothing else of the order reaches the floor.
 - `next`: the earliest other blocking booking on the table that hasn't ended at `at`:
   `{ reservationId, startsAt, partySize, guestName, tableStillOccupied }`. `tableStillOccupied` (live only) is the
   Overrun flag: the table is `occupied` by something else (an overrunning party, a till order without a booking) whose
   occupancy reaches past `next.startsAt`, so the host moves that booking.
-- `overrun` (live): a seated party is past its `ends_at`.
+- `overrun` (live): a seated party is past its `ends_at`, or a till order without a booking is past its turn end.
 - `occupied`, `occupiedSince`, `covers` (R1.1 fields): `state === 'occupied'`, `current.since`, the order's covers
   or the seated party size.
 
@@ -1088,8 +1092,10 @@ drawer come later):
 - **States** (colour is never the only signal; each has an icon, and some a border or pattern; a legend lists them):
   Free · Reserved soon (`floorHorizonMinutes`) · **Due now** (`reserved`: the booking started, the guest isn't here) ·
   Arriving · Seated (`occupied`) · Running over (`overrun`, striped) · Unavailable (on the plan but not in service:
-  hatched). A table held by a till order without a booking reads **"Occupied (walk-in/order)"**: never amounts or
-  items. Small tables show name, state colour and icon; larger ones also guest, time and party.
+  hatched). A table held by a till order without a booking reads **"Walk-in · since 13:05"** with the minutes seated,
+  and "Expected until 14:35" or **Running over** past its turn (tile, the map's full detail and the panel): never
+  amounts or items. The panel also says **"Served by Anna"** when the table has an open order whose waiter has a name.
+  Small tables show name, state colour and icon; larger ones also guest, time and party.
 - **Time view:** **Now** (default) or a slider over the rest of today's service windows, in `slotIntervalMinutes` steps,
   including windows past midnight. The chosen moment is `?at=` (an ISO instant); labels and steps use the location's
   `timeZone`, never the browser's. After midnight during a late service, Now and Today are still that service's day
@@ -1103,8 +1109,10 @@ drawer come later):
   `reservations.turnTimes`) no other blocking booking overlaps (one ending exactly at the start is fine), and no till
   order or seated party is expected to hold the table past the start. The smallest fitting tables are marked best.
 - **Joined tables:** every table of a booking shows its state and a "+T5" badge; tapping any opens the same booking.
-- **Later (B2):** assigning a booking by tapping a table, blocking a table for a time, lines between joined tables and
-  combination suggestions in the party fit.
+- **Later (B2):** assigning a booking by tapping a table, blocking a table for a time, **linking a walk-in on the till
+  to a booking or giving it a guest name and party size** (the engine refuses a table with an open order today, and
+  the till finishes only a booking whose order opened near its start: both need "this order is this party's"), lines
+  between joined tables and combination suggestions in the party fit.
 
 - **`/service` floor (pos)** adds reservation badges and the "occupied by booking" state by also calling
   `GET /reservations/floor` (only with the feature and `reservations.bookings.read`); the till pre-fills `covers`

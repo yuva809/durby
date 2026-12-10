@@ -8,12 +8,14 @@ import {
   freeSlots,
   instantAt,
   localDate,
+  minutesSeated,
   seatUntil,
   stillOccupied,
   tillBadge,
   timeOptions,
   undoable,
   undoMinutesLeft,
+  walkInFacts,
 } from './host';
 
 const BERLIN = 'Europe/Berlin';
@@ -290,5 +292,55 @@ describe('bookingChanges', () => {
       guestNote: null,
       staffNote: 'VIP',
     });
+  });
+});
+
+describe('a walk-in on the till (minutesSeated, walkInFacts)', () => {
+  const t = (key: string, params?: Record<string, string>): string =>
+    `${key}${params ? ` ${JSON.stringify(params)}` : ''}`;
+  const since = '2027-03-06T17:20:00.000Z'; // 18:20 in Berlin
+  const now = Date.parse('2027-03-06T18:01:30.000Z'); // 41 min 30 s later
+  const walkIn = (
+    over: Partial<NonNullable<ReservationsFloorTable['current']>> = {},
+    overrun = false,
+  ) => ({
+    overrun,
+    current: {
+      reservationId: null,
+      partySize: null,
+      guestName: null,
+      since,
+      until: '2027-03-06T19:20:00.000Z',
+      servedBy: null,
+      ...over,
+    },
+  });
+
+  it('counts whole minutes, never below zero', () => {
+    expect(minutesSeated(since, now)).toBe(41);
+    expect(minutesSeated(since, Date.parse(since) - 60_000)).toBe(0);
+  });
+
+  it('says since when, how long and when its turn ends, in the location time zone', () => {
+    expect(walkInFacts(walkIn(), now, 'Europe/Berlin', t)).toEqual({
+      since: 'reservations.host.walkInSince {"time":"18:20"}',
+      minutes: 'reservations.host.minutesSeated {"minutes":"41"}',
+      turn: 'reservations.host.turnUntil {"time":"20:20"}',
+    });
+  });
+
+  it('says running over past its turn, and nothing for a booking', () => {
+    expect(walkInFacts(walkIn({}, true), now, 'Europe/Berlin', t)?.turn).toBe(
+      'reservations.host.state.overrun',
+    );
+    expect(
+      walkInFacts(
+        walkIn({ reservationId: '0190a000-0000-7000-8000-000000000001' }),
+        now,
+        'Europe/Berlin',
+        t,
+      ),
+    ).toBeNull();
+    expect(walkInFacts({ overrun: false, current: null }, now, 'Europe/Berlin', t)).toBeNull();
   });
 });
