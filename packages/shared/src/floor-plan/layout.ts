@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { TABLE_MAX_SEATS, TABLE_NAME_MAX_LENGTH, TABLE_SHAPES } from '../api/pos-tables';
+import { TABLE_BOOKING_MODES } from '../api/reservations';
+import { MAX_PARTY_SIZE } from '../reservation-settings';
 
 /**
  * A floor plan's layout (docs/modules/pos.md → Step 8, ADR 0073): a room and what stands in it. Units are the same both
@@ -22,8 +24,14 @@ export type FloorPlanPieceKind = (typeof FLOOR_PLAN_PIECES)[number];
 /**
  * Version 2 lets items stand at an angle (ADR 0073 amendment 2026-12-09). A layout without `schemaVersion` is version 1:
  * the old shape, no rotation. Layouts are stored and served as sent; readers take `rotation ?? 0`.
+ *
+ * Version 3 sets tables up in the plan (amendment 2026-12-11): seats per side, pending changes to the table (`update`)
+ * and the booking fields of a new table. Every reader takes it; the designer writes it only from D1, so this is still
+ * the version written today.
  */
 export const FLOOR_PLAN_SCHEMA_VERSION = 2;
+/** The newest version readers take. */
+export const FLOOR_PLAN_READ_VERSION = 3;
 
 /** Whole degrees clockwise around the item's centre; 360 is 0. */
 export const floorPlanRotationSchema = z
@@ -43,11 +51,84 @@ export const floorPlanRoomSchema = z
   .strictObject({ width: side(FLOOR_PLAN_MIN_SIDE), height: side(FLOOR_PLAN_MIN_SIDE) })
   .refine((room) => Math.max(room.width, room.height) === FLOOR_PLAN_UNITS);
 
-export const newFloorTableSchema = z.strictObject({
-  name: z.string().trim().min(1).max(TABLE_NAME_MAX_LENGTH),
-  seats: z.int().min(1).max(TABLE_MAX_SEATS),
-  shape: z.enum(TABLE_SHAPES),
-});
+const tableName = z.string().trim().min(1).max(TABLE_NAME_MAX_LENGTH);
+const tableSeats = z.int().min(1).max(TABLE_MAX_SEATS);
+const partySize = z.int().min(1).max(MAX_PARTY_SIZE);
+
+/** The booking rule's fields (reservations): the covers range (max null = the seats) and who may book (version 3). */
+const bookingFields = {
+  bookingMode: z.enum(TABLE_BOOKING_MODES).optional(),
+  minParty: partySize.optional(),
+  maxParty: partySize.nullable().optional(),
+};
+
+const coversInOrder = (t: { minParty?: number; maxParty?: number | null }) =>
+  t.minParty === undefined || t.maxParty == null || t.minParty <= t.maxParty;
+
+export const newFloorTableSchema = z
+  .strictObject({
+    name: tableName,
+    seats: tableSeats,
+    shape: z.enum(TABLE_SHAPES),
+    ...bookingFields,
+  })
+  .refine(coversInOrder, { message: 'Min covers above max covers' });
+
+/** Where chairs stand, in the table's own frame (they turn with it). */
+export const SEAT_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+export type SeatSide = (typeof SEAT_SIDES)[number];
+
+const sideSeats = z.int().min(0).max(TABLE_MAX_SEATS);
+
+/** Fixed seats per side (version 3); absent means Auto. At least one seat in all. */
+export const seatSidesSchema = z
+  .strictObject({ top: sideSeats, right: sideSeats, bottom: sideSeats, left: sideSeats })
+  .refine((sides) => {
+    const seats = seatsOfSides(sides);
+    return seats >= 1 && seats <= TABLE_MAX_SEATS;
+  });
+export type SeatSides = z.infer<typeof seatSidesSchema>;
+
+/** The one capacity rule: with fixed sides, a table's seats are the sum of its sides. */
+export function seatsOfSides(sides: SeatSides): number {
+  return sides.top + sides.right + sides.bottom + sides.left;
+}
+
+/**
+ * A max covers above the seats (or a min that is) is allowed: some restaurants squeeze in a chair. The designer warns.
+ * `maxParty` null means the seats.
+ */
+export function coversWarning(table: {
+  seats: number;
+  minParty: number;
+  maxParty: number | null;
+}): 'above_seats' | null {
+  return Math.max(table.minParty, table.maxParty ?? 0) > table.seats ? 'above_seats' : null;
+}
+
+/** Fields of an existing table a draft may change (version 3): the table's own and its booking rule's. */
+const tableChangeSchema = z
+  .strictObject({
+    name: tableName.optional(),
+    seats: tableSeats.optional(),
+    shape: z.enum(TABLE_SHAPES).optional(),
+    ...bookingFields,
+  })
+  .refine(coversInOrder, { message: 'Min covers above max covers' });
+
+/**
+ * A draft's change to an existing table, applied when the plan is published: `to` the new values, `from` what they were
+ * when the draft changed them (to spot a change made elsewhere since). Both name the same fields, at least one.
+ */
+export const floorTableUpdateSchema = z
+  .strictObject({ to: tableChangeSchema, from: tableChangeSchema })
+  .refine((u) => {
+    const to = Object.keys(u.to);
+    return (
+      to.length > 0 && to.every((k) => k in u.from) && Object.keys(u.from).length === to.length
+    );
+  });
+export type FloorTableUpdate = z.infer<typeof floorTableUpdateSchema>;
 
 const box = (min: number) => ({
   key,
@@ -64,8 +145,23 @@ export const floorPlanTableSchema = z
     tableId: z.uuid().nullable(),
     /** A table that doesn't exist yet: created when the plan is published. */
     create: newFloorTableSchema.nullable(),
+    /** Version 3: fixed seats per side; absent = Auto. */
+    seatSides: seatSidesSchema.optional(),
+    /** Version 3: changes to an existing table, applied when the plan is published. */
+    update: floorTableUpdateSchema.optional(),
   })
-  .refine((table) => (table.tableId === null) !== (table.create === null));
+  .refine((table) => (table.tableId === null) !== (table.create === null))
+  .refine((table) => !(table.create && table.update), { message: 'A new table has no update' })
+  .refine(
+    (table) => {
+      if (!table.seatSides) return true;
+      const shape = table.create?.shape ?? table.update?.to.shape;
+      if (shape === 'round') return false;
+      const seats = table.create?.seats ?? table.update?.to.seats;
+      return seats === undefined || seats === seatsOfSides(table.seatSides);
+    },
+    { message: 'Seats per side: not on a round table, and their sum is the seats' },
+  );
 
 export const floorPlanPieceSchema = z.strictObject({
   ...box(FLOOR_PLAN_MIN_PIECE),
@@ -76,7 +172,7 @@ const unique = (values: readonly string[]) => new Set(values).size === values.le
 
 export const floorPlanLayoutSchema = z
   .strictObject({
-    schemaVersion: z.literal(FLOOR_PLAN_SCHEMA_VERSION).optional(),
+    schemaVersion: z.union([z.literal(2), z.literal(FLOOR_PLAN_READ_VERSION)]).optional(),
     room: floorPlanRoomSchema,
     tables: z.array(floorPlanTableSchema).max(FLOOR_PLAN_MAX_TABLES),
     pieces: z.array(floorPlanPieceSchema).max(FLOOR_PLAN_MAX_PIECES),
@@ -85,6 +181,18 @@ export const floorPlanLayoutSchema = z
     const items = [...layout.tables, ...layout.pieces];
     if (layout.schemaVersion === undefined && items.some((i) => i.rotation !== undefined)) {
       ctx.addIssue({ code: 'custom', message: 'Rotation needs schemaVersion 2' });
+    }
+    const setUp = layout.tables.some(
+      (t) =>
+        t.seatSides !== undefined ||
+        t.update !== undefined ||
+        (t.create !== null && Object.keys(t.create).some((k) => k in bookingFields)),
+    );
+    if (setUp && (layout.schemaVersion ?? 1) < 3) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Seats per side and table changes need schemaVersion 3',
+      });
     }
     if (items.some((i) => !insideRoom(rotatedBounds(i), layout.room))) {
       ctx.addIssue({ code: 'custom', message: 'An item is outside the room' });

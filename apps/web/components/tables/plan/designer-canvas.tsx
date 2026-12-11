@@ -9,6 +9,7 @@ import {
 } from '@durby/shared';
 import { type Dispatch, type KeyboardEvent, type PointerEvent, useRef } from 'react';
 import { useT } from '../../../app/labels-provider';
+import { seatingOf } from '../../../lib/pos/chairs';
 import type { EditorAction, EditorState } from '../../../lib/pos/plan-editor';
 import { cn } from '../../../lib/utils';
 import { boxStyle, PieceShape, PlanCanvas, TableShapeBox } from './plan-canvas';
@@ -223,6 +224,7 @@ export function DesignerCanvas({
                 rotation: item.rotation,
                 seats: look.seats,
                 chairs: true,
+                seating: seatingOf(layout).get(item.key),
                 chairTone: crowded.has(item.key)
                   ? 'text-destructive/60'
                   : 'text-muted-foreground/50',

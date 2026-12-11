@@ -14,6 +14,7 @@ import { useOrderQueue, useOwnerKey } from '../../lib/offline/use-order-queue';
 import { loadFloor } from '../../lib/pos/api';
 import { loadTillMenu, loadTillPrices } from '../../lib/pos/till-menu';
 import { stayWithin } from '../../lib/pos/stay';
+import { seatingOf } from '../../lib/pos/chairs';
 import { loadLivePlans } from '../../lib/pos/floor-plan-api';
 import { durationLabel, minutesSince } from '../../lib/pos/format';
 import { loadFloor as loadReservationsFloor } from '../../lib/reservations/host';
@@ -409,6 +410,7 @@ function AreaPlan({
                   seats: table.seats,
                   // Small on screen (a phone at fit): no chairs, the plan stays clean.
                   chairs: full,
+                  seating: seatingOf(plan.layout).get(item.key),
                   chairTone: order ? 'text-primary/50' : 'text-muted-foreground/40',
                 }}
               >

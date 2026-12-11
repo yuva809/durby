@@ -180,8 +180,10 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const next = updateItem(layout, action.key, (item, min) =>
         intoRoom({ ...item, rotation: rotation === 0 ? undefined : rotation }, layout.room, min),
       );
-      // A plan with an angle is layout version 2 (ADR 0073 amendment 2026-12-09).
-      return next === layout ? state : change(state, { ...next, schemaVersion: 2 });
+      // A plan with an angle is layout version 2 at least (ADR 0073 amendment 2026-12-09); a version 3 plan stays 3.
+      return next === layout
+        ? state
+        : change(state, { ...next, schemaVersion: layout.schemaVersion === 3 ? 3 : 2 });
     }
     case 'addPiece': {
       if (layout.pieces.length >= FLOOR_PLAN_MAX_PIECES) return state;

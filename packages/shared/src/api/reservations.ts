@@ -46,6 +46,12 @@ export const reservationsFloorTableSchema = z.object({
   overrun: z.boolean(),
   /** The table takes walk-ins only (badge). */
   walkInOnly: z.boolean(),
+  /**
+   * The covers range from the table's rule (host party fit, ADR 0073 amendment 2026-12-11): a party fits from min to max;
+   * max null is the seats. Defaults read older responses that don't carry them.
+   */
+  minParty: z.int().default(1),
+  maxParty: z.int().nullable().default(null),
   /** What the state comes from (occupied, arriving, reserved); null otherwise. */
   current: z
     .object({

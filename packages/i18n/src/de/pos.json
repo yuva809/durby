@@ -36,6 +36,7 @@
   "pos.errors.locationNotFound": "Diesen Standort gibt es nicht.",
   "pos.errors.floorPlanNotFound": "Diese Raumplan-Version gibt es nicht.",
   "pos.errors.floorPlanChanged": "Dieser Raumplan wurde inzwischen von jemand anderem gespeichert.",
+  "pos.errors.floorPlanNewer": "Dieser Raumplan enthält Tischänderungen aus einer neueren App-Version. Lade die Seite neu und versuche es erneut.",
   "pos.errors.floorPlanTableInvalid": "Ein Tisch auf dem Plan gehört nicht mehr zu diesem Bereich oder ist außer Betrieb.",
   "pos.errors.tableNameTaken": "An diesem Standort gibt es bereits einen Tisch mit diesem Namen.",
   "pos.permissions.tablesRead": "Tische ansehen",

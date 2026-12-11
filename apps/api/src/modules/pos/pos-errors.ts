@@ -69,6 +69,13 @@ export const posErrors = {
       'pos.floor_plan_changed',
       'The floor plan was saved by someone else in the meantime.',
     ),
+  /** D1-0 reads version 3 plans but cannot apply their table changes yet (ADR 0073 amendment 2026-12-11). */
+  floorPlanNewer: () =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'pos.floor_plan_newer',
+      'The floor plan has table changes this release cannot apply yet.',
+    ),
   floorPlanTableInvalid: () =>
     new ApiError(
       HttpStatus.CONFLICT,

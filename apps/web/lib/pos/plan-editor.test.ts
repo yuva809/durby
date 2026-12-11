@@ -251,6 +251,9 @@ describe('floor plan editor', () => {
     ).toBeUndefined();
     // The same angle again changes nothing.
     expect(run(state, { type: 'rotate', key: 't-1', rotation: 345 })).toBe(state);
+    // A version 3 plan (ADR 0073 amendment 2026-12-11) stays version 3.
+    const v3 = initialEditor({ ...LAYOUT, schemaVersion: 3 });
+    expect(run(v3, { type: 'rotate', key: 't-1', rotation: 15 }).layout.schemaVersion).toBe(3);
   });
 
   it('a rotate handle drag is one step, and Escape-like cancel goes back', () => {

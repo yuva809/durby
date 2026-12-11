@@ -20,7 +20,7 @@ import {
   useMemo,
 } from 'react';
 import { useT } from '../../../app/labels-provider';
-import { CHAIR_DEPTH, CHAIR_WIDTH, chairsFor } from '../../../lib/pos/chairs';
+import { CHAIR_DEPTH, CHAIR_WIDTH, chairsFor, type TableSeating } from '../../../lib/pos/chairs';
 import { cn } from '../../../lib/utils';
 import { tableColors } from '../../pos/table-icon';
 
@@ -82,6 +82,8 @@ export interface TableLook {
   seats: number;
   /** Hidden when the table is small on screen (compact detail). */
   chairs: boolean;
+  /** Fixed seats per side and the sides that touch something (D1-0, `seatingOf`); absent: Auto, nothing blocked. */
+  seating?: TableSeating;
   /** The chairs' colour (a semantic text colour class: they draw in currentColor). */
   chairTone?: string;
   /** How many chairs are taken (filled). */
@@ -126,6 +128,7 @@ export function TableShapeBox({
           seats={look.seats}
           width={look.width}
           height={look.height}
+          seating={look.seating}
           filled={look.filled ?? 0}
           className={look.chairTone}
           transform={turn}
@@ -178,6 +181,7 @@ const ChairsLayer = memo(function ChairsLayer({
   seats,
   width,
   height,
+  seating,
   filled,
   className,
   transform,
@@ -186,13 +190,14 @@ const ChairsLayer = memo(function ChairsLayer({
   seats: number;
   width: number;
   height: number;
+  seating?: TableSeating;
   filled: number;
   className?: string;
   transform?: string;
 }) {
   const chairs = useMemo(
-    () => chairsFor(shape, seats, width, height),
-    [shape, seats, width, height],
+    () => chairsFor(shape, seats, width, height, seating),
+    [shape, seats, width, height, seating],
   );
   return (
     <svg
@@ -214,11 +219,13 @@ const ChairsLayer = memo(function ChairsLayer({
           y={-CHAIR_DEPTH / 2}
           width={CHAIR_WIDTH}
           height={CHAIR_DEPTH}
-          rx={3}
+          rx={4}
           transform={`translate(${chair.x} ${chair.y}) rotate(${chair.facing})`}
-          fill={i < filled ? 'currentColor' : 'var(--card)'}
+          // Lighter than the table (D1-0): a thin outline, a muted seat; taken seats fill softly.
+          fill={i < filled ? 'currentColor' : 'var(--muted)'}
+          fillOpacity={i < filled ? 0.6 : 1}
           stroke="currentColor"
-          strokeWidth={1.5}
+          strokeWidth={1}
         />
       ))}
     </svg>

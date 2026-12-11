@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { type CSSProperties, useCallback, useMemo } from 'react';
 import { useT } from '../../app/labels-provider';
+import { seatingOf, type TableSeating } from '../../lib/pos/chairs';
 import { clockTime, walkInFacts } from '../../lib/reservations/host';
 import {
   HOST_LOOKS,
@@ -334,6 +335,7 @@ function AreaMap({
             full={detail === 'full'}
             shape={shape}
             placed={item}
+            seating={seatingOf(plan.layout).get(item.key)}
             onOpen={onOpen}
           />
         );
@@ -353,6 +355,7 @@ function HostTable({
   full,
   shape,
   placed,
+  seating,
   onOpen,
 }: {
   table: ReservationsFloorTable;
@@ -367,6 +370,8 @@ function HostTable({
   shape?: CSSProperties;
   /** Its size and angle on the plan (Feature C): chairs and a turned table; none for a tile. */
   placed?: { width: number; height: number; rotation?: number };
+  /** Its seats per side and the sides that touch something (D1-0). */
+  seating?: TableSeating;
   onOpen: (tableId: string) => void;
 }) {
   const t = useT();
@@ -435,6 +440,7 @@ function HostTable({
               rotation: placed.rotation,
               seats: table.seats,
               chairs: full,
+              seating,
               chairTone: CHAIR_TONE[look],
               // Seated: as many chairs taken as the party.
               filled:

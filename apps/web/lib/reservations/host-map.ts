@@ -128,12 +128,13 @@ const BLOCKING: ReadonlySet<Reservation['status']> = new Set([
 export interface PartyFit {
   /** Tables the booking's party fits for its whole turn. */
   fits: ReadonlySet<string>;
-  /** The smallest of them (fewest seats). */
+  /** The smallest of them (the least capacity: max covers, or seats). */
   best: ReadonlySet<string>;
 }
 
 /**
- * The tables a booking's party fits (Host map → Party fit): enough seats, not walk-in only, and free for its whole
+ * The tables a booking's party fits (Host map → Party fit): within the table's covers range (min to max, max absent: its
+ * seats; ADR 0073 amendment 2026-12-11), not walk-in only, and free for its whole
  * turn, from its start to its planned end (`endsAt`, set from reservations.turnTimes). Another blocking booking on the
  * table may not overlap that turn (one ending exactly at its start is fine); live, a seated party holds its table until
  * it leaves even past its end, and a till order or a party the floor shows holds it until its expected end (none known:
@@ -172,14 +173,15 @@ export function partyFit(input: {
 
   const fits = tables.filter(
     (table) =>
-      table.seats >= booking.partySize &&
+      table.minParty <= booking.partySize &&
+      booking.partySize <= capacity(table) &&
       !table.walkInOnly &&
       !(held.get(table.id) ?? []).some((h) => h.from < end && h.to > start),
   );
-  const fewest = Math.min(...fits.map((x) => x.seats));
+  const fewest = Math.min(...fits.map(capacity));
   return {
     fits: new Set(fits.map((x) => x.id)),
-    best: new Set(fits.filter((x) => x.seats === fewest).map((x) => x.id)),
+    best: new Set(fits.filter((x) => capacity(x) === fewest).map((x) => x.id)),
   };
 }
 
@@ -260,3 +262,6 @@ export function nearestStep(steps: readonly TimeStep[], at: string): number {
   }
   return best;
 }
+
+/** The most a table takes: its rule's max covers, or its seats. */
+const capacity = (table: ReservationsFloorTable) => table.maxParty ?? table.seats;
