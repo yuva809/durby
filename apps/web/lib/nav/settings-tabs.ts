@@ -37,6 +37,8 @@ export const SETTINGS_TABS: readonly NavItem[] = [
   tab('printers', 'platform.settingsTabs.printers', 'platform.settings.read', 'pos'),
   // Each location's TSE at fiskaly (ADR 0090).
   tab('fiscal', 'fiscal.settings.tab', 'platform.settings.read', 'pos'),
+  // Where people sign in, and signing a lost device out (ADR 0100).
+  tab('devices', 'platform.settingsTabs.devices', 'platform.devices.read'),
   // This device's own settings, kept by the Android app (ADR 0033 §5, §13): only inside the app.
   { ...tab('device', 'platform.settingsTabs.device', 'pos.bills.print', 'pos'), appOnly: true },
   // Whether the kitchen and the bar prepare orders, or items go straight to the bill (ADR 0031).

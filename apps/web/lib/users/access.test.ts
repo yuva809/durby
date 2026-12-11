@@ -189,6 +189,7 @@ describe('custom-role editor', () => {
       'platform.settings',
       'platform.labels',
       'platform.audit',
+      'platform.devices',
       'platform.feedback',
       'catalog.products',
       'catalog.availability',

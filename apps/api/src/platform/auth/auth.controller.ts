@@ -39,13 +39,17 @@ import { Authenticated } from '../markers';
 import {
   accountSlot,
   clearRefreshCookieOptions,
+  deviceCookieName,
+  deviceCookieOptions,
+  isDeviceKey,
   refreshCookieName,
   refreshCookieOptions,
 } from './cookies';
+import { generateToken, hashToken } from './crypto';
 import { RequireOrigin } from './origin.guard';
 import { PasswordService } from './password.service';
 import { Public } from '../markers';
-import { type IssuedSession, SessionService } from './session.service';
+import { type IssuedSession, type RequestDevice, SessionService } from './session.service';
 
 /** ADR 0006 §12: rotation can't be replayed by design, and stored responses would hold tokens. */
 const AUTH_EXEMPT = 'auth route (ADR 0006 §12)';
@@ -75,7 +79,12 @@ export class AuthController {
   ): Promise<SessionResponse> {
     // The host picks which organizations the session offers (ADR 0042).
     const name = this.cookieName(req);
-    return this.respond(res, name, await this.sessions.login(body, clientIp(req), req.hostname));
+    const device = this.device(req, res);
+    return this.respond(
+      res,
+      name,
+      await this.sessions.login(body, clientIp(req), device, req.hostname),
+    );
   }
 
   @Public()
@@ -93,7 +102,12 @@ export class AuthController {
       res,
       name,
       await this.clearCookieOnFailure(res, name, () =>
-        this.sessions.refresh(this.cookie(req, name), clientIp(req), req.hostname),
+        this.sessions.refresh(
+          this.cookie(req, name),
+          clientIp(req),
+          this.device(req, res),
+          req.hostname,
+        ),
       ),
     );
   }
@@ -127,6 +141,7 @@ export class AuthController {
       body.organizationId,
       this.cookie(req, name),
       clientIp(req),
+      this.device(req, res),
       req.hostname,
     );
     return this.respond(res, name, session);
@@ -168,7 +183,13 @@ export class AuthController {
     return this.respond(
       res,
       this.cookieName(req),
-      await this.sessions.changePassword(this.auth.require(), body, clientIp(req), req.hostname),
+      await this.sessions.changePassword(
+        this.auth.require(),
+        body,
+        clientIp(req),
+        this.device(req, res),
+        req.hostname,
+      ),
     );
   }
 
@@ -229,6 +250,15 @@ export class AuthController {
   private cookie(req: Request, name: string): string | undefined {
     const value: unknown = (req.cookies as Record<string, unknown> | undefined)?.[name];
     return typeof value === 'string' && value.length > 0 ? value : undefined;
+  }
+
+  /** The browser's device cookie (ADR 0100), set or kept for another 400 days. */
+  private device(req: Request, res: Response): RequestDevice {
+    const name = deviceCookieName(this.config);
+    const sent = this.cookie(req, name);
+    const key = isDeviceKey(sent) ? sent : generateToken();
+    res.cookie(name, key, deviceCookieOptions(this.config));
+    return { keyHash: hashToken(key), userAgent: req.headers['user-agent'] };
   }
 
   private respond(res: Response, name: string, session: IssuedSession): SessionResponse {

@@ -22,6 +22,7 @@ export interface IssuedRefreshToken {
   expiresAt: Date;
   /** The session's absolute end (REFRESH_FAMILY_MAX_DAYS after sign-in): signing in again is the only way past it. */
   familyExpiresAt: Date;
+  deviceKeyHash: string | null;
 }
 
 export interface RefreshSession {
@@ -29,6 +30,8 @@ export interface RefreshSession {
   familyId: string;
   familyExpiresAt: Date;
   organizationId: string | null;
+  /** The device it was started on (ADR 0100); null: not known yet. */
+  deviceKeyHash: string | null;
 }
 
 export type RotationResult =
@@ -50,13 +53,18 @@ export class RefreshTokenStore {
   ) {}
 
   /** Starts a new family (login). */
-  async startFamily(userId: string, organizationId: string | null): Promise<IssuedRefreshToken> {
+  async startFamily(
+    userId: string,
+    organizationId: string | null,
+    deviceKeyHash: string,
+  ): Promise<IssuedRefreshToken> {
     const now = this.clock.now();
     const session: RefreshSession = {
       userId,
       familyId: uuidv7(),
       familyExpiresAt: new Date(now.getTime() + this.config.REFRESH_FAMILY_MAX_DAYS * DAY_MS),
       organizationId,
+      deviceKeyHash,
     };
     return this.issue(this.db, session, now, null);
   }
@@ -64,13 +72,15 @@ export class RefreshTokenStore {
   /**
    * Consumes `token` and issues the next one of its family, atomically. `nextOrganizationId`
    * decides the next token's organization from the current session (refresh: re-checked
-   * membership; switch: the new org). `expectFamily` binds the cookie to the caller's session.
+   * membership; switch: the new org). `deviceKeyHash` is kept only for a family without a device: a sign-in stays with
+   * the device it was started on, whatever the cookie says. `expectFamily` binds the cookie to the caller's session.
    * Presenting an already used token is reuse (the caller must revoke the family), unless it is a
    * lost response: then another token is issued from it.
    */
   async rotate(
     token: string,
     nextOrganizationId: (session: RefreshSession) => Promise<string | null>,
+    deviceKeyHash: string,
     expectFamily?: { userId: string; familyId: string },
     retried = false,
   ): Promise<RotationResult> {
@@ -83,6 +93,7 @@ export class RefreshTokenStore {
       familyId: row.familyId,
       familyExpiresAt: row.familyExpiresAt,
       organizationId: row.organizationId,
+      deviceKeyHash: row.deviceKeyHash ?? deviceKeyHash,
     };
     if (
       expectFamily &&
@@ -128,7 +139,7 @@ export class RefreshTokenStore {
     // A concurrent request with the same token won: read it again, now as used (a lost response or reuse).
     return retried
       ? { kind: 'reused', session }
-      : this.rotate(token, nextOrganizationId, expectFamily, true);
+      : this.rotate(token, nextOrganizationId, deviceKeyHash, expectFamily, true);
   }
 
   private mayBeLostResponse(row: RefreshToken, usedAt: Date, now: Date): boolean {
@@ -199,6 +210,7 @@ export class RefreshTokenStore {
         familyExpiresAt: session.familyExpiresAt,
         organizationId: session.organizationId,
         parentId,
+        deviceKeyHash: session.deviceKeyHash,
         tokenHash: hashToken(token),
         expiresAt,
       },
@@ -208,6 +220,7 @@ export class RefreshTokenStore {
       familyId: session.familyId,
       expiresAt,
       familyExpiresAt: session.familyExpiresAt,
+      deviceKeyHash: session.deviceKeyHash,
     };
   }
 }

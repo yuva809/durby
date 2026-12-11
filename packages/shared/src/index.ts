@@ -1,5 +1,6 @@
 export * from './api/audit';
 export * from './api/auth';
+export * from './api/devices';
 export * from './api/catalog';
 export * from './api/availability';
 export * from './catalog/allergens';

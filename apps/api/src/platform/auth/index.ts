@@ -8,6 +8,7 @@ export { AuthModule } from './auth.module';
 export { Authenticator } from './authenticator';
 export { Authenticated, IS_AUTHENTICATED_KEY } from '../markers';
 export { Clock } from './clock';
+export { DeviceRegistry } from './device-registry';
 export { emailKey, generateToken, hashToken, normalizeEmail } from './crypto';
 export { IS_PUBLIC_KEY, Public } from '../markers';
 export { inviteLinkBase, mailLinkBase, type MailLinkTarget } from './link-base';

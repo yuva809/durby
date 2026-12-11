@@ -5,6 +5,7 @@ import { AuthModule } from './auth';
 import { ConfigModule } from './config';
 import { EntitlementsModule } from './config/entitlements';
 import { SettingsModule } from './config/settings';
+import { DevicesModule } from './devices';
 import { DatabaseModule } from './database';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
@@ -48,6 +49,7 @@ import { NotificationsModule } from './notifications';
     LabelsModule,
     NumberingModule,
     OrganizationModule,
+    DevicesModule,
     ProvisioningModule,
     ThemeModule,
     FeedbackModule,

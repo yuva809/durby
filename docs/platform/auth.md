@@ -66,6 +66,23 @@ refresh, logout, switch-organization and password change; no header means slot 0
 The slot only picks the cookie: who the caller is comes from the token, and each slot's family rotates, expires and is
 revoked on its own.
 
+### Devices (ADR 0100)
+
+Every browser that signs in gets `__Secure-durby_device` (`durby_device` without `COOKIE_SECURE`), with the attributes
+of the refresh cookie and 400 days. It only recognizes the browser; it grants nothing. `refresh_tokens.device_key_hash`
+holds its sha256 for the whole family (a family without one takes the cookie's at its next refresh). `devices` (tenant
+table, RLS) has a row per organization and device, written by `DeviceRegistry.seen` whenever a session is issued, at
+most every five minutes; a failure never blocks the sign-in. Rows not used for 90 days are hidden, and deleted when the
+next device is registered.
+
+| Endpoint                            | Permission              |                                                                                                   |
+| ----------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/devices`               | `platform.devices.read` | newest first; `signedIn`, `current`                                                               |
+| `PATCH /api/v1/devices/:id`         | `platform.devices.edit` | `{ name }`, null for none                                                                         |
+| `POST /api/v1/devices/:id/sign-out` | `platform.devices.edit` | revokes (`device_signed_out`) every family of the device that was ever active in the organization |
+
+Error: `404 devices.not_found`. Audit: `platform.device.registered`, `.renamed`, `.signed_out`. Web: Settings → Devices.
+
 ### Rotation and reuse detection
 
 Every refresh consumes the presented token atomically

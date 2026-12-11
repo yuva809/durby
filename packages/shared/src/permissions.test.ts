@@ -119,6 +119,7 @@ describe('system roles', () => {
       'orders.requests.create',
       'orders.requests.read',
       'orders.requests.receive',
+      'platform.devices.read',
       'platform.feedback.send',
       'platform.org.read',
       'platform.roles.read',
