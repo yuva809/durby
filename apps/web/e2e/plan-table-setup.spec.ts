@@ -1,17 +1,33 @@
 import { expect, type Page, test } from '@playwright/test';
+import { createE2eArea, removeE2eAreas } from './areas';
 import { DOMAINS, signInOwnerTo } from './support';
 
 /**
- * Tables set up in the plan (docs/modules/pos.md → D1): the owner adds a table to Demo Bistro's terrace from a preset,
- * names it, fixes its seats per side and publishes, and the Tables page has it. Then they take it off the plan and
- * archive it at publish, so other runs find the terrace as it was.
+ * Tables set up in the plan (docs/modules/pos.md → D1): in an area of its own at Demo Bistro, the owner adds a table
+ * from a preset, names it, fixes its seats per side and publishes, and the Tables page has it. Then they take it off
+ * the plan and archive it at publish. The area, with its plan and table, is removed afterwards (e2e/areas.ts), so no
+ * other spec sees it.
  */
 
-async function terrace(page: Page): Promise<void> {
+let area = '';
+
+test.beforeAll(async () => {
+  area = await createE2eArea('Demo Bistro', 'Plan setup');
+});
+
+test.afterAll(async () => {
+  await removeE2eAreas((name) => name === area);
+});
+
+async function areaTab(page: Page): Promise<void> {
   await page.goto(`${DOMAINS.durby}/tables`);
-  await page.getByRole('tab', { name: /Terrace/ }).click();
+  await page.getByRole('tab', { name: area }).click();
+}
+
+async function designer(page: Page): Promise<void> {
+  await areaTab(page);
   await page.getByTestId('area-plan-link').click();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Terrace');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(area);
 }
 
 async function saveAndPublish(
@@ -35,7 +51,7 @@ test('add a table from a preset, set it up, publish, and archive it again', asyn
     await browser.newContext({ viewport: { width: 1280, height: 900 } })
   ).newPage();
   await signInOwnerTo(page, 'Demo Bistro');
-  await terrace(page);
+  await designer(page);
   const name = `E2E ${Date.now() % 100_000}`;
 
   await page.getByTestId('plan-add-table').selectOption('longFour');
@@ -57,12 +73,11 @@ test('add a table from a preset, set it up, publish, and archive it again', asyn
     await expect(dialog.getByTestId('publish-created')).toContainText(name);
   });
 
-  await page.goto(`${DOMAINS.durby}/tables`);
-  await page.getByRole('tab', { name: /Terrace/ }).click();
+  await areaTab(page);
   await expect(page.getByText(name, { exact: true })).toBeVisible();
 
   // Off the plan again: archived at publish (on by default, it was on the live plan).
-  await terrace(page);
+  await designer(page);
   await table.focus();
   await table.press('Delete');
   await saveAndPublish(page, async (dialog) => {
@@ -71,8 +86,7 @@ test('add a table from a preset, set it up, publish, and archive it again', asyn
     });
     await expect(archive).toBeChecked();
   });
-  await page.goto(`${DOMAINS.durby}/tables`);
-  await page.getByRole('tab', { name: /Terrace/ }).click();
+  await areaTab(page);
   await expect(page.getByText(name, { exact: true })).toHaveCount(0);
   await page.context().close();
 });
