@@ -87,7 +87,7 @@ algorithm, signature value; QR code from fiskaly's `qr_code_data`.
 ## Data
 
 `fiscal_units`, `fiscal_transactions` (frozen once signed), `pos_receipts`, `pos_payments`, `pos_cash_movements` and `pos_receipt_links`
-(append-only), `fiscal_closings` (frozen except the upload state), `fiscal_exports`; RLS on all. Errors: `fiscal.not_configured`, `fiscal.location_not_found`, `fiscal.address_missing`, `fiscal.not_ready`,
+(append-only), `fiscal_closings` (frozen except the upload state), `fiscal_exports`; RLS on all. Errors: `fiscal.not_configured`, `fiscal.location_not_found`, `fiscal.address_missing`, `fiscal.not_ready` (TSE needed but not ready; a location that never had one gets a plain bill, ADR 0096),
 `fiscal.check_not_found`, `fiscal.check_paid`, `fiscal.check_cancelled`, `fiscal.payment_mismatch`,
 `fiscal.receipt_not_found`, `fiscal.receipt_cancelled`, `fiscal.cannot_cancel`, `fiscal.transaction_not_found`, `fiscal.closing_unsigned`, `fiscal.closing_empty`,
 `fiscal.closing_not_found`, `fiscal.export_not_found`, `fiscal.export_not_ready`, `fiscal.cannot_refund`,

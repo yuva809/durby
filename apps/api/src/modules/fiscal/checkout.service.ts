@@ -52,6 +52,13 @@ export const checkoutErrors = {
       'fiscal.receipt_cancelled',
       'This receipt is cancelled already.',
     ),
+  vatRateUnsupported: (taxRate: string) =>
+    new ApiError(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'fiscal.vat_rate_unsupported',
+      'The TSE only takes items with 19 %, 7 % or 0 % VAT.',
+      { taxRate },
+    ),
   cannotCancel: () =>
     new ApiError(HttpStatus.CONFLICT, 'fiscal.cannot_cancel', 'A storno cannot be cancelled.'),
   cannotRefund: () =>
@@ -77,7 +84,7 @@ export function vatRateName(taxRate: string): VatRate {
   if (rate.equals(19)) return 'NORMAL';
   if (rate.equals(7)) return 'REDUCED_1';
   if (rate.isZero()) return 'NULL';
-  throw new Error(`No SIGN DE VAT rate for ${taxRate} %`);
+  throw checkoutErrors.vatRateUnsupported(rate.toFixed(2));
 }
 
 const PAYMENT_TYPE: Record<'cash' | 'card', PaymentType> = { cash: 'CASH', card: 'NON_CASH' };
@@ -87,6 +94,7 @@ const PAYMENT_TYPE: Record<'cash' | 'card', PaymentType> = { cash: 'CASH', card:
  * "Kassenbeleg" transaction at the location's TSE. Receipt, payments and the pending transaction commit together;
  * signing follows at once so the printed receipt carries the signature. If fiskaly can't be reached, the receipt is
  * still valid business, prints "TSE ausgefallen", and is signed in the background as soon as fiskaly answers.
+ * A location whose TSE was never switched on gets a plain bill instead, without a transaction (ADR 0096).
  */
 @Injectable()
 export class CheckoutService {
@@ -144,34 +152,33 @@ export class CheckoutService {
       });
       if (open > 0) throw checkoutErrors.checkPaid();
       const uses = await prepareVoucherUses(tx, tenantId, body.vouchers ?? [], new Date());
-      const schema: ReceiptSchema = {
+      const schema = (): ReceiptSchema => ({
         receipt: {
           receipt_type: training ? 'TRAINING' : 'RECEIPT',
           amounts_per_vat_rate: vatAmounts(perRate, tip.minus(voucher).toFixed(2)),
           amounts_per_payment_type: mergePayments(payments),
         },
-      };
+      });
       // The TSE transaction first (its source is the receipt's id), then the receipt pointing at it.
-      const fiscal = await this.signer.record(tx, {
+      const fiscal = await this.signer.recordIfSwitchedOn(tx, {
         tenantId,
         locationId: check.bill.locationId,
         kind: 'receipt',
         sourceId: receiptId,
         schema,
       });
-      if (!fiscal) throw fiscalErrors.notReady();
       const { number } = await this.numbering.next('pos.receipt', tx);
       await tx.posReceipt.create({
         data: {
           id: receiptId,
           tenantId,
           locationId: check.bill.locationId,
-          unitId: fiscal.unitId,
+          unitId: fiscal?.unitId ?? null,
           guestCheckId: check.id,
           number,
           gross: gross.toFixed(2),
           grossPerRate: Object.fromEntries(perRate.map((r) => [r.taxRate, r.gross])),
-          fiscalTransactionId: fiscal.id,
+          fiscalTransactionId: fiscal?.id ?? null,
           training,
           tip: tip.toFixed(2),
           voucher: voucher.toFixed(2),
@@ -202,6 +209,7 @@ export class CheckoutService {
           voucher: voucher.toFixed(2),
         }),
       });
+      if (!fiscal) return null;
       // A safety net in the same transaction: if signing below never happens (the process stops in between), this
       // signs the receipt later. Already signed by then, it does nothing.
       await this.outbox.add(
@@ -212,7 +220,8 @@ export class CheckoutService {
       return fiscal.id;
     });
     // Signed right away for the printout; if fiskaly doesn't answer, it is retried in the background.
-    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
+    if (pendingId)
+      await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
     return this.read(this.db, receiptId);
   }
 
@@ -264,33 +273,32 @@ export class CheckoutService {
       // The vouchers it was paid with get their amounts back (ADR 0095).
       const giveBack = await spentOn(tx, original.id);
       const voucher = neg(original.voucher.toFixed(2));
-      const schema: ReceiptSchema = {
+      const schema = (): ReceiptSchema => ({
         receipt: {
           receipt_type: 'CANCELLATION',
           amounts_per_vat_rate: vatAmounts(perRate, new Decimal(tip).minus(voucher).toFixed(2)),
           amounts_per_payment_type: mergePayments(payments),
         },
-      };
-      const fiscal = await this.signer.record(tx, {
+      });
+      const fiscal = await this.signer.recordIfSwitchedOn(tx, {
         tenantId,
         locationId: original.locationId,
         kind: 'receipt',
         sourceId: stornoId,
         schema,
       });
-      if (!fiscal) throw fiscalErrors.notReady();
       const { number } = await this.numbering.next('pos.receipt', tx);
       await tx.posReceipt.create({
         data: {
           id: stornoId,
           tenantId,
           locationId: original.locationId,
-          unitId: fiscal.unitId,
+          unitId: fiscal?.unitId ?? null,
           guestCheckId: original.guestCheckId,
           number,
           gross,
           grossPerRate: Object.fromEntries(perRate.map((r) => [r.taxRate, r.gross])),
-          fiscalTransactionId: fiscal.id,
+          fiscalTransactionId: fiscal?.id ?? null,
           kind: 'cancellation',
           cancelsReceiptId: original.id,
           training: original.training,
@@ -318,6 +326,7 @@ export class CheckoutService {
           reason: body.reason,
         }),
       });
+      if (!fiscal) return null;
       await this.outbox.add(
         tx,
         { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
@@ -325,7 +334,8 @@ export class CheckoutService {
       );
       return fiscal.id;
     });
-    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
+    if (pendingId)
+      await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
     return this.read(this.db, stornoId);
   }
 
@@ -573,7 +583,7 @@ export class CheckoutService {
       })),
       payments: r.payments.map((p) => ({ method: p.method, amount: p.amount.toFixed(2) })),
       tse:
-        t.state === 'signed'
+        t?.state === 'signed'
           ? {
               transactionNumber: t.number!,
               timeStart: t.timeStart!.toISOString(),
@@ -588,7 +598,8 @@ export class CheckoutService {
               qrCodeData: t.qrCodeData,
             }
           : null,
-      tseFailed: t.state !== 'signed',
+      // Without a TSE (ADR 0096) nothing failed: it is a plain bill.
+      tseFailed: t !== null && t.state !== 'signed',
     };
   }
 

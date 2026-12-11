@@ -34,6 +34,7 @@
   "fiscal.errors.locationNotFound": "Location not found.",
   "fiscal.errors.addressMissing": "Add the location’s address first: Settings → Locations → edit → Address, e.g. “Hauptstraße 1, 10115 Berlin”.",
   "fiscal.errors.notReady": "Switch the TSE of this location on first (Settings → Fiscal).",
+  "fiscal.errors.vatRateUnsupported": "An item on this bill has a VAT rate the TSE does not accept. Use 19 %, 7 % or 0 % in the menu.",
   "fiscal.errors.checkNotFound": "Guest check not found.",
   "fiscal.errors.checkPaid": "This guest check is paid already.",
   "fiscal.errors.checkCancelled": "This bill was cancelled.",

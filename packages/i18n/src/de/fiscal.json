@@ -34,6 +34,7 @@
   "fiscal.errors.locationNotFound": "Standort nicht gefunden.",
   "fiscal.errors.addressMissing": "Tragen Sie zuerst die Adresse des Standorts ein: Einstellungen → Standorte → bearbeiten → Adresse, z. B. „Hauptstraße 1, 10115 Berlin“.",
   "fiscal.errors.notReady": "Schalten Sie zuerst die TSE dieses Standorts ein (Einstellungen → Fiskal).",
+  "fiscal.errors.vatRateUnsupported": "Ein Artikel auf dieser Rechnung hat einen Steuersatz, den die TSE nicht annimmt. Verwenden Sie in der Karte 19 %, 7 % oder 0 %.",
   "fiscal.errors.checkNotFound": "Gästerechnung nicht gefunden.",
   "fiscal.errors.checkPaid": "Diese Gästerechnung ist bereits bezahlt.",
   "fiscal.errors.checkCancelled": "Diese Rechnung wurde storniert.",
