@@ -206,6 +206,12 @@ describe('the floor plan on Service', () => {
     render(<FloorPage />);
     await screen.findByTestId('floor-plan');
     expect(names('floor-plan-table')).toEqual(['T1', 'T2']);
+    // Drawn at its angle, its label upright, its chairs around it.
+    const [t1, t2] = screen.getAllByTestId('floor-plan-table');
+    expect(within(t1!).getByTestId('table-body').style.transform).toBe('rotate(90deg)');
+    expect(within(t1!).getByTestId('table-label').style.transform).toBe('');
+    expect(within(t1!).getByTestId('table-chairs').dataset.count).toBe('4');
+    expect(within(t2!).getByTestId('table-body').style.transform).toBe('');
   });
 
   it('is a list without plans, and when plans fail to load', async () => {
@@ -278,6 +284,8 @@ describe('zooming the floor plan on Service', () => {
     // 1000 × 600 room at 390 px: 234 px high, 0.39 px a unit, an 80-unit table is 31 px.
     expect(viewport().style.height).toBe('234px');
     expect(table('T1').dataset.detail).toBe('compact');
+    // A phone at fit stays clean: no chairs (Feature C).
+    expect(within(table('T1')).queryByTestId('table-chairs')).toBeNull();
     // Name and ready bell only; the rest stays in its label.
     expect(table('T1').textContent).toBe('T12');
     expect(within(table('T1')).getByTestId('floor-plan-ready')).toBeTruthy();

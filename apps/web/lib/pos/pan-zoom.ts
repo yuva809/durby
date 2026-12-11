@@ -1,4 +1,9 @@
-import type { FloorPlanBox, FloorPlanRoom } from '@durby/shared';
+import {
+  type FloorPlanBox,
+  type FloorPlanRoom,
+  type FloorPlanRotatedBox,
+  rotatedBounds,
+} from '@durby/shared';
 
 /**
  * Zoom and pan for a published floor plan on Service (ADR 0073, amended 2026-12-08). Pure: no DOM, no clock. The plan is
@@ -239,6 +244,20 @@ export function tapTargets<T extends FloorPlanBox & { key: string }>(
     result.set(drawn.key, { x: left, y: top, width: right - left, height: bottom - top });
   });
   return result;
+}
+
+/**
+ * Where a finger hits each table at its angle (Feature C): the targets of the boxes around the rotated tables, so a
+ * turned table is hit wherever it is drawn and keeps its 44 px.
+ */
+export function rotatedTapTargets<T extends FloorPlanRotatedBox & { key: string }>(
+  tables: readonly T[],
+  min: number,
+): Map<string, FloorPlanBox> {
+  return tapTargets(
+    tables.map((t) => ({ ...rotatedBounds(t), key: t.key })),
+    min,
+  );
 }
 
 function grow(box: FloorPlanBox, min: number): FloorPlanBox {

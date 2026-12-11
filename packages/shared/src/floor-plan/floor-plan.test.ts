@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TABLE_SHAPES } from '../api/pos-tables';
 import { generateFloorPlan, type GeneratorInput } from './generate';
 import {
+  corners,
   FLOOR_PLAN_MAX_TABLES,
   floorPlanLayoutSchema,
   intoRoom,
@@ -11,6 +12,7 @@ import {
   rotatedBounds,
   rotationOf,
   snap,
+  snapItem,
 } from './layout';
 
 const id = (n: number) => `0190a000-0000-7000-8000-000000000${String(n).padStart(3, '0')}`;
@@ -379,5 +381,76 @@ describe('rotatedBounds', () => {
     expect(b.width).toBeCloseTo(80 * Math.SQRT2);
     expect(b.x + b.width / 2).toBeCloseTo(140);
     expect(b.y + b.height / 2).toBeCloseTo(140);
+  });
+});
+
+describe('geometry at an angle (Feature C)', () => {
+  const at = (x: number, y: number, width: number, height: number, rotation = 0) => ({
+    x,
+    y,
+    width,
+    height,
+    rotation,
+  });
+
+  it('overlap: boxes that meet only through their bounds are apart at 45°; a real overlap is found', () => {
+    // Two squares at 45° on a diagonal: their bounds overlap, the diamonds only come near.
+    const one = at(100, 100, 80, 80, 45);
+    const two = at(200, 200, 80, 80, 45);
+    expect(overlap(rotatedBounds(one), rotatedBounds(two))).toBe(true);
+    expect(overlap(one, two)).toBe(false);
+    expect(overlap(at(100, 100, 80, 80), at(200, 100, 80, 80))).toBe(false);
+    expect(overlap(at(100, 100, 80, 80, 45), at(160, 100, 80, 80, 45))).toBe(true);
+    // A long table turned 90° reaches a table above it that it misses upright.
+    expect(overlap(at(100, 200, 200, 40), at(180, 100, 40, 40))).toBe(false);
+    expect(overlap(at(100, 200, 200, 40, 90), at(180, 100, 40, 40))).toBe(true);
+    // Touching edges don't overlap, also turned by 90°.
+    expect(overlap(at(0, 0, 80, 80, 90), at(80, 0, 80, 80, 90))).toBe(false);
+  });
+
+  it('marks overlapping tables at their angle', () => {
+    const layout = {
+      schemaVersion: 2 as const,
+      room,
+      tables: [
+        { ...table('a'), ...at(100, 200, 200, 40, 90) },
+        { ...table('b'), ...at(180, 100, 40, 40), tableId: id(2) },
+      ],
+      pieces: [],
+    };
+    expect([...overlappingTables(layout)].sort()).toEqual(['a', 'b']);
+    expect(
+      overlappingTables({
+        ...layout,
+        tables: [{ ...layout.tables[0]!, rotation: 0 }, layout.tables[1]!],
+      }).size,
+    ).toBe(0);
+  });
+
+  it('intoRoom moves a rotated item until it is inside, in whole units', () => {
+    const moved = intoRoom(at(-20, -20, 80, 80, 45), room, 40);
+    expect(Number.isInteger(moved.x) && Number.isInteger(moved.y)).toBe(true);
+    const b = rotatedBounds(moved);
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.y).toBeGreaterThanOrEqual(0);
+    expect(b.x).toBeLessThan(1);
+    // A long table turned 90° against the bottom wall.
+    const low = intoRoom(at(400, 560, 200, 40, 90), room, 40);
+    expect(rotatedBounds(low).y + rotatedBounds(low).height).toBeLessThanOrEqual(600);
+    expect(low.x).toBe(400);
+    // Inside already: unchanged.
+    expect(intoRoom(at(300, 300, 80, 80, 30), room, 40)).toEqual(at(300, 300, 80, 80, 30));
+  });
+
+  it('snapItem snaps the corner upright and the centre at an angle', () => {
+    expect(snapItem(at(103, 98, 80, 80))).toMatchObject({ x: 100, y: 100 });
+    // 110 wide at 45°: centre 168 → 170, corner 115.
+    expect(snapItem(at(113, 100, 110, 80, 45))).toMatchObject({ x: 115, y: 100 });
+  });
+
+  it('corners turn around the centre', () => {
+    const [topLeft] = corners(at(0, 0, 100, 40, 90));
+    expect(topLeft!.x).toBeCloseTo(70);
+    expect(topLeft!.y).toBeCloseTo(-30);
   });
 });
