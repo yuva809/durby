@@ -39,39 +39,43 @@ location, even if the service had a bug.
 Registry: `PERMISSIONS` in `packages/shared/src/permissions.ts`. Each key has a **scope** and a label key.
 A key that is useless without another module's feature names it (`needs`): Manage Staff hides it while that is off.
 
-| Key                            | Scope        | Grants                                                                               |
-| ------------------------------ | ------------ | ------------------------------------------------------------------------------------ |
-| `platform.org.read`            | location     | the Company settings tab; every built-in role and custom role (ADR 0051)             |
-| `platform.org.manage`          | organization | organization name and locations (create, rename, delete): owner only                 |
-| `platform.users.read`          | organization | list members and open invitations                                                    |
-| `platform.users.invite`        | organization | invite by email, revoke invitations                                                  |
-| `platform.users.edit`          | organization | change a member's name, role, locations or permissions (ADR 0051)                    |
-| `platform.users.delete`        | organization | remove, deactivate and reactivate a member (ADR 0051)                                |
-| `platform.roles.read`          | organization | list roles (needed by the invite dialog)                                             |
-| `platform.roles.create`        | organization | create custom roles (ADR 0051)                                                       |
-| `platform.roles.edit`          | organization | edit custom roles (ADR 0051)                                                         |
-| `platform.roles.delete`        | organization | delete custom roles (ADR 0051)                                                       |
-| `platform.settings.read`       | location     | read resolved settings (1.6, ADR 0010)                                               |
-| `platform.settings.manage`     | location     | set and remove setting values (1.6, ADR 0010)                                        |
-| `platform.labels.manage`       | organization | label overrides (1.7)                                                                |
-| `platform.audit.read`          | organization | audit log (1.4)                                                                      |
-| `platform.devices.read`        | organization | list the devices people sign in on (ADR 0100)                                        |
-| `platform.devices.edit`        | organization | rename devices and sign them out (ADR 0100)                                          |
-| `catalog.products.read`        | location     | list categories and products ([catalog](../modules/catalog.md))                      |
-| `catalog.products.manage`      | organization | create, edit, archive categories and products                                        |
-| `pos.tables.read`              | location     | list a location's tables ([pos](../modules/pos.md))                                  |
-| `pos.tables.manage`            | location     | create, edit, archive a location's tables                                            |
-| `pos.orders.read`              | location     | floor, orders, kitchen tickets ([pos](../modules/pos.md))                            |
-| `pos.orders.take`              | location     | send items to the kitchen (opens a table's order)                                    |
-| `pos.orders.void`              | location     | void sent items                                                                      |
-| `pos.orders.close`             | location     | close an order (frees the table)                                                     |
-| `pos.bills.print`              | location     | print the bill with prices; without it the till prints the order only                |
-| `reservations.bookings.read`   | location     | see reservations and table availability ([reservations](../modules/reservations.md)) |
-| `reservations.bookings.manage` | location     | book, seat, cancel; walk-ins                                                         |
-| `reservations.waitlist.manage` | location     | the waitlist                                                                         |
-| `reservations.setup.manage`    | location     | reservable tables, combinations, booking page                                        |
-| `reports.sales.read`           | location     | overview, sales and table reports ([reports](../modules/reports.md)); needs `pos`    |
-| `reports.reservations.read`    | location     | reservation reports; needs `reservations`                                            |
+| Key                                                     | Scope        | Grants                                                                               |
+| ------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------ |
+| `platform.org.read`                                     | location     | the Company settings tab; every built-in role and custom role (ADR 0051)             |
+| `platform.org.manage`                                   | organization | organization name and locations (create, rename, delete): owner only                 |
+| `platform.users.read`                                   | organization | list members and open invitations                                                    |
+| `platform.users.invite`                                 | organization | invite by email, revoke invitations                                                  |
+| `platform.users.edit`                                   | organization | change a member's name, role, locations or permissions (ADR 0051)                    |
+| `platform.users.delete`                                 | organization | remove, deactivate and reactivate a member (ADR 0051)                                |
+| `platform.roles.read`                                   | organization | list roles (needed by the invite dialog)                                             |
+| `platform.roles.create`                                 | organization | create custom roles (ADR 0051)                                                       |
+| `platform.roles.edit`                                   | organization | edit custom roles (ADR 0051)                                                         |
+| `platform.roles.delete`                                 | organization | delete custom roles (ADR 0051)                                                       |
+| `platform.settings.read`                                | location     | read resolved settings (1.6, ADR 0010)                                               |
+| `platform.settings.manage`                              | location     | set and remove setting values (1.6, ADR 0010)                                        |
+| `platform.labels.manage`                                | organization | label overrides (1.7)                                                                |
+| `platform.audit.read`                                   | organization | audit log (1.4)                                                                      |
+| `platform.devices.read`                                 | organization | list the devices people sign in on (ADR 0100)                                        |
+| `platform.devices.edit`                                 | organization | rename devices and sign them out (ADR 0100)                                          |
+| `platform.businessProfile.read`                         | organization | see the business details on invoices (ADR 0101)                                      |
+| `platform.businessProfile.edit`                         | organization | change them (ADR 0101)                                                               |
+| `billing.invoices.read`, `.create`, `.edit`, `.delete`  | organization | invoices; edit = change drafts, issue, send; delete = credit notes (ADR 0102)        |
+| `billing.customers.read`, `.create`, `.edit`, `.delete` | organization | invoice customers ([billing](../modules/billing.md)); delete = archive and restore   |
+| `catalog.products.read`                                 | location     | list categories and products ([catalog](../modules/catalog.md))                      |
+| `catalog.products.manage`                               | organization | create, edit, archive categories and products                                        |
+| `pos.tables.read`                                       | location     | list a location's tables ([pos](../modules/pos.md))                                  |
+| `pos.tables.manage`                                     | location     | create, edit, archive a location's tables                                            |
+| `pos.orders.read`                                       | location     | floor, orders, kitchen tickets ([pos](../modules/pos.md))                            |
+| `pos.orders.take`                                       | location     | send items to the kitchen (opens a table's order)                                    |
+| `pos.orders.void`                                       | location     | void sent items                                                                      |
+| `pos.orders.close`                                      | location     | close an order (frees the table)                                                     |
+| `pos.bills.print`                                       | location     | print the bill with prices; without it the till prints the order only                |
+| `reservations.bookings.read`                            | location     | see reservations and table availability ([reservations](../modules/reservations.md)) |
+| `reservations.bookings.manage`                          | location     | book, seat, cancel; walk-ins                                                         |
+| `reservations.waitlist.manage`                          | location     | the waitlist                                                                         |
+| `reservations.setup.manage`                             | location     | reservable tables, combinations, booking page                                        |
+| `reports.sales.read`                                    | location     | overview, sales and table reports ([reports](../modules/reports.md)); needs `pos`    |
+| `reports.reservations.read`                             | location     | reservation reports; needs `reservations`                                            |
 
 - **organization** scope: only memberships with `all_locations = true` can hold it.
 - **location** scope (later module keys, e.g. inventory): held per location. A location-limited membership holds only

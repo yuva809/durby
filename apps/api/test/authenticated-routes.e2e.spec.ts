@@ -223,6 +223,7 @@ describe('route markers', () => {
 
   it('lists every @Idempotent() route', () => {
     expect(idempotency.filter((r) => r.idempotent).map((r) => r.route)).toEqual([
+      'DELETE /api/v1/billing/invoices/:id',
       'DELETE /api/v1/catalog/categories/:id/image',
       'DELETE /api/v1/catalog/price-rules/:id',
       'DELETE /api/v1/catalog/products/:id/image',
@@ -237,6 +238,8 @@ describe('route markers', () => {
       'DELETE /api/v1/reservations/waitlist/:id',
       'DELETE /api/v1/roles/:id',
       'DELETE /api/v1/settings/:key',
+      'PATCH /api/v1/billing/customers/:id',
+      'PATCH /api/v1/billing/invoices/:id',
       'PATCH /api/v1/catalog/categories/:id',
       'PATCH /api/v1/catalog/price-rules/:id',
       'PATCH /api/v1/catalog/products/:id',
@@ -251,6 +254,7 @@ describe('route markers', () => {
       'PATCH /api/v1/orders/:id',
       'PATCH /api/v1/orders/customers/:id',
       'PATCH /api/v1/organization',
+      'PATCH /api/v1/organization/business-profile',
       'PATCH /api/v1/pos/areas/:id',
       'PATCH /api/v1/pos/orders/:id',
       'PATCH /api/v1/pos/printers/:id',
@@ -260,6 +264,11 @@ describe('route markers', () => {
       'PATCH /api/v1/reservations/waitlist/:id',
       'PATCH /api/v1/roles/:id',
       'PATCH /api/v1/staff/:id',
+      'POST /api/v1/billing/customers',
+      'POST /api/v1/billing/invoices',
+      'POST /api/v1/billing/invoices/:id/credit-notes',
+      'POST /api/v1/billing/invoices/:id/issue',
+      'POST /api/v1/billing/invoices/:id/send',
       'POST /api/v1/catalog/availability',
       'POST /api/v1/catalog/categories',
       'POST /api/v1/catalog/categories/bulk',

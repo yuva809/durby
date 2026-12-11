@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { billingInvoiceSendRequestedV1 } from './billing';
 import {
   configEntitlementsChangedV1,
   configLabelsChangedV1,
@@ -85,6 +86,10 @@ export const EVENTS = {
   'reservations.waitlist.changed': {
     current: 1,
     versions: { 1: reservationsWaitlistChangedV1 },
+  },
+  'billing.invoice.send_requested': {
+    current: 1,
+    versions: { 1: billingInvoiceSendRequestedV1 },
   },
 } as const satisfies Record<string, EventDefinition>;
 

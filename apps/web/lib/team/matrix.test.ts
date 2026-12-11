@@ -55,7 +55,15 @@ const member = (over: Partial<TeamMember> = {}): TeamMember => ({
   ...over,
 });
 
-const ALL_FEATURES = ['catalog', 'inventory', 'pos', 'reservations', 'orders', 'reports'];
+const ALL_FEATURES = [
+  'catalog',
+  'inventory',
+  'pos',
+  'reservations',
+  'billing',
+  'orders',
+  'reports',
+];
 
 describe('permissionMatrix (ADR 0050)', () => {
   it('shows platform keys always and a module only when its feature is on', () => {
@@ -65,6 +73,7 @@ describe('permissionMatrix (ADR 0050)', () => {
       'platform.features.inventory.name',
       'platform.features.pos.name',
       'platform.features.reservations.name',
+      'platform.features.billing.name',
       'platform.features.orders.name',
       'platform.features.reports.name',
     ]);
@@ -91,6 +100,7 @@ describe('permissionMatrix (ADR 0050)', () => {
       'inventory',
       'pos',
       'reservations',
+      'billing',
       'orders',
       'reports',
     ]);

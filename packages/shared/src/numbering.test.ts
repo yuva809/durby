@@ -41,6 +41,8 @@ describe('number series registry', () => {
       'orders.stockRequest',
       'orders.stockTransfer',
       'orders.salesOrder',
+      'billing.customer',
+      'billing.creditNote',
       'billing.invoice',
       'pos.order',
       'pos.guestCheck',
@@ -51,7 +53,7 @@ describe('number series registry', () => {
 
   it('recognizes registered keys only', () => {
     expect(isNumberSeriesKey('billing.invoice')).toBe(true);
-    expect(isNumberSeriesKey('billing.creditNote')).toBe(false);
+    expect(isNumberSeriesKey('billing.nope')).toBe(false);
     expect(isNumberSeriesKey('toString')).toBe(false);
   });
 

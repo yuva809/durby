@@ -93,7 +93,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Receipt,
     group: 'modules',
     feature: 'billing',
-    planned: true,
+    permission: 'billing.invoices.read',
   },
   {
     id: 'pos',

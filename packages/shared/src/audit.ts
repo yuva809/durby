@@ -58,6 +58,9 @@ export const AUDIT_ENTITY_TYPES = [
   'fiscal_closing',
   'fiscal_export',
   'device',
+  'business_profile',
+  'billing_customer',
+  'billing_invoice',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
@@ -354,6 +357,51 @@ export const AUDIT_ACTIONS = {
   'inventory.stock_document.created': {
     entityType: 'stock_document',
     label: 'inventory.audit.actions.stockDocumentCreated',
+  },
+  /** Business details and invoice customers (ADR 0101). */
+  'platform.business_profile.updated': {
+    entityType: 'business_profile',
+    label: 'platform.audit.actions.businessProfileUpdated',
+  },
+  'billing.customer.created': {
+    entityType: 'billing_customer',
+    label: 'billing.audit.actions.customerCreated',
+  },
+  'billing.customer.updated': {
+    entityType: 'billing_customer',
+    label: 'billing.audit.actions.customerUpdated',
+  },
+  'billing.customer.archived': {
+    entityType: 'billing_customer',
+    label: 'billing.audit.actions.customerArchived',
+  },
+  'billing.customer.restored': {
+    entityType: 'billing_customer',
+    label: 'billing.audit.actions.customerRestored',
+  },
+  'billing.invoice.created': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceCreated',
+  },
+  'billing.invoice.updated': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceUpdated',
+  },
+  'billing.invoice.deleted': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceDeleted',
+  },
+  'billing.invoice.issued': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceIssued',
+  },
+  'billing.invoice.sent': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceSent',
+  },
+  'billing.credit_note.issued': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.creditNoteIssued',
   },
   /** Customers and sales orders (ADR 0044). */
   'orders.customer.created': {
@@ -953,4 +1001,9 @@ export const AUDIT_SNAPSHOT_FIELDS = {
   fiscal_closing: ['id', 'locationId', 'number', 'businessDate', 'gross', 'receiptCount'],
   fiscal_export: ['id', 'locationId', 'from', 'to'],
   device: ['id', 'name'],
+  /** Never the values: bank details and people (ADR 0101). */
+  business_profile: ['id', 'changedFields'],
+  /** Never the details (personal data). */
+  billing_customer: ['id', 'number', 'archivedAt', 'changedFields'],
+  billing_invoice: ['id', 'number', 'kind', 'status', 'customerId', 'lineCount', 'gross'],
 } as const satisfies Record<AuditEntityType, readonly string[]>;

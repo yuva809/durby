@@ -82,9 +82,15 @@ describe('TENANT_MODELS', () => {
   it('lists exactly the models with a tenantId field', () => {
     expect([...TENANT_MODELS].sort()).toEqual([
       'AuditLog',
+      'BillingCustomer',
+      'BillingInvoice',
+      'BillingInvoiceFile',
+      'BillingInvoiceLine',
+      'BillingInvoiceSend',
       'Bom',
       'BomLine',
       'Brand',
+      'BusinessProfile',
       'Device',
       'DiningArea',
       'DiningTable',
