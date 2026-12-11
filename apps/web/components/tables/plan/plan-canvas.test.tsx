@@ -62,6 +62,69 @@ describe('a table at an angle (Feature C)', () => {
   });
 });
 
+describe('seats per side and touching sides (D1-0)', () => {
+  const facings = () =>
+    [...screen.getByTestId('table-chairs').querySelectorAll('rect')].map(
+      (c) => /rotate\((\d+)\)/.exec(c.getAttribute('transform') ?? '')![1],
+    );
+
+  it('draws a 4-top in Auto on two opposite sides, not as a cross, in the lighter style', () => {
+    render(
+      <TableShapeBox
+        shape="square"
+        color="neutral"
+        look={{ width: 80, height: 80, seats: 4, chairs: true }}
+      >
+        T1
+      </TableShapeBox>,
+    );
+    expect(facings()).toEqual(['0', '0', '180', '180']);
+    const chair = screen.getByTestId('table-chairs').querySelector('rect')!;
+    expect(chair.getAttribute('stroke-width')).toBe('1');
+    expect(chair.getAttribute('fill')).toBe('var(--muted)');
+  });
+
+  it('draws no chairs on a side that touches something, and follows fixed sides', () => {
+    const { rerender } = render(
+      <TableShapeBox
+        shape="long"
+        color="neutral"
+        look={{
+          width: 120,
+          height: 70,
+          seats: 4,
+          chairs: true,
+          seating: { blocked: new Set(['top']) },
+        }}
+      >
+        T1
+      </TableShapeBox>,
+    );
+    // Auto: the seats move below.
+    expect(facings()).toEqual(['180', '180', '180', '180']);
+    rerender(
+      <TableShapeBox
+        shape="long"
+        color="neutral"
+        look={{
+          width: 120,
+          height: 70,
+          seats: 4,
+          chairs: true,
+          seating: {
+            sides: { top: 2, right: 0, bottom: 2, left: 0 },
+            blocked: new Set(['top']),
+          },
+        }}
+      >
+        T1
+      </TableShapeBox>,
+    );
+    // Fixed: the top two are not drawn.
+    expect(facings()).toEqual(['180', '180']);
+  });
+});
+
 describe('an old (version 1) plan', () => {
   const OLD: FloorPlanLayout = {
     room: { width: 1000, height: 600 },

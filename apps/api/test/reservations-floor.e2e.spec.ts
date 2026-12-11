@@ -109,6 +109,12 @@ describe('GET /reservations/floor', () => {
       minParty: 1,
       maxParty: null,
     }).then((res) => expect(res.status).toBe(200));
+    // A covers range for the host's party fit (ADR 0073 amendment 2026-12-11).
+    await send(owner, 'put', `/reservations/tables/${t.T6}/rule`, {
+      bookingMode: 'all',
+      minParty: 2,
+      maxParty: 6,
+    }).then((res) => expect(res.status).toBe(200));
 
     const category = productCategorySchema.parse(
       (await send(owner, 'post', '/catalog/categories', { name: 'Food' })).body,
@@ -192,6 +198,13 @@ describe('GET /reservations/floor', () => {
       ['W7', 'free', false, null, true],
     ]);
     const t = byName(floor.data);
+    // The covers range: the rule's, or 1 to the seats (null) without one.
+    expect([t.T6!.minParty, t.T6!.maxParty, t.T1!.minParty, t.T1!.maxParty]).toEqual([
+      2,
+      6,
+      1,
+      null,
+    ]);
     expect(t.T1!.current).toMatchObject({ reservationId: null, partySize: 2, guestName: null });
     expect(Date.parse(t.T1!.occupiedSince ?? '')).not.toBeNaN();
     expect(t.T2!.next).toEqual({
@@ -214,6 +227,8 @@ describe('GET /reservations/floor', () => {
       'current',
       'id',
       'locationId',
+      'maxParty',
+      'minParty',
       'name',
       'next',
       'occupied',

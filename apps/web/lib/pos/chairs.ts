@@ -1,10 +1,14 @@
 import {
   corners,
+  insideRoom,
   type FloorPlanLayout,
   type FloorPlanRotatedBox,
   polygonsOverlap,
   rotatedBounds,
   rotationOf,
+  SEAT_SIDES,
+  type SeatSide,
+  type SeatSides,
   type TableShape,
 } from '@durby/shared';
 
@@ -22,6 +26,10 @@ export const CHAIR_GAP = 3;
 /** Between two chairs on one side, at the least. */
 const CHAIR_SPACING = 2;
 const PITCH = CHAIR_WIDTH + CHAIR_SPACING;
+/** Room per guest along an edge when seats are spread in Auto (D1-0): elbow room before chairs close up. */
+const COMFORT_PITCH = 30;
+/** How close something may come to where a side's chairs stand before that side gets none (ADR 0073, D1). */
+export const TOUCH_GAP = 8;
 
 /** A chair's centre in the table's own frame (its top left corner is 0,0) and where its back faces: 0 = up, clockwise. */
 export interface Chair {
@@ -30,63 +38,66 @@ export interface Chair {
   facing: number;
 }
 
-type Side = 'top' | 'right' | 'bottom' | 'left';
-const FACING: Record<Side, number> = { top: 0, right: 90, bottom: 180, left: 270 };
+const FACING: Record<SeatSide, number> = { top: 0, right: 90, bottom: 180, left: 270 };
+
+/** How a table's chairs are set out (D1-0): fixed seats per side (absent: Auto) and the sides where nothing fits. */
+export interface TableSeating {
+  sides?: SeatSides;
+  blocked: ReadonlySet<SeatSide>;
+}
+
+const NO_SEATING: TableSeating = { blocked: new Set() };
 
 /**
- * The chairs of a table: one per seat, spread evenly. Round tables around the circle from the top; square tables over
- * the four sides, opposite sides first; long tables along both long sides first, the ends only once those are full.
- * More seats than fit at the least spacing: as many chairs as fit (the table's label says the real count).
+ * The chairs of a table. Fixed sides: their counts, none on a blocked side. Auto: round tables around the circle from
+ * the top; others along both long sides first (a square's are top and bottom), with elbow room, then the ends, then
+ * closer together; blocked sides take none and their seats move to the free ones. More seats than fit: as many chairs
+ * as fit (the table's label says the real count).
  */
 export function chairsFor(
   shape: TableShape,
   seats: number,
   width: number,
   height: number,
+  seating: TableSeating = NO_SEATING,
 ): Chair[] {
   const wanted = Math.max(0, Math.floor(seats));
-  if (wanted === 0) return [];
-  if (shape === 'round') return roundChairs(wanted, width, height);
-  const capacity = (side: Side) =>
-    Math.max(1, Math.floor((side === 'top' || side === 'bottom' ? width : height) / PITCH));
-  const counts: Record<Side, number> = { top: 0, right: 0, bottom: 0, left: 0 };
-  const order: Side[] =
-    shape === 'long'
-      ? width >= height
-        ? ['top', 'bottom', 'left', 'right']
-        : ['left', 'right', 'top', 'bottom']
-      : ['top', 'bottom', 'left', 'right'];
-  let left = wanted;
-  if (shape === 'long') {
-    // The long sides, alternating, until they are full; then the ends.
-    for (const pair of [order.slice(0, 2), order.slice(2)]) {
-      let placed = true;
-      while (left > 0 && placed) {
-        placed = false;
-        for (const side of pair) {
-          if (left > 0 && counts[side] < capacity(side)) {
-            counts[side]++;
-            left--;
-            placed = true;
-          }
-        }
-      }
+  const { sides, blocked } = seating;
+  if (shape === 'round') {
+    if (wanted === 0) return [];
+    return roundChairs(wanted, width, height).filter((c) => !blocked.has(sideFacing(c.facing)));
+  }
+  const length = (side: SeatSide) => (side === 'top' || side === 'bottom' ? width : height);
+  const fits = (side: SeatSide, pitch: number) => Math.max(1, Math.floor(length(side) / pitch));
+  const counts: Record<SeatSide, number> = { top: 0, right: 0, bottom: 0, left: 0 };
+  if (sides) {
+    for (const side of SEAT_SIDES) {
+      counts[side] = blocked.has(side) ? 0 : Math.min(sides[side], fits(side, PITCH));
     }
   } else {
-    let placed = true;
-    while (left > 0 && placed) {
-      placed = false;
-      for (const side of order) {
-        if (left > 0 && counts[side] < capacity(side)) {
-          counts[side]++;
-          left--;
-          placed = true;
+    const across: SeatSide[] = width >= height ? ['top', 'bottom'] : ['left', 'right'];
+    const ends: SeatSide[] = width >= height ? ['left', 'right'] : ['top', 'bottom'];
+    let left = wanted;
+    // Elbow room first, then closer; at each spacing the long sides, alternating, before the ends.
+    for (const pitch of [COMFORT_PITCH, PITCH]) {
+      for (const pair of [across, ends]) {
+        const open = pair.filter((side) => !blocked.has(side));
+        let placed = true;
+        while (left > 0 && placed) {
+          placed = false;
+          for (const side of open) {
+            if (left > 0 && counts[side] < fits(side, pitch)) {
+              counts[side]++;
+              left--;
+              placed = true;
+            }
+          }
         }
       }
     }
   }
   const out = CHAIR_GAP + CHAIR_DEPTH / 2;
-  return (['top', 'right', 'bottom', 'left'] as const).flatMap((side) =>
+  return SEAT_SIDES.flatMap((side) =>
     Array.from({ length: counts[side] }, (_, k) => {
       const along = (k + 0.5) / counts[side];
       switch (side) {
@@ -101,6 +112,12 @@ export function chairsFor(
       }
     }),
   );
+}
+
+/** The side a chair of a round table faces: the quarter around that side's direction. */
+function sideFacing(facing: number): SeatSide {
+  const quarter = Math.floor(((((facing + 45) % 360) + 360) % 360) / 90);
+  return SEAT_SIDES[quarter]!;
 }
 
 function roundChairs(wanted: number, width: number, height: number): Chair[] {
@@ -186,4 +203,102 @@ function meet(
   b: { x: number; y: number; width: number; height: number },
 ): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+type Point = { x: number; y: number };
+/** A strip's ends stop short of the table's corners, so a table diagonally across blocks neither side. */
+const STRIP_INSET = 2;
+
+/** A point of the table's own frame (its top left corner is 0,0), in the room at the table's angle. */
+function toRoom(table: FloorPlanRotatedBox, x: number, y: number): Point {
+  const radians = (rotationOf(table) * Math.PI) / 180;
+  const dx = x - table.width / 2;
+  const dy = y - table.height / 2;
+  return {
+    x: table.x + table.width / 2 + dx * Math.cos(radians) - dy * Math.sin(radians),
+    y: table.y + table.height / 2 + dx * Math.sin(radians) + dy * Math.cos(radians),
+  };
+}
+
+/** Where a side's chairs stand, and a gap beyond: a strip outside that side, in the room. */
+export function sideStrip(table: FloorPlanRotatedBox, side: SeatSide, reach: number): Point[] {
+  const { width: w, height: h } = table;
+  const i = STRIP_INSET;
+  const box: [number, number, number, number] =
+    side === 'top'
+      ? [i, -reach, w - i, 0]
+      : side === 'bottom'
+        ? [i, h, w - i, h + reach]
+        : side === 'left'
+          ? [-reach, i, 0, h - i]
+          : [w, i, w + reach, h - i];
+  const [x0, y0, x1, y1] = box;
+  return [
+    toRoom(table, x0, y0),
+    toRoom(table, x1, y0),
+    toRoom(table, x1, y1),
+    toRoom(table, x0, y1),
+  ];
+}
+
+function boundsOf(points: readonly Point[]) {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/**
+ * How each table on a plan sets out its chairs (D1-0, ADR 0073 amendment 2026-12-11): its fixed sides (`seatSides`,
+ * absent: Auto), and the sides that touch something: where another table, a wall or a bar, or the room's edge comes
+ * within the chairs' reach plus `TOUCH_GAP`, at the items' angles. Those sides get no chairs.
+ */
+export function seatingOf(layout: FloorPlanLayout): ReadonlyMap<string, TableSeating> {
+  // Layouts are never changed in place (the editor makes a new one): one answer per layout object.
+  let seating = SEATING.get(layout);
+  if (!seating) {
+    seating = computeSeating(layout);
+    SEATING.set(layout, seating);
+  }
+  return seating;
+}
+
+const SEATING = new WeakMap<FloorPlanLayout, ReadonlyMap<string, TableSeating>>();
+
+function computeSeating(layout: FloorPlanLayout): Map<string, TableSeating> {
+  const reach = CHAIR_GAP + CHAIR_DEPTH + TOUCH_GAP;
+  const obstacles = [
+    ...layout.tables,
+    ...layout.pieces.filter((p) => p.kind === 'wall' || p.kind === 'bar'),
+  ].map((item) => ({ key: item.key, shape: corners(item), box: rotatedBounds(item) }));
+  const seating = new Map<string, TableSeating>();
+  for (const table of layout.tables) {
+    const blocked = new Set<SeatSide>();
+    for (const side of SEAT_SIDES) {
+      const strip = sideStrip(table, side, reach);
+      const box = boundsOf(strip);
+      const hit =
+        !insideRoom(box, layout.room) ||
+        obstacles.some(
+          (o) => o.key !== table.key && meet(box, o.box) && polygonsOverlap(strip, o.shape),
+        );
+      if (hit) blocked.add(side);
+    }
+    seating.set(table.key, table.seatSides ? { sides: table.seatSides, blocked } : { blocked });
+  }
+  return seating;
+}
+
+/**
+ * The seats a table's fixed sides would put on its blocked sides: the designer says "left side against T2: no chairs".
+ * Auto moves them instead, so it hides none.
+ */
+export function hiddenSeats(seating: TableSeating): { side: SeatSide; seats: number }[] {
+  const { sides } = seating;
+  if (!sides) return [];
+  return SEAT_SIDES.filter((side) => seating.blocked.has(side) && sides[side] > 0).map((side) => ({
+    side,
+    seats: sides[side],
+  }));
 }

@@ -281,8 +281,72 @@ describe('floor plans', () => {
       await save(s.owner, s.room, version, v2(at(1, { ...long, rotation: 90 }))).expect(201);
       await save(s.owner, s.room, version + 1, {
         ...v2(),
-        schemaVersion: 3,
+        schemaVersion: 4,
       } as unknown as FloorPlanLayout).expect(400);
+    });
+  });
+
+  describe('layout schema version 3, read only (D1-0, ADR 0073 amendment 2026-12-11)', () => {
+    const v3 = (...tables: object[]) =>
+      ({ ...layout(...tables), schemaVersion: 3 }) as FloorPlanLayout;
+    const sides = { top: 2, right: 0, bottom: 2, left: 0 };
+    const code = (res: { body: unknown }) => (res.body as { code: string }).code;
+
+    it('stores, publishes and serves seats per side as sent, on Service too', async () => {
+      const s = await setup();
+      const plan3 = v3(
+        at(1, { tableId: s.t1, rotation: 30, seatSides: sides }),
+        at(3, { tableId: s.t2 }),
+      );
+      await saved(s.owner, s.room, 0, plan3);
+      await publish(s.owner, s.room, 1).expect(201);
+      const res = await plan(s.owner, s.room);
+      expect(res.live?.layout).toEqual(plan3);
+      expect((await live(s.owner, s.here))[0]?.layout).toEqual(plan3);
+      // A new table with its sides: the seats are their sum.
+      const fresh = { tableId: null, create: { name: 'N1', seats: 4, shape: 'long' } };
+      await save(s.owner, s.room, 1, v3(at(5, { ...fresh, seatSides: sides }))).expect(201);
+      await save(
+        s.owner,
+        s.room,
+        2,
+        v3(at(5, { ...fresh, create: { ...fresh.create, seats: 5 }, seatSides: sides })),
+      ).expect(400);
+      // Seats per side need version 3.
+      await save(s.owner, s.room, 2, {
+        ...layout(at(1, { tableId: s.t1, seatSides: sides })),
+        schemaVersion: 2,
+      }).expect(400);
+    });
+
+    it('refuses to save or publish table changes it cannot apply yet, so none is dropped', async () => {
+      const s = await setup();
+      const update = { to: { name: 'T9' }, from: { name: 'T1' } };
+      const res = await save(s.owner, s.room, 0, v3(at(1, { tableId: s.t1, update }))).expect(409);
+      expect(code(res)).toBe('pos.floor_plan_newer');
+      const booking = {
+        tableId: null,
+        create: { name: 'N1', seats: 4, shape: 'square', minParty: 2 },
+      };
+      expect(code(await save(s.owner, s.room, 0, v3(at(1, booking))).expect(409))).toBe(
+        'pos.floor_plan_newer',
+      );
+      // One written by a newer release (stored directly, as after a rollback) is not published either.
+      const writer = await seed.user();
+      await seed.as(s.org.id, (db) =>
+        db.posFloorPlanVersion.create({
+          data: {
+            tenantId: s.org.id,
+            locationId: s.here,
+            areaId: s.room,
+            version: 1,
+            layout: v3(at(1, { tableId: s.t1, update })),
+            createdByUserId: writer,
+          },
+        }),
+      );
+      expect(code(await publish(s.owner, s.room, 1).expect(409))).toBe('pos.floor_plan_newer');
+      expect((await plan(s.owner, s.room)).live).toBeNull();
     });
   });
 

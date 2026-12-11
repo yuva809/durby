@@ -66,6 +66,8 @@ function table(n: number, over: Partial<ReservationsFloorTable> = {}): Reservati
     state: 'free',
     overrun: false,
     walkInOnly: false,
+    minParty: 1,
+    maxParty: null,
     current: null,
     next: null,
     occupied: false,
@@ -107,6 +109,21 @@ describe('partyFit', () => {
     ]);
     expect([...r.fits]).toEqual([id(22), id(23)]);
     expect([...r.best]).toEqual([id(22)]);
+  });
+
+  it('uses the covers range: min to max, max absent the seats; best is the least capacity', () => {
+    const r = fit(party, [
+      // Min 5: too few for it.
+      table(1, { seats: 6, minParty: 5 }),
+      // Max 3 on 4 seats: held back for small parties.
+      table(2, { seats: 4, maxParty: 3 }),
+      // Max 4 on 2 seats: squeezed in (allowed, with a warning in the designer).
+      table(3, { seats: 2, maxParty: 4 }),
+      table(4, { seats: 6, minParty: 4 }),
+      table(5, { seats: 4 }),
+    ]);
+    expect([...r.fits]).toEqual([id(23), id(24), id(25)]);
+    expect([...r.best]).toEqual([id(23), id(25)]);
   });
 
   it('is not a fit when another booking on the table overlaps the turn', () => {

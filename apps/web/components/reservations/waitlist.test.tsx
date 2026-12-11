@@ -71,6 +71,8 @@ function table(n: number, seats: number, over: Partial<ReservationsFloorTable> =
     state: 'free',
     overrun: false,
     walkInOnly: false,
+    minParty: 1,
+    maxParty: null,
     current: null,
     next: null,
     occupied: false,

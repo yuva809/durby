@@ -159,6 +159,8 @@ const floorTable = (n: number, next: ReservationsFloorTable['next']): Reservatio
   state: 'free',
   overrun: false,
   walkInOnly: false,
+  minParty: 1,
+  maxParty: null,
   current: null,
   next,
   occupied: false,

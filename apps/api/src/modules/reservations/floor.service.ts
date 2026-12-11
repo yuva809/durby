@@ -72,7 +72,7 @@ export class FloorService {
           await this.pos.tablesAt(locationId, tx),
           await tx.reservationTableRule.findMany({
             where: { locationId },
-            select: { tableId: true, bookingMode: true },
+            select: { tableId: true, bookingMode: true, minParty: true, maxParty: true },
           }),
           // What can be current or next at `at` that day; live, seated parties until finished (overrun).
           await tx.reservation.findMany({
@@ -97,6 +97,7 @@ export class FloorService {
         ];
 
         const modeOf = new Map(rules.map((r) => [r.tableId, r.bookingMode]));
+        const ruleOf = new Map(rules.map((r) => [r.tableId, r]));
         // The waiter's first name only (the bill prints the whole name); the order itself stays in pos.
         const waiters = await this.names.forUsers(
           tx,
@@ -151,6 +152,9 @@ export class FloorService {
               state,
               overrun,
               walkInOnly,
+              // The covers range (host party fit): the rule's, or 1 to the seats without one.
+              minParty: ruleOf.get(table.id)?.minParty ?? 1,
+              maxParty: ruleOf.get(table.id)?.maxParty ?? null,
               current: current && {
                 ...current,
                 since: current.since.toISOString(),

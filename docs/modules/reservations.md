@@ -505,6 +505,8 @@ the day): no open orders, no overrun, an `arrived` booking reads as `reserved`.
 
 Each table also carries:
 
+- `minParty` (default 1) and `maxParty` (null: the seats): its covers range from its rule, for the host map's party
+  fit (2026-12-11; older responses without them read as 1 and null).
 - `current`: what the state comes from (`occupied`, `arriving`, `reserved`): `{ reservationId | null, partySize |
 null, guestName | null, since, until | null, servedBy | null }`. An open order has no reservation (`partySize` = its
   covers, `since` = opened, `until` = its turn end, at least the rolling window); a seated booking with an open order
@@ -1104,10 +1106,11 @@ drawer come later):
   the other tables of a joined booking) with the existing actions: Arrive, Seat, Finish (frees the table), No-show, Move
   tables, and Seat walk-in on a free table. **Away from Now**, actions are off and the panel says "Viewing 21:30 —
   actions available at Now".
-- **Party fit:** selecting a booking (timeline or panel) highlights the tables that fit: seats ≥ party, not walk-in
+- **Party fit:** selecting a booking (timeline or panel) highlights the tables that fit: the party is within the
+  table's covers range (its booking rule's min to max, max absent: the seats; ADR 0073 amendment 2026-12-11), not walk-in
   only, and free for the booking's whole turn: from its start to its planned end (`endsAt`, set from
   `reservations.turnTimes`) no other blocking booking overlaps (one ending exactly at the start is fine), and no till
-  order or seated party is expected to hold the table past the start. The smallest fitting tables are marked best.
+  order or seated party is expected to hold the table past the start. The fitting tables with the smallest capacity (max, or seats) are marked best.
 - **Joined tables:** every table of a booking shows its state and a "+T5" badge; tapping any opens the same booking.
 - **Later (B2):** assigning a booking by tapping a table, blocking a table for a time, **linking a walk-in on the till
   to a booking or giving it a guest name and party size** (the engine refuses a table with an open order today, and
