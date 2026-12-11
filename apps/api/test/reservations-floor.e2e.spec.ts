@@ -153,7 +153,7 @@ describe('GET /reservations/floor', () => {
     };
     await act(b.t3.id, 'seat');
     await act(b.t4.id, 'arrive');
-    return { org, owner, here, there, t, b };
+    return { org, owner, here, there, t, b, soup: soup.id };
   }
 
   const floorOf = async (m: Member, query: string) => {
@@ -225,6 +225,63 @@ describe('GET /reservations/floor', () => {
       'state',
       'walkInOnly',
     ]);
+  });
+
+  it('gives Host the walk-in time, turn and the waiter first name, still without order data', async () => {
+    const r = await restaurant();
+    const host = await member(r.org, 'host');
+    // A waiter with a full name opens orders on T6 (no covers recorded) and on T3 (Klein's seated party).
+    const userId = await seed.user();
+    await seed.member(r.org.id, userId, r.org.roles.waiter, { displayName: 'Anna Maria Okonkwo' });
+    const waiter = { userId, orgId: r.org.id };
+    for (const table of [r.t.T6, r.t.T3]) {
+      const res = await send(waiter, 'post', `/pos/tables/${table}/tickets`, {
+        lines: [{ productId: r.soup, quantity: 2 }],
+      });
+      expect(res.status).toBe(201);
+    }
+
+    const floor = await floorOf(host, `locationId=${r.here}`);
+    const t = byName(floor.data);
+    // pos stamps the opening with the database's clock, hours before this test's 19:00: past the turn time.
+    const since = Date.parse(t.T6!.current!.since);
+    expect(t.T6).toMatchObject({ state: 'occupied', overrun: true, covers: null });
+    // Past its turn (by T6's 4 seats, no covers; derive.spec.ts checks the band): held through the rolling window.
+    expect(Date.parse(t.T6!.current!.until!)).toBeGreaterThan(Date.parse(floor.at));
+    expect(since).toBeLessThan(Date.parse(floor.at));
+    expect(t.T6!.current).toMatchObject({ reservationId: null, guestName: null, servedBy: 'Anna' });
+    // A seated booking with an open order shows its waiter too; T1's order (opened by the owner, no name) none.
+    expect(t.T3!.current).toMatchObject({ reservationId: r.b.t3.id, servedBy: 'Anna' });
+    expect(t.T1!.current?.servedBy).toBeNull();
+    // Still no product, price, line, order or total data, and not the waiter's full name.
+    expect(Object.keys(t.T6!.current!).sort()).toEqual([
+      'guestName',
+      'partySize',
+      'reservationId',
+      'servedBy',
+      'since',
+      'until',
+    ]);
+    const text = JSON.stringify(floor);
+    for (const leak of [
+      'Soup',
+      '6.90',
+      '13.80',
+      'gross',
+      'net',
+      'total',
+      'lines',
+      'quantity',
+      'product',
+      'price',
+      'orderId',
+      'number',
+      'ticket',
+      'Okonkwo',
+      'Maria',
+    ]) {
+      expect(text).not.toContain(leak);
+    }
   });
 
   it('keeps an overrunning party on its table and flags the booking due next', async () => {

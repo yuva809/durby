@@ -35,7 +35,8 @@ export const STOCK_REQUEST_DONE: readonly StockRequestStatus[] = [
   'cancelled',
 ];
 
-export const STOCK_REQUEST_MAX_LINES = 200;
+/** A branch's weekly order runs past 200 items; each step books all of them in one transaction. */
+export const STOCK_REQUEST_MAX_LINES = 500;
 export const STOCK_REQUEST_NOTE_MAX_LENGTH = 500;
 
 const note = z.string().trim().min(1).max(STOCK_REQUEST_NOTE_MAX_LENGTH);

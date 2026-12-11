@@ -83,7 +83,7 @@ data: {}
 
 ## Deployment
 
-Caddy (`infra/staging/caddy/Caddyfile`): `/api/v1/*/stream` is excluded from `encode` and proxied with
+Caddy (`infra/server/caddy/Caddyfile`): `/api/v1/*/stream` is excluded from `encode` and proxied with
 `flush_interval -1`; `bin/deploy.sh` step 5 reloads Caddy with the shipped Caddyfile on every deploy. Local dev goes
 through Next's rewrite, which doesn't compress `no-transform` responses.
 

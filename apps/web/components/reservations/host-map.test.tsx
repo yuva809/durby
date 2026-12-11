@@ -168,8 +168,17 @@ describe('the host map', () => {
     expect(mapTable('T4').getAttribute('aria-label')).toContain('Running over');
     // A till order: occupied, never amounts or items.
     const till = mapTable('T1').getAttribute('aria-label')!;
-    expect(till).toBe('T1: Occupied, Occupied (walk-in/order), 18:20, 3 p.');
+    expect(till).toBe('T1: Occupied, Walk-in · since 18:20, 40 min, Expected until 20:20, 3 p.');
     expect(till).not.toMatch(/€|\d+[.,]\d\d/);
+    // A walk-in past its turn says so; the waiter's name stays in the panel.
+    expect(mapTable('T4').getAttribute('aria-label')).toBe(
+      'T4: Running over, Walk-in · since 17:00, 120 min, Running over, 2 p.',
+    );
+    expect(till).not.toContain('Anna');
+    // Full detail on the map: "Walk-in", since when, minutes seated and the party.
+    expect(mapTable('T1').dataset.detail).toBe('full');
+    expect(within(mapTable('T1')).getByTestId('host-map-guest').textContent).toBe('Walk-in');
+    expect(mapTable('T1').textContent).toContain('since 18:20 · 40 min · 3 p.');
     // Room enough on a desktop: guest, time and party.
     expect(mapTable('T3').dataset.detail).toBe('full');
     expect(within(mapTable('T3')).getByTestId('host-map-guest').textContent).toBe('Klein');
@@ -232,13 +241,25 @@ describe('the host map', () => {
     );
   });
 
+  it('names the waiter of a booked table with an open order in the panel only', async () => {
+    await openMap();
+    expect(mapTable('T3').getAttribute('aria-label')).not.toContain('Ben');
+    await userEvent.click(mapTable('T3'));
+    expect(within(panel()).getByTestId('panel-served-by').textContent).toBe('Served by Ben');
+    await userEvent.keyboard('{Escape}');
+    // No open order (T2, a booking due soon): no waiter line.
+    await userEvent.click(mapTable('T2'));
+    expect(within(panel()).queryByTestId('panel-served-by')).toBeNull();
+  });
+
   it('opens a till table without order data, and a free one with Seat walk-in', async () => {
     await openMap();
     await userEvent.click(mapTable('T1'));
     const till = within(panel());
     expect(till.getByTestId('panel-current').textContent).toBe(
-      'At the tableOccupied (walk-in/order)since 18:203 p.',
+      'At the tableWalk-in · since 18:203 p.40 minExpected until 20:20Served by Anna',
     );
+    expect(till.getByTestId('panel-current').textContent).not.toMatch(/€|\d+[.,]\d\d/);
     expect(till.queryByTestId('panel-booking')).toBeNull();
     await userEvent.keyboard('{Escape}');
 

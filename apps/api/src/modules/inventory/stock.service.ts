@@ -1367,15 +1367,21 @@ export class StockService {
         expiresOn: level.quantity.greaterThan(0) ? expiresOn : null,
       });
     }
-    for (const [warehouseId, itemId, level] of input.levels.entries()) {
-      await tx.$executeRaw`
-        UPDATE stock_levels
-        SET quantity = ${quantityText(level.quantity)}::numeric,
-            average_cost = ${costText(level.averageCost)}::numeric,
-            expires_on = ${level.expiresOn}::date,
-            updated_at = now()
-        WHERE warehouse_id = ${warehouseId}::uuid AND item_id = ${itemId}::uuid`;
-    }
+    const changed = input.levels.entries();
+    await tx.$executeRaw`
+      UPDATE stock_levels AS s
+      SET quantity = n.quantity::numeric,
+          average_cost = n.average_cost::numeric,
+          expires_on = NULLIF(n.expires_on, '')::date,
+          updated_at = now()
+      FROM unnest(
+        ${changed.map(([w]) => w)}::text[]::uuid[],
+        ${changed.map(([, i]) => i)}::text[]::uuid[],
+        ${changed.map(([, , l]) => quantityText(l.quantity))}::text[],
+        ${changed.map(([, , l]) => costText(l.averageCost))}::text[],
+        ${changed.map(([, , l]) => l.expiresOn ?? '')}::text[]
+      ) AS n (warehouse_id, item_id, quantity, average_cost, expires_on)
+      WHERE s.warehouse_id = n.warehouse_id AND s.item_id = n.item_id`;
     await this.notifyLowStock(tx, input.levels);
     const row: DocumentRow = await tx.stockDocument.findUniqueOrThrow({
       where: { id: document.id },
@@ -1482,29 +1488,43 @@ async function lockLevels(
   const pairs = warehouseIds
     .flatMap((w) => itemIds.map((i) => [w, i] as const))
     .sort(([w1, i1], [w2, i2]) => (w1 === w2 ? i1.localeCompare(i2) : w1.localeCompare(w2)));
-  for (const [warehouseId, itemId] of pairs) {
-    await tx.$executeRaw`
-      INSERT INTO stock_levels (tenant_id, warehouse_id, item_id, quantity, average_cost, updated_at)
-      VALUES (${tenantId}::uuid, ${warehouseId}::uuid, ${itemId}::uuid, 0, 0, now())
-      ON CONFLICT (tenant_id, warehouse_id, item_id) DO NOTHING`;
-  }
+  // One statement each, however many items (a request of 500 has 1,000 pairs), still in the fixed order.
+  await tx.$executeRaw`
+    INSERT INTO stock_levels (tenant_id, warehouse_id, item_id, quantity, average_cost, updated_at)
+    SELECT ${tenantId}::uuid, p.w, p.i, 0, 0, now()
+    FROM unnest(
+      ${pairs.map(([w]) => w)}::text[]::uuid[],
+      ${pairs.map(([, i]) => i)}::text[]::uuid[]
+    ) AS p (w, i)
+    ORDER BY p.w, p.i
+    ON CONFLICT (tenant_id, warehouse_id, item_id) DO NOTHING`;
   const map = new Map<string, Level>();
   const locked = new Map<string, Level>();
   const touched = new Set<string>();
-  for (const [warehouseId, itemId] of pairs) {
-    const [row] = await tx.$queryRaw<
-      { quantity: string; average_cost: string; expires_on: string | null }[]
-    >`
-      SELECT quantity::text, average_cost::text, expires_on::text FROM stock_levels
-      WHERE warehouse_id = ${warehouseId}::uuid AND item_id = ${itemId}::uuid
-      FOR UPDATE`;
+  // `pairs` is every warehouse with every item, so the two lists name exactly its rows.
+  const rows = await tx.$queryRaw<
+    {
+      warehouse_id: string;
+      item_id: string;
+      quantity: string;
+      average_cost: string;
+      expires_on: string | null;
+    }[]
+  >`
+    SELECT warehouse_id::text, item_id::text, quantity::text, average_cost::text, expires_on::text
+    FROM stock_levels
+    WHERE warehouse_id = ANY(${warehouseIds}::text[]::uuid[])
+      AND item_id = ANY(${itemIds}::text[]::uuid[])
+    ORDER BY stock_levels.warehouse_id, stock_levels.item_id
+    FOR UPDATE`;
+  for (const row of rows) {
     const level = {
-      quantity: new Decimal(row!.quantity),
-      averageCost: new Decimal(row!.average_cost),
-      expiresOn: row!.expires_on,
+      quantity: new Decimal(row.quantity),
+      averageCost: new Decimal(row.average_cost),
+      expiresOn: row.expires_on,
     };
-    map.set(`${warehouseId}:${itemId}`, level);
-    locked.set(`${warehouseId}:${itemId}`, level);
+    map.set(`${row.warehouse_id}:${row.item_id}`, level);
+    locked.set(`${row.warehouse_id}:${row.item_id}`, level);
   }
   return {
     get: (w, i) => map.get(`${w}:${i}`)!,

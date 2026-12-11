@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { type CSSProperties, useCallback, useMemo } from 'react';
 import { useT } from '../../app/labels-provider';
-import { clockTime } from '../../lib/reservations/host';
+import { clockTime, walkInFacts } from '../../lib/reservations/host';
 import {
   HOST_LOOKS,
   type HostLook,
@@ -197,6 +197,7 @@ export function HostMap({
   plans,
   bookings,
   timeZone,
+  now,
   fit,
   onOpen,
 }: {
@@ -204,6 +205,8 @@ export function HostMap({
   plans: readonly LivePlan[];
   bookings: readonly Reservation[];
   timeZone: string;
+  /** For a walk-in's minutes seated. */
+  now: number;
   fit: PartyFit | null;
   onOpen: (tableId: string) => void;
 }) {
@@ -224,6 +227,7 @@ export function HostMap({
               tables={tables}
               bookings={bookings}
               timeZone={timeZone}
+              now={now}
               fit={fit}
               onOpen={onOpen}
             />
@@ -240,6 +244,7 @@ export function HostMap({
                     tables={tables}
                     bookings={bookings}
                     timeZone={timeZone}
+                    now={now}
                     fit={fit}
                     full={false}
                     onOpen={onOpen}
@@ -260,6 +265,7 @@ function AreaMap({
   tables,
   bookings,
   timeZone,
+  now,
   fit,
   onOpen,
 }: {
@@ -267,6 +273,7 @@ function AreaMap({
   tables: readonly ReservationsFloorTable[];
   bookings: readonly Reservation[];
   timeZone: string;
+  now: number;
   fit: PartyFit | null;
   onOpen: (tableId: string) => void;
 }) {
@@ -322,6 +329,7 @@ function AreaMap({
             tables={tables}
             bookings={bookings}
             timeZone={timeZone}
+            now={now}
             fit={fit}
             full={detail === 'full'}
             shape={shape}
@@ -340,6 +348,7 @@ function HostTable({
   tables,
   bookings,
   timeZone,
+  now,
   fit,
   full,
   shape,
@@ -350,6 +359,7 @@ function HostTable({
   tables: readonly ReservationsFloorTable[];
   bookings: readonly Reservation[];
   timeZone: string;
+  now: number;
   fit: PartyFit | null;
   /** Room for guest, time and party (56 px and up on screen); else name, state colour and icon. */
   full: boolean;
@@ -367,6 +377,8 @@ function HostTable({
     fit === null ? '' : fit.best.has(table.id) ? 'best' : fit.fits.has(table.id) ? 'fit' : 'no';
 
   const current = table.current;
+  // A till order without a booking: "Walk-in", since when, minutes seated, its turn; never amounts or items.
+  const walkIn = walkInFacts(table, now, timeZone, t);
   const guest = current
     ? (current.guestName ??
       t(current.reservationId ? 'reservations.host.noName' : 'reservations.host.tillOrder'))
@@ -374,15 +386,18 @@ function HostTable({
       ? (table.next.guestName ?? t('reservations.host.noName'))
       : null;
   const time = current
-    ? clockTime(current.since, timeZone)
+    ? walkIn
+      ? t('reservations.host.since', { time: clockTime(current.since, timeZone) })
+      : clockTime(current.since, timeZone)
     : table.next
       ? clockTime(table.next.startsAt, timeZone)
       : null;
   const party = current ? current.partySize : (table.next?.partySize ?? null);
   const facts = [
     t(label),
-    ...(guest ? [guest] : []),
-    ...(time ? [time] : []),
+    ...(walkIn ? [walkIn.since, walkIn.minutes, ...(walkIn.turn ? [walkIn.turn] : [])] : []),
+    ...(guest && !walkIn ? [guest] : []),
+    ...(time && !walkIn ? [time] : []),
     ...(party !== null ? [t('reservations.host.partyOf', { count: String(party) })] : []),
     ...(joined.length > 0
       ? [t('reservations.host.map.joined', { tables: joined.join(' + ') })]
@@ -455,6 +470,7 @@ function HostTable({
             <span className="relative text-xs text-muted-foreground tabular-nums">
               {[
                 time,
+                walkIn?.minutes,
                 party !== null ? t('reservations.host.partyOf', { count: String(party) }) : null,
               ]
                 .filter(Boolean)

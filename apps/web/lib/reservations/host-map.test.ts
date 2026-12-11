@@ -148,7 +148,14 @@ describe('partyFit', () => {
     const till = (until: string | null) =>
       table(1, {
         state: 'occupied',
-        current: { reservationId: null, partySize: 2, guestName: null, since: T('17:30'), until },
+        current: {
+          reservationId: null,
+          partySize: 2,
+          guestName: null,
+          since: T('17:30'),
+          until,
+          servedBy: null,
+        },
       });
     expect(fit(party, [till(T('19:00'))]).fits.has(id(21))).toBe(true);
     expect(fit(party, [till(T('19:15'))]).fits.has(id(21))).toBe(false);
@@ -213,6 +220,7 @@ describe('joinedWith', () => {
       guestName: 'Guest 1',
       since: T('19:00'),
       until: T('20:30'),
+      servedBy: null,
     };
     const tables = [table(1, { current }), table(2, { current }), table(3)];
     expect(joinedWith(tables[0]!, tables, [joined])).toEqual(['T2']);

@@ -119,6 +119,7 @@ export const FLOOR: ReservationsFloorResponse = {
         guestName: null,
         since: T('18:20'),
         until: T('20:20'),
+        servedBy: 'Anna',
       },
     }),
     table(2, 'T2', {
@@ -142,6 +143,7 @@ export const FLOOR: ReservationsFloorResponse = {
         guestName: 'Klein',
         since: T('18:55'),
         until: T('20:25'),
+        servedBy: 'Ben',
       },
     }),
     table(4, 'T4', {
@@ -154,6 +156,7 @@ export const FLOOR: ReservationsFloorResponse = {
         guestName: null,
         since: T('17:00'),
         until: T('19:30'),
+        servedBy: null,
       },
       next: {
         reservationId: SCHMIDT.id,

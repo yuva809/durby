@@ -1,4 +1,12 @@
-import { type Browser, devices, expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  type Browser,
+  devices,
+  expect,
+  type Locator,
+  type Page,
+  type Response,
+  test,
+} from '@playwright/test';
 import { DOMAINS, publishDiningRoomPlan, signIn } from './support';
 import { partiesOfEachTest } from './parties';
 
@@ -114,14 +122,21 @@ test.describe('the host map', () => {
     // Later today: the panel shows the moment and no actions. The step needs a later moment in today's service; when
     // the real time leaves none (late at night), the browser's clock is pinned an hour into the floor's first service
     // window, so the step runs at any hour. The server keeps its own clock.
-    const loaded = page.waitForResponse(
-      (r) => /\/api\/v1\/reservations\/floor\?/.test(r.url()) && r.request().method() === 'GET',
-    );
-    await page.reload();
-    const floor = (await (await loaded).json()) as {
-      serviceWindows: { start: string; end: string }[];
-      slotIntervalMinutes: number;
+    // Read the floor's body as soon as it arrives: a live update may load it again, and the browser then drops it.
+    type Floor = { serviceWindows: { start: string; end: string }[]; slotIntervalMinutes: number };
+    let seen: Floor | undefined;
+    const onFloor = (r: Response) => {
+      if (seen || !/\/api\/v1\/reservations\/floor\?/.test(r.url())) return;
+      r.json().then(
+        (body) => (seen ??= body as Floor),
+        () => undefined, // gone already: the next load is read instead
+      );
     };
+    page.on('response', onFloor);
+    await page.reload();
+    await expect.poll(() => seen !== undefined).toBe(true);
+    page.off('response', onFloor);
+    const floor = seen!;
     expect(floor.serviceWindows.length).toBeGreaterThan(0);
     const lastEnd = Math.max(...floor.serviceWindows.map((w) => Date.parse(w.end)));
     if (lastEnd - Date.now() < 2 * floor.slotIntervalMinutes * 60_000) {

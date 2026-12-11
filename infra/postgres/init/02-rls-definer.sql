@@ -1,7 +1,7 @@
 -- Owner role for allow-listed SECURITY DEFINER functions (ADR 0006). Runs as superuser:
 -- only a superuser can grant BYPASSRLS. Idempotent: applied on first start of the local Postgres
 -- and Testcontainers, and again by `pnpm db:roles` for existing volumes.
--- Staging: infra/staging/postgres-init/02-rls-definer.sh (keep the two in sync).
+-- The server: infra/server/postgres-init/02-rls-definer.sh (keep the two in sync).
 --
 -- durby_rls_definer: NOLOGIN, so nobody connects as it. Its only privileges are the column grants
 --   and function ownership from migrations.
