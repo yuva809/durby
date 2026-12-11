@@ -6,6 +6,9 @@ import {
   floorPlanVersionSchema,
   type LivePlan,
   livePlansResponseSchema,
+  type FloorPlanResolution,
+  type PublishCheckResponse,
+  publishCheckResponseSchema,
   type PublishFloorPlanResponse,
   publishFloorPlanResponseSchema,
 } from '@durby/shared';
@@ -50,18 +53,27 @@ export const restorePlan = (
     floorPlanVersionSchema,
   );
 
+/** What publishing `version` would do (docs/modules/pos.md → D1). */
+export const checkPublish = (
+  store: Api,
+  areaId: string,
+  version: number,
+): Promise<Result<PublishCheckResponse>> =>
+  read(store, `${base(areaId)}/versions/${version}/publish-check`, publishCheckResponseSchema);
+
 export const publishPlan = (
   store: Api,
   action: ActionKey,
   areaId: string,
   version: number,
+  choices: { archive?: string[]; resolutions?: FloorPlanResolution[] } = {},
 ): Promise<Result<PublishFloorPlanResponse | null>> =>
   write(
     store,
     action,
     `${base(areaId)}/publish`,
     'POST',
-    { version },
+    { version, ...choices },
     publishFloorPlanResponseSchema,
   );
 

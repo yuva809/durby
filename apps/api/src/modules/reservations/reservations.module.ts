@@ -22,6 +22,7 @@ import { LocationSettingsService } from './setup/location-settings.service';
 import { SetupController } from './setup/setup.controller';
 import { ReservationsReader } from './reservations-reader';
 import { ReservationsStreamController } from './stream.controller';
+import { ReservationsTableHook } from './setup/table-hook';
 import { TableRulesService } from './setup/table-rules.service';
 import { BookingPagesController } from './online/booking-pages.controller';
 import { BookingPagesService } from './online/booking-pages.service';
@@ -59,6 +60,7 @@ import { WaitlistService } from './waitlist/waitlist.service';
     FloorService,
     AvailabilityLoader,
     TableRulesService,
+    ReservationsTableHook,
     CombinationsService,
     LocationSettingsService,
     BookingsService,

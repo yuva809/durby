@@ -935,6 +935,26 @@ as the system (`job.outbox`), with the till order on the status change (`source_
   till" badge (from the latest change's `actorKind = system` and `sourceOrderId`) with its undo while possible.
 - **Covers pre-fill** stays web-only in R1.9.
 
+### Tables set up in the floor plan (D1, [pos](pos.md) → D1)
+
+The plan designer edits a table's booking rule (bookable by, min. and max. guests) next to its pos fields. Publishing a
+plan calls `ReservationsTableHook` through pos's `TableHooks` port, inside pos's publish transaction:
+
+- **rules:** the stored rule of each table, or `DEFAULT_RULE`, to show what the plan changes.
+- **check:** a table off the plan can't be archived while a blocking booking hasn't ended (`booking`); a renamed table
+  with a booking today gets a warning (`booking_today`, never blocking; the service day comes from `timezone`,
+  `openingHours`, `closedDates` and `reservations.serviceHours`); live combinations that include a table to archive
+  are listed.
+- **apply:** rule changes need the `reservations` feature and `reservations.setup.edit` (else nothing is published), are
+  checked like `PUT /reservations/tables/:id/rule` and audited `reservations.table_rule.updated`. Combinations of
+  archived tables are archived with them, audited `reservations.combination.updated` (a consequence of the archive, so
+  no extra permission).
+
+**Bookings hold their tables.** Writing `reservation_tables` (staff booking, decisions, online booking, moving or
+changing tables) first takes `FOR KEY SHARE` on the tables with `archived_at IS NULL` through `PosFloorReader.holdInService`;
+a table archived meanwhile answers `reservations.table_not_found`. Publish takes `FOR UPDATE` on the tables it archives,
+so one of the two waits and the other sees its result: no booking lands on a table archived in the same moment.
+
 ## Errors
 
 | Code                                   | Status | When                                                                                         |

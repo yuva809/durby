@@ -4,13 +4,16 @@ import {
   type DiningTable,
   FLOOR_PLAN_SNAP,
   type FloorPlanBox,
+  overlap,
   overlappingTables,
+  rotatedBounds,
   rotationOf,
 } from '@durby/shared';
-import { type Dispatch, type KeyboardEvent, type PointerEvent, useRef } from 'react';
+import { type Dispatch, type KeyboardEvent, type PointerEvent, useRef, useState } from 'react';
 import { useT } from '../../../app/labels-provider';
 import { seatingOf } from '../../../lib/pos/chairs';
 import type { EditorAction, EditorState } from '../../../lib/pos/plan-editor';
+import type { TableValues } from '../../../lib/pos/plan-tables';
 import { cn } from '../../../lib/utils';
 import { boxStyle, PieceShape, PlanCanvas, TableShapeBox } from './plan-canvas';
 
@@ -21,7 +24,7 @@ export const ROTATE_STEP = 15;
 
 interface Gesture {
   key: string;
-  mode: 'move' | 'resize' | 'rotate';
+  mode: 'move' | 'resize' | 'rotate' | 'group';
   pointer: number;
   /** Where the pointer went down, in CSS pixels, and the item's box then. */
   x: number;
@@ -36,35 +39,99 @@ const ARROWS: Record<string, readonly [number, number]> = {
   ArrowDown: [0, 1],
 };
 
+/** The box drawn on the floor to select, in room units. */
+interface Marquee {
+  pointer: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  add: boolean;
+}
+
 /**
  * The canvas to edit on: drag, resize at the corner, turn at the handle above, arrow keys, `[` and `]`, Delete (ADR 0073,
- * amended 2026-12-09). Each item is drawn at its angle, its label upright, a table with its chairs.
+ * amended 2026-12-09). D1: Shift-click selects more, a box drawn on the floor selects what it touches, and dragging a
+ * selected item moves the selection. Each item is drawn at its angle, its label upright, a table with its chairs.
  */
 export function DesignerCanvas({
   state,
   dispatch,
   tables,
+  looks,
   crowded,
 }: {
   state: EditorState;
   dispatch: Dispatch<EditorAction>;
   tables: ReadonlyMap<string, DiningTable>;
+  /** Each table as it will be (with the draft's changes), by key. */
+  looks: ReadonlyMap<string, TableValues>;
   /** Tables whose chairs touch another table or a wall: a soft hint. */
   crowded: ReadonlySet<string>;
 }) {
   const t = useT();
   const canvas = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
-  const { layout, selected } = state;
+  const [marquee, setMarquee] = useState<Marquee | null>(null);
+  const { layout, selected, selection } = state;
   const overlaps = overlappingTables(layout);
+  const many = selection.length > 1;
+
+  /** A pointer's place in room units. */
+  function roomPoint(clientX: number, clientY: number) {
+    const bounds = canvas.current?.getBoundingClientRect();
+    if (!bounds || bounds.width === 0) return null;
+    const scale = layout.room.width / bounds.width;
+    return { x: (clientX - bounds.left) * scale, y: (clientY - bounds.top) * scale };
+  }
+
+  function boxStart(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const at = roomPoint(event.clientX, event.clientY);
+    if (!at) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setMarquee({
+      pointer: event.pointerId,
+      x0: at.x,
+      y0: at.y,
+      x1: at.x,
+      y1: at.y,
+      add: event.shiftKey,
+    });
+  }
+
+  function boxMove(event: PointerEvent<HTMLDivElement>) {
+    if (marquee?.pointer !== event.pointerId) return;
+    const at = roomPoint(event.clientX, event.clientY);
+    if (at) setMarquee({ ...marquee, x1: at.x, y1: at.y });
+  }
+
+  function boxEnd(event: PointerEvent<HTMLDivElement>) {
+    if (marquee?.pointer !== event.pointerId) return;
+    setMarquee(null);
+    const box = boxOf(marquee);
+    // A click on the floor: nothing selected (Shift keeps the selection).
+    if (box.width < 4 && box.height < 4) {
+      if (!marquee.add) dispatch({ type: 'select', key: null });
+      return;
+    }
+    const keys = [...layout.tables, ...layout.pieces]
+      .filter((item) => overlap(rotatedBounds(item), box))
+      .map((item) => item.key);
+    dispatch({ type: 'selectMany', keys, add: marquee.add });
+  }
 
   function down(event: PointerEvent, item: Placed, mode: Gesture['mode']) {
     if (event.button !== 0 || gesture.current) return;
     event.stopPropagation();
+    if (mode === 'move' && event.shiftKey) {
+      dispatch({ type: 'select', key: item.key, add: true });
+      return;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = {
       key: item.key,
-      mode,
+      mode: mode === 'move' && many && selection.includes(item.key) ? 'group' : mode,
       pointer: event.pointerId,
       x: event.clientX,
       y: event.clientY,
@@ -90,6 +157,10 @@ export function DesignerCanvas({
     }
     const dx = (event.clientX - g.x) * scale;
     const dy = (event.clientY - g.y) * scale;
+    if (g.mode === 'group') {
+      dispatch({ type: 'moveGroup', dx, dy });
+      return;
+    }
     dispatch({
       type: 'place',
       key: g.key,
@@ -112,6 +183,10 @@ export function DesignerCanvas({
       event.preventDefault();
       const turn = event.key === ']' ? ROTATE_STEP : -ROTATE_STEP;
       dispatch({ type: 'rotate', key: item.key, rotation: rotationOf(item) + turn });
+    } else if (arrow && many) {
+      event.preventDefault();
+      const step = event.altKey ? 1 : FLOOR_PLAN_SNAP;
+      dispatch({ type: 'nudge', dx: arrow[0] * step, dy: arrow[1] * step, exact: event.altKey });
     } else if (arrow) {
       event.preventDefault();
       // Alt: single units, past the grid.
@@ -124,7 +199,7 @@ export function DesignerCanvas({
       });
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      dispatch({ type: 'remove', key: item.key });
+      dispatch(many ? { type: 'removeSelected' } : { type: 'remove', key: item.key });
     } else if (event.key === 'Escape') {
       dispatch({ type: 'select', key: null });
     }
@@ -142,12 +217,15 @@ export function DesignerCanvas({
     'data-testid': 'plan-item',
     'data-key': item.key,
     'aria-label': name,
-    'aria-pressed': selected === item.key,
+    'aria-pressed': selection.includes(item.key),
     className: cn(
       'cursor-grab touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing',
-      selected === item.key && 'z-10 ring-2 ring-primary ring-offset-2',
+      selection.includes(item.key) && 'z-10 ring-2 ring-primary ring-offset-2',
     ),
-    onFocus: () => dispatch({ type: 'select', key: item.key }),
+    // Focus follows a press too: it keeps a selection the item is in (a group being grabbed).
+    onFocus: () => {
+      if (!selection.includes(item.key)) dispatch({ type: 'select', key: item.key });
+    },
     onPointerDown: (event: PointerEvent) => down(event, item, 'move'),
     onPointerMove: move,
     onPointerUp: (event: PointerEvent) => end(event, 'dragEnd'),
@@ -157,7 +235,7 @@ export function DesignerCanvas({
 
   // Its events bubble through the item, which does the moving; the corner only says that this is a resize.
   const corner = (item: Placed, name: string) =>
-    selected === item.key ? (
+    selected === item.key && !many ? (
       <>
         <span
           title={t('pos.plan.resize', { name })}
@@ -187,8 +265,19 @@ export function DesignerCanvas({
       label={t('pos.plan.canvas')}
       canvasRef={canvas}
       minWidth={560}
-      onBackground={() => dispatch({ type: 'select', key: null })}
+      onBackground={boxStart}
+      onPointerMove={boxMove}
+      onPointerUp={boxEnd}
+      onPointerCancel={() => setMarquee(null)}
     >
+      {marquee ? (
+        <span
+          aria-hidden
+          data-testid="plan-marquee"
+          className="pointer-events-none absolute z-20 border border-primary bg-primary/10"
+          style={boxStyle(boxOf(marquee), layout.room)}
+        />
+      ) : null}
       {layout.pieces.map((piece) => {
         const name = t(`pos.plan.pieces.${piece.kind}`);
         const { key, ...props } = common(piece, name);
@@ -201,7 +290,7 @@ export function DesignerCanvas({
       })}
       {layout.tables.map((item) => {
         const table = item.tableId ? tables.get(item.tableId) : undefined;
-        const look = table ?? item.create;
+        const look = looks.get(item.key);
         if (!look) return null;
         const { key, ...props } = common(item, look.name);
         return (
@@ -209,13 +298,14 @@ export function DesignerCanvas({
             key={key}
             {...props}
             data-overlap={overlaps.has(item.key) || undefined}
+            data-pending={item.update !== undefined || undefined}
             data-crowded={crowded.has(item.key) || undefined}
           >
             <TableShapeBox
               shape={look.shape}
               color={table?.color ?? 'neutral'}
               className={cn(
-                item.create && 'border-dashed',
+                (item.create || item.update) && 'border-dashed',
                 overlaps.has(item.key) && 'outline-2 outline-destructive outline-dashed',
               )}
               look={{
@@ -240,4 +330,13 @@ export function DesignerCanvas({
       })}
     </PlanCanvas>
   );
+}
+
+function boxOf(m: Pick<Marquee, 'x0' | 'y0' | 'x1' | 'y1'>): FloorPlanBox {
+  return {
+    x: Math.min(m.x0, m.x1),
+    y: Math.min(m.y0, m.y1),
+    width: Math.abs(m.x1 - m.x0),
+    height: Math.abs(m.y1 - m.y0),
+  };
 }

@@ -5,6 +5,7 @@ import type {
   CreateDiningTableRequest,
   DiningTable,
   ListDiningTablesQuery,
+  TableShape,
   UpdateDiningTableRequest,
 } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
@@ -33,6 +34,15 @@ const TABLE_SELECT = {
   archivedAt: true,
   menuToken: true,
 } as const;
+
+/** A table's changes from a published floor plan. */
+export interface PlanTableChange {
+  id: string;
+  name?: string;
+  seats?: number;
+  shape?: TableShape;
+  archived?: true;
+}
 
 type TableRow = Omit<DiningTable, 'archivedAt' | 'menuCode'> & {
   archivedAt: Date | null;
@@ -173,6 +183,53 @@ export class TablesService {
         return tableResponse(row);
       }),
     );
+  }
+
+  /**
+   * Publishing a floor plan (docs/modules/pos.md → D1): archives first (their names are free then), renames through
+   * temporary names (so swapped names never clash on the active-name index), then each table's final fields, audited
+   * once per table. In the caller's transaction, after it locked these tables and checked its own keys.
+   */
+  async applyPlanChanges(
+    tx: TenantTransactionClient,
+    changes: readonly PlanTableChange[],
+    actor: AuditActor,
+  ): Promise<void> {
+    if (changes.length === 0) return;
+    const rows = await tx.diningTable.findMany({
+      where: { id: { in: changes.map((c) => c.id) } },
+      select: TABLE_SELECT,
+    });
+    const before = new Map(rows.map((r) => [r.id, r]));
+    const write = async (change: PlanTableChange) => {
+      const current = before.get(change.id);
+      if (!current) throw posErrors.tableNotFound();
+      const row = await tx.diningTable.update({
+        where: { id: change.id },
+        data: {
+          name: change.name ?? current.name,
+          seats: change.seats ?? current.seats,
+          shape: change.shape ?? current.shape,
+          archivedAt: change.archived ? (current.archivedAt ?? new Date()) : current.archivedAt,
+        },
+        select: TABLE_SELECT,
+      });
+      await this.audit.record(tx, {
+        action: 'pos.dining_table.updated',
+        actor,
+        entityId: change.id,
+        before: tableSnapshot(current),
+        after: tableSnapshot(row),
+      });
+    };
+    for (const change of changes.filter((c) => c.archived)) await write(change);
+    const rest = changes.filter((c) => !c.archived);
+    const renamed = rest.filter((c) => c.name !== undefined && c.name !== before.get(c.id)?.name);
+    for (const { id } of renamed) {
+      // Unique and never typed by anyone: `~` and the id.
+      await tx.diningTable.update({ where: { id }, data: { name: `~${id}` } });
+    }
+    for (const change of rest) await write(change);
   }
 
   /**

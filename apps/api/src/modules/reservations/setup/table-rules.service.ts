@@ -18,7 +18,7 @@ interface Rule {
   maxParty: number | null;
 }
 
-const DEFAULT_RULE: Rule = { bookingMode: 'all', minParty: 1, maxParty: null };
+export const DEFAULT_RULE: Rule = { bookingMode: 'all', minParty: 1, maxParty: null };
 
 /**
  * Table rules (docs/modules/reservations.md → R1.5 setup API): who may book a table and for which
@@ -129,8 +129,8 @@ function withRule(table: FloorTable, rule: Rule): ReservationTable {
   };
 }
 
-const sameRule = (a: Rule, b: Rule) =>
+export const sameRule = (a: Rule, b: Rule) =>
   a.bookingMode === b.bookingMode && a.minParty === b.minParty && a.maxParty === b.maxParty;
 
-const ruleSnapshot = (tableId: string, rule: Rule) =>
+export const ruleSnapshot = (tableId: string, rule: Rule) =>
   snapshot('reservation_table_rule', { tableId, ...rule });

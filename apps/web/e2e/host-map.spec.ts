@@ -89,7 +89,7 @@ test.describe('the host map', () => {
   }) => {
     test.setTimeout(90_000);
     const page = await hostOn(browser, DESKTOP);
-    await expect(page.getByTestId('host-plan-viewport')).toBeVisible();
+    await expect(page.getByTestId('host-plan-viewport').first()).toBeVisible();
     await expect(page.getByTestId('host-legend')).toContainText('Due now');
 
     const guest = parties.guest('Map');
@@ -173,7 +173,10 @@ test.describe('the host map', () => {
   }) => {
     test.setTimeout(90_000);
     const page = await hostOn(browser, PHONE);
-    await expect(page.getByTestId('host-plan-viewport')).toHaveAttribute('data-scale', '1.00');
+    await expect(page.getByTestId('host-plan-viewport').first()).toHaveAttribute(
+      'data-scale',
+      '1.00',
+    );
     const guest = parties.guest('Phone');
     const { row, table } = await bookNow(page, guest);
 

@@ -1,14 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   type AreaFloorPlanResponse,
+  BOOKING_FIELDS,
+  type BookingField,
   FLOOR_PLAN_HISTORY,
   type FloorPlanLayout,
   floorPlanLayoutSchema,
   type FloorPlanVersion,
   type LivePlan,
+  type PublishCheckResponse,
+  type PublishFloorPlanRequest,
   type PublishFloorPlanResponse,
   type SaveFloorPlanRequest,
+  type TableField,
+  type TableInUseReason,
+  type TableShape,
+  seatsOfSides,
 } from '@durby/shared';
+import { Clock } from '../../platform/auth';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { IdempotencyService } from '../../platform/idempotency';
 import { AccessService, MemberNames } from '../../platform/rbac';
@@ -22,7 +31,8 @@ import {
 } from '../../platform/tenancy';
 import { readLivePlans } from './live-plans';
 import { isUniqueViolation, posErrors } from './pos-errors';
-import { TablesService } from './tables.service';
+import { type TableBookingFields, type TableHookContext, TableHooks } from './table-hooks';
+import { type PlanTableChange, TablesService } from './tables.service';
 
 interface Area {
   id: string;
@@ -55,6 +65,8 @@ export class FloorPlansService {
     private readonly idempotency: IdempotencyService,
     private readonly members: MemberNames,
     private readonly tables: TablesService,
+    private readonly hooks: TableHooks,
+    private readonly clock: Clock,
   ) {}
 
   async area(areaId: string): Promise<AreaFloorPlanResponse> {
@@ -116,7 +128,6 @@ export class FloorPlansService {
     return this.db.$transaction(async (tx) => {
       await this.lock(tx, area);
       await this.assertNewest(tx, areaId, body.baseVersion);
-      assertNoTableChanges(body.layout);
       await assertTables(tx, area, body.layout);
       const row = await this.write(tx, area, body.layout, 'pos.floor_plan.saved');
       const response = versionResponse(row);
@@ -145,41 +156,150 @@ export class FloorPlansService {
     });
   }
 
+  /** What publishing `version` would do, for the publish dialog (docs/modules/pos.md → D1). Reads only. */
+  async publishCheck(areaId: string, version: number): Promise<PublishCheckResponse> {
+    const area = await this.editable(areaId);
+    return this.db.$transaction(async (tx) => {
+      const row = await this.require(asTenantDb(tx), areaId, version);
+      const found = await this.analyse(tx, area, layoutOf(row));
+      return {
+        version: row.version,
+        created: found.layout.tables.flatMap((t) =>
+          t.create ? [{ key: t.key, name: t.create.name }] : [],
+        ),
+        changes: found.changes.map(({ tableId, name, fields }) => ({ tableId, name, fields })),
+        offPlan: found.offPlan,
+        combinations: found.combinations,
+        renames: found.renames,
+      };
+    });
+  }
+
   /**
-   * Makes a version live. Its new tables are created first, and the version that goes live then names them. Nothing
-   * happens when the version is live already.
+   * Makes a version live (docs/modules/pos.md → D1). In one transaction: archives the chosen tables that are off the
+   * plan, applies the tables' changes and new tables, lets other modules' hooks apply theirs (booking rules,
+   * combinations), writes a version naming the new tables without the applied changes, and makes it live. Nothing
+   * happens when the version is live already and there is nothing to archive.
    */
-  async publish(areaId: string, version: number): Promise<PublishFloorPlanResponse> {
+  async publish(areaId: string, body: PublishFloorPlanRequest): Promise<PublishFloorPlanResponse> {
     const area = await this.editable(areaId);
     const { userId, tenantId } = this.tenantContext.require();
+    const actor = auditActor.user(userId);
+    const archive = [...new Set(body.archive ?? [])];
+    const use = new Map((body.resolutions ?? []).map((r) => [`${r.tableId}:${r.field}`, r.use]));
     try {
       return await this.db.$transaction(async (tx) => {
         await this.lock(tx, area);
-        let row = await this.require(asTenantDb(tx), areaId, version);
+        let row = await this.require(asTenantDb(tx), areaId, body.version);
         const layout = layoutOf(row);
-        assertNoTableChanges(layout);
+        // Before reading them: a booking or order holding one of these waits for us, or we wait for it.
+        await lockTables(tx, [
+          ...archive,
+          ...layout.tables.flatMap((t) => (t.tableId && t.update ? [t.tableId] : [])),
+        ]);
+        const found = await this.analyse(tx, area, layout);
+
+        const offPlan = new Map(found.offPlan.map((o) => [o.tableId, o]));
+        if (archive.some((id) => !offPlan.has(id))) throw posErrors.floorPlanArchiveInvalid();
+        const inUse = archive.flatMap((id) => {
+          const table = offPlan.get(id)!;
+          return table.blockers.map((reason) => ({ tableId: id, name: table.name, reason }));
+        });
+        if (inUse.length > 0) throw posErrors.tableInUse(inUse);
+        const unresolved = found.changes.flatMap((c) =>
+          c.fields
+            .filter((f) => f.conflict && !use.has(`${c.tableId}:${f.field}`))
+            .map((f) => ({ tableId: c.tableId, field: f.field })),
+        );
+        if (unresolved.length > 0) throw posErrors.floorPlanConflict(unresolved);
+
+        // The changes to make: a conflict kept at its current value is left out.
+        const applied = found.changes.map((c) => {
+          const values = new Map<TableField, string | number | null>();
+          for (const f of c.fields) {
+            if (!(f.conflict && use.get(`${c.tableId}:${f.field}`) === 'current')) {
+              values.set(f.field, f.to);
+            }
+          }
+          return { ...c, values };
+        });
+        const after = (tableId: string) => {
+          const table = found.current.get(tableId)!;
+          const values = applied.find((c) => c.tableId === tableId)?.values;
+          return {
+            seats: (values?.get('seats') as number | undefined) ?? table.seats,
+            shape: (values?.get('shape') as TableShape | undefined) ?? table.shape,
+          };
+        };
+        const mismatched = layout.tables.flatMap((t) => {
+          if (!t.seatSides) return [];
+          const look = t.create ?? after(t.tableId!);
+          const fits = look.shape !== 'round' && seatsOfSides(t.seatSides) === look.seats;
+          return fits ? [] : [t.tableId ?? t.key];
+        });
+        if (mismatched.length > 0) throw posErrors.floorPlanSeatsMismatch(mismatched);
+
+        const tableChanges: PlanTableChange[] = [
+          ...archive.map((id) => ({ id, archived: true as const })),
+          ...applied.flatMap(({ tableId, values }) => {
+            const change: PlanTableChange = { id: tableId };
+            if (values.has('name')) change.name = values.get('name') as string;
+            if (values.has('seats')) change.seats = values.get('seats') as number;
+            if (values.has('shape')) change.shape = values.get('shape') as TableShape;
+            return Object.keys(change).length > 1 ? [change] : [];
+          }),
+        ];
+        await this.tables.applyPlanChanges(tx, tableChanges, actor);
+
         const created: PublishFloorPlanResponse['created'] = [];
+        const ids = new Map<string, string>();
         const fresh = layout.tables.filter((t) => t.create !== null);
         if (fresh.length > 0) {
           await this.access.assert('pos.tables.create', { locationId: area.locationId });
-          const ids = new Map<string, string>();
           for (const { key, create } of fresh) {
+            const { name, seats, shape } = create!;
             const table = await this.tables.insert(
               tx,
-              { locationId: area.locationId, areaId, ...create! },
-              auditActor.user(userId),
+              { locationId: area.locationId, areaId, name, seats, shape },
+              actor,
             );
             ids.set(key, table.id);
             created.push({ id: table.id, name: table.name });
           }
+        }
+
+        const rules = [
+          ...applied.flatMap(({ tableId, values }) => {
+            const fields = bookingValues(values);
+            return fields ? [{ tableId, seats: after(tableId).seats, fields }] : [];
+          }),
+          ...fresh.flatMap(({ key, create }) => {
+            const fields = bookingValues(
+              new Map(
+                BOOKING_FIELDS.flatMap((f) => (create![f] === undefined ? [] : [[f, create![f]!]])),
+              ),
+            );
+            return fields ? [{ tableId: ids.get(key)!, seats: create!.seats, fields }] : [];
+          }),
+        ];
+        const combinationsArchived: string[] = [];
+        for (const hook of this.hooks.all()) {
+          const done = await hook.apply(found.context, { rules, archived: archive, actor });
+          combinationsArchived.push(...done.combinationsArchived);
+        }
+
+        if (fresh.length > 0 || layout.tables.some((t) => t.update)) {
           row = await this.write(
             tx,
             area,
             {
               ...layout,
-              tables: layout.tables.map((t) =>
-                t.create ? { ...t, tableId: ids.get(t.key)!, create: null } : t,
-              ),
+              // Applied now: the version keeps no `update`, and names its new tables.
+              tables: layout.tables.map((table) => {
+                const t = { ...table };
+                delete t.update;
+                return t.create ? { ...t, tableId: ids.get(t.key)!, create: null } : t;
+              }),
             },
             'pos.floor_plan.saved',
           );
@@ -196,12 +316,17 @@ export class FloorPlansService {
           });
           await this.audit.record(tx, {
             action: 'pos.floor_plan.published',
-            actor: auditActor.user(userId),
+            actor,
             entityId: row.id,
             after: planSnapshot(area, row),
           });
         }
-        const response = { ...versionResponse(row), created };
+        const response = {
+          ...versionResponse(row),
+          created,
+          archived: archive,
+          combinationsArchived,
+        };
         await this.idempotency.completeInTransaction(tx, response);
         return response;
       });
@@ -209,6 +334,96 @@ export class FloorPlansService {
       if (isUniqueViolation(error)) throw posErrors.tableNameTaken();
       throw error;
     }
+  }
+
+  /**
+   * What publishing this layout touches: the area's tables now, the changes field by field (with conflicts), the
+   * tables off the plan and why they can't be archived, combinations and rename warnings from other modules' hooks.
+   */
+  private async analyse(tx: TenantTransactionClient, area: Area, layout: FloorPlanLayout) {
+    const context: TableHookContext = { tx, locationId: area.locationId, now: this.clock.now() };
+    const tables = await tx.diningTable.findMany({
+      where: { areaId: area.id, archivedAt: null },
+      select: { id: true, name: true, seats: true, shape: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+    });
+    const current = new Map(tables.map((t) => [t.id, t]));
+    const onPlan = new Set(layout.tables.flatMap((t) => (t.tableId ? [t.tableId] : [])));
+    const updated = layout.tables.flatMap((t) =>
+      t.tableId && t.update ? [{ tableId: t.tableId, update: t.update }] : [],
+    );
+    if (updated.some((u) => !current.has(u.tableId))) throw posErrors.floorPlanTableInvalid();
+
+    const withBooking = updated
+      .filter((u) => BOOKING_FIELDS.some((f) => f in u.update.to))
+      .map((u) => u.tableId);
+    const rules = new Map<string, TableBookingFields>();
+    for (const hook of this.hooks.all()) {
+      for (const [id, rule] of await hook.rules(context, withBooking)) rules.set(id, rule);
+    }
+    const changes = updated
+      .map(({ tableId, update }) => {
+        const table = current.get(tableId)!;
+        const rule = rules.get(tableId) ?? DEFAULT_BOOKING;
+        const fields = (Object.keys(update.to) as TableField[]).flatMap((field) => {
+          const now: string | number | null = isBooking(field) ? rule[field] : table[field];
+          const to = update.to[field] ?? null;
+          const from = update.from[field] ?? null;
+          // Already so (changed the same way elsewhere): nothing to do.
+          if (now === to) return [];
+          return [{ field, from, to, current: now, conflict: now !== from }];
+        });
+        return { tableId, name: table.name, fields };
+      })
+      .filter((c) => c.fields.length > 0);
+
+    const offTables = tables.filter((t) => !onPlan.has(t.id));
+    const offIds = offTables.map((t) => t.id);
+    const renamed = changes.filter((c) => c.fields.some((f) => f.field === 'name'));
+    const open = new Set(
+      (
+        await tx.posOrder.findMany({
+          where: { tableId: { in: [...offIds, ...renamed.map((c) => c.tableId)] }, status: 'open' },
+          select: { tableId: true },
+        })
+      ).map((o) => o.tableId),
+    );
+    const checks = [];
+    for (const hook of this.hooks.all()) {
+      checks.push(
+        await hook.check(context, { offPlan: offIds, renamed: renamed.map((c) => c.tableId) }),
+      );
+    }
+    const booked = new Set(checks.flatMap((c) => c.blockers.map((b) => b.tableId)));
+    const bookedToday = new Set(checks.flatMap((c) => c.renameWarnings.map((w) => w.tableId)));
+    const live = await this.live(tx, area.id);
+    const wasOnPlan = new Set(live?.layout.tables.flatMap((t) => (t.tableId ? [t.tableId] : [])));
+
+    return {
+      context,
+      layout,
+      current,
+      changes,
+      offPlan: offTables.map((t) => ({
+        tableId: t.id,
+        name: t.name,
+        wasOnPlan: wasOnPlan.has(t.id),
+        blockers: [
+          ...(open.has(t.id) ? ['open_order' as const] : []),
+          ...(booked.has(t.id) ? ['booking' as const] : []),
+        ] satisfies TableInUseReason[],
+      })),
+      combinations: checks.flatMap((c) => c.combinations),
+      renames: renamed.map((c) => ({
+        tableId: c.tableId,
+        from: c.name,
+        to: String(c.fields.find((f) => f.field === 'name')!.to),
+        reasons: [
+          ...(open.has(c.tableId) ? ['open_order' as const] : []),
+          ...(bookedToday.has(c.tableId) ? ['booking_today' as const] : []),
+        ],
+      })),
+    };
   }
 
   private async write(
@@ -335,19 +550,26 @@ function planSnapshot(area: Area, row: VersionRow) {
   });
 }
 
-/**
- * Version 3 plans may carry changes to tables and their booking rules (`update`, booking fields of `create`), which
- * only the D1 release applies (ADR 0073 amendment 2026-12-11). This release reads them but refuses to save or publish
- * them, so a rollback never drops them silently. Seats per side are drawing only and pass.
- */
-function assertNoTableChanges(layout: FloorPlanLayout): void {
-  const changes = layout.tables.some(
-    (t) =>
-      t.update !== undefined ||
-      (t.create !== null &&
-        (t.create.bookingMode !== undefined ||
-          t.create.minParty !== undefined ||
-          t.create.maxParty !== undefined)),
-  );
-  if (changes) throw posErrors.floorPlanNewer();
+const DEFAULT_BOOKING: TableBookingFields = { bookingMode: 'all', minParty: 1, maxParty: null };
+
+const isBooking = (field: TableField): field is BookingField =>
+  (BOOKING_FIELDS as readonly string[]).includes(field);
+
+/** The booking fields among a table's changes, or null without any. */
+function bookingValues(
+  values: ReadonlyMap<TableField, string | number | null>,
+): Partial<TableBookingFields> | null {
+  const fields: Partial<TableBookingFields> = {};
+  for (const field of BOOKING_FIELDS) {
+    if (values.has(field)) Object.assign(fields, { [field]: values.get(field) });
+  }
+  return Object.keys(fields).length > 0 ? fields : null;
+}
+
+/** Locks tables against bookings and orders until commit (`FOR UPDATE`, in id order: no deadlocks between two). */
+async function lockTables(tx: TenantTransactionClient, tableIds: readonly string[]): Promise<void> {
+  const ids = [...new Set(tableIds)].sort();
+  if (ids.length === 0) return;
+  await tx.$queryRaw`
+    SELECT id FROM dining_tables WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
 }

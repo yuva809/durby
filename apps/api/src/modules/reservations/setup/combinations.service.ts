@@ -18,7 +18,7 @@ import { PosFloorReader } from '../../pos';
 import { reservationErrors } from '../reservations-errors';
 import { readableLocation } from './table-rules.service';
 
-const COMBINATION_SELECT = {
+export const COMBINATION_SELECT = {
   id: true,
   locationId: true,
   name: true,
@@ -179,7 +179,7 @@ async function setTables(
   });
 }
 
-async function read(tx: TenantTransactionClient, id: string): Promise<CombinationRow> {
+export async function read(tx: TenantTransactionClient, id: string): Promise<CombinationRow> {
   const row = await tx.reservationCombination.findUnique({
     where: { id },
     select: COMBINATION_SELECT,
@@ -201,7 +201,7 @@ function toResponse(row: CombinationRow): ReservationCombination {
   };
 }
 
-function combinationSnapshot(row: CombinationRow) {
+export function combinationSnapshot(row: CombinationRow) {
   const { tables, ...fields } = row;
   return snapshot('reservation_combination', {
     ...fields,

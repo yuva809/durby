@@ -29,6 +29,7 @@ import { PublicMenuController } from './public-menu.controller';
 import { PublicMenuService } from './public-menu.service';
 import { PosSalesReader } from './sales-reader';
 import { TablesController } from './tables.controller';
+import { TableHooks } from './table-hooks';
 import { TablesService } from './tables.service';
 
 /**
@@ -55,6 +56,7 @@ import { TablesService } from './tables.service';
   ],
   providers: [
     TablesService,
+    TableHooks,
     AreasService,
     FloorPlansService,
     OrdersService,
@@ -71,6 +73,6 @@ import { TablesService } from './tables.service';
     PrintJobSweep,
     PosRealtimeHandler,
   ],
-  exports: [TablesService, AreasService, PosFloorReader, PosSalesReader],
+  exports: [TablesService, AreasService, PosFloorReader, PosSalesReader, TableHooks],
 })
 export class PosModule {}

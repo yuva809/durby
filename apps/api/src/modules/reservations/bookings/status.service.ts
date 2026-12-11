@@ -127,7 +127,17 @@ export class BookingStatusService {
           },
         }),
       );
-      await replaceTables(tx, tenantId, id, found.locationId, currentTables, tableIds, start, end);
+      await replaceTables(
+        this.bookings.pos,
+        tx,
+        tenantId,
+        id,
+        found.locationId,
+        currentTables,
+        tableIds,
+        start,
+        end,
+      );
       if (action === 'finish') {
         await tx.reservationGuest.update({
           where: { id: current.guest.id },
@@ -181,7 +191,17 @@ export class BookingStatusService {
           },
         }),
       );
-      await replaceTables(tx, tenantId, id, found.locationId, currentTables, tableIds, start, end);
+      await replaceTables(
+        this.bookings.pos,
+        tx,
+        tenantId,
+        id,
+        found.locationId,
+        currentTables,
+        tableIds,
+        start,
+        end,
+      );
       await appendChange(tx, tenantId, { userId }, current, to, latest.id);
       return this.finish(tx, userId, current, 'reservations.reservation.status_undone');
     });
@@ -262,7 +282,16 @@ export class BookingStatusService {
       },
       select: { id: true },
     });
-    await insertTables(tx, tenantId, id, body.locationId, verdict.tableIds, start, end);
+    await insertTables(
+      this.bookings.pos,
+      tx,
+      tenantId,
+      id,
+      body.locationId,
+      verdict.tableIds,
+      start,
+      end,
+    );
     await assignNumber(tx, this.numbering, id);
     await tx.reservationStatusChange.create({
       data: {
@@ -397,6 +426,7 @@ export async function appendChange(
 
 /** New table rows when the tables change (after the reservation's status and times are set). */
 async function replaceTables(
+  pos: BookingsService['pos'],
   tx: TenantTransactionClient,
   tenantId: string,
   id: string,
@@ -408,5 +438,5 @@ async function replaceTables(
 ): Promise<void> {
   if (tableIds.join() === currentTables.join()) return;
   await tx.reservationTable.deleteMany({ where: { reservationId: id } });
-  await insertTables(tx, tenantId, id, locationId, tableIds, start, end);
+  await insertTables(pos, tx, tenantId, id, locationId, tableIds, start, end);
 }

@@ -16,6 +16,7 @@ export function DesignerPage({ areaId }: { areaId: string }) {
   const { session, store } = useAuth();
   const can = (key: string) => session?.activePermissions.includes(key) ?? false;
   const allowed = can('pos.tables.read');
+  const reservations = session?.activeFeatures.includes('reservations') ?? false;
   const [plan, reload] = useResource(
     session && allowed ? `${session.activeOrganizationId}|${areaId}` : null,
     () => loadAreaPlan(store, areaId),
@@ -27,7 +28,14 @@ export function DesignerPage({ areaId }: { areaId: string }) {
       {(data) => (
         <WithTables
           plan={data}
-          access={{ canManage: can('pos.tables.edit'), canCreate: can('pos.tables.create') }}
+          access={{
+            canManage: can('pos.tables.edit'),
+            canCreate: can('pos.tables.create'),
+            // Booking rules in the plan (docs/modules/pos.md → D1): only with reservations and its keys.
+            canReadRules: reservations && can('reservations.bookings.read'),
+            canBook:
+              reservations && can('reservations.bookings.read') && can('reservations.setup.edit'),
+          }}
         />
       )}
     </Loaded>

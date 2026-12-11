@@ -26,7 +26,7 @@ async function turnAndPublish(page: Page, name: string, degrees: number): Promis
   await page.getByTestId('plan-save').click();
   await expect(page.getByText(/Saved as version \d+/)).toBeVisible();
   await page.getByTestId('plan-publish').click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
+  await page.getByTestId('publish-confirm').click();
   await expect(page.getByTestId('plan-publish')).toBeDisabled();
 }
 

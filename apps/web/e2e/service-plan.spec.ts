@@ -15,7 +15,7 @@ async function waiterOnPhone(browser: Browser): Promise<{ page: Page; cdp: CDPSe
   const page = await context.newPage();
   await signIn(page, DOMAINS.durby, 'waiter@durby.local');
   await page.goto(`${DOMAINS.durby}/service`);
-  await expect(page.getByTestId('floor-plan-viewport')).toBeVisible();
+  await expect(page.getByTestId('floor-plan-viewport').first()).toBeVisible();
   return { page, cdp: await context.newCDPSession(page) };
 }
 
@@ -46,7 +46,7 @@ test.describe('the floor plan on a phone', () => {
   }) => {
     test.setTimeout(90_000);
     const { page, cdp } = await waiterOnPhone(browser);
-    const viewport = page.getByTestId('floor-plan-viewport');
+    const viewport = page.getByTestId('floor-plan-viewport').first();
     await expect(viewport).toHaveAttribute('data-scale', '1.00');
     await expect(viewport).toHaveCSS('touch-action', 'pan-y');
     // The whole room is in view: as wide as the screen at most, at most 70 % of its height.
@@ -84,7 +84,7 @@ test.describe('the floor plan on a phone', () => {
     await expect(viewport).toHaveCSS('touch-action', 'none');
 
     // Back to the whole room, then a tap on a table opens its order.
-    await page.getByRole('button', { name: 'Show the whole room' }).tap();
+    await page.getByRole('button', { name: 'Show the whole room' }).first().tap();
     await expect(viewport).toHaveAttribute('data-scale', '1.00');
     const table = page.getByTestId('floor-plan-table').first();
     const href = (await table.getAttribute('href'))!;

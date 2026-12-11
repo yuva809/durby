@@ -241,6 +241,9 @@ export function PlanCanvas({
   label,
   canvasRef,
   onBackground,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
   minWidth = 720,
   children,
   testId = 'plan-canvas',
@@ -248,7 +251,11 @@ export function PlanCanvas({
   layout: FloorPlanLayout;
   label: string;
   canvasRef?: Ref<HTMLDivElement>;
-  onBackground?: () => void;
+  /** A press on the floor itself (not on an item). */
+  onBackground?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerMove?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerCancel?: (event: PointerEvent<HTMLDivElement>) => void;
   /** Pixels for a room's longer side; a narrower screen scrolls sideways. */
   minWidth?: number;
   children: ReactNode;
@@ -270,8 +277,11 @@ export function PlanCanvas({
           maxWidth: width >= height ? undefined : 1100 * (width / height),
         }}
         onPointerDown={(event) => {
-          if (event.target === event.currentTarget) onBackground?.();
+          if (event.target === event.currentTarget) onBackground?.(event);
         }}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
       >
         {children}
       </PlanSurface>
@@ -288,6 +298,9 @@ export function PlanSurface({
   className,
   style,
   onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
   children,
 }: {
   layout: FloorPlanLayout;
@@ -297,6 +310,9 @@ export function PlanSurface({
   className?: string;
   style?: CSSProperties;
   onPointerDown?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerMove?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerCancel?: (event: PointerEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) {
   const { width, height } = layout.room;
@@ -313,6 +329,9 @@ export function PlanSurface({
         ...style,
       }}
       onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
     >
       {children}
     </div>

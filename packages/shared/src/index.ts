@@ -51,6 +51,7 @@ export * from './events';
 export * from './features';
 export * from './floor-plan/generate';
 export * from './floor-plan/layout';
+export * from './floor-plan/presets';
 export * from './granting';
 export * from './metrics';
 export * from './notification-text';
