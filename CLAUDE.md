@@ -28,6 +28,16 @@ Read `docs/architecture/ARCHITECTURE.md` before planning any change. The researc
     `@RequireFeature(key)` is not a marker but an extra check next to `@RequirePermission` (ADR 0009); the api refuses to boot on an unregistered feature key or `@RequireFeature` next to any other marker.
     `@AllowDuringPasswordChange()` is not a marker either (ADR 0023): a session with a temporary password may call only routes carrying it (the password change, `/auth/me`); every other route answers `403 auth.password_change_required`. Add it to nothing else.
 
+## Product principle: dynamic by default (ADR 0103)
+
+Durby is dynamic by default. Every feature must let each restaurant configure it themselves in the product, with no developer change:
+
+- No hard-coded business values (times, thresholds, sizes, labels, colours, rules). Use settings at org/brand/location scope (ADR 0010) with sensible defaults.
+- Prefer in-place editing where the user already works (e.g. tables set up in the floor plan) over separate settings pages.
+- Ship presets/templates that users can adjust, duplicate and bulk-edit.
+- Every plan must include a "What can the user configure?" section listing settings, defaults and where they're edited.
+- Works for any restaurant size and layout; nothing specific to one customer.
+
 ## Conventions
 
 - Tenant tables (ADR 0005): `tenant_id` FK to organizations, `UNIQUE (tenant_id, id)`, composite FKs `(tenant_id, x_id)` to other tenant tables, and in the same migration `ENABLE` + `FORCE ROW LEVEL SECURITY` with the `tenant_isolation` policy. Access only via the tenant client (`@Inject(TENANT_PRISMA)`); `src/modules/**` may not import `platform/database`.
@@ -49,7 +59,7 @@ Read `docs/architecture/ARCHITECTURE.md` before planning any change. The researc
 
 ## How to work
 
-- Start every task in plan mode: list files, tables, endpoints, events, tests. Wait for approval.
+- Start every task in plan mode: list files, tables, endpoints, events, tests, and "What can the user configure?" (ADR 0103). Wait for approval.
 - Write or update the spec in `docs/modules/<name>.md` before implementing.
 - Tests first for business logic. Every tenant-scoped feature gets a cross-tenant isolation test.
 - Branches (ADR 0034, amended 2026-12-08): feature branches start from `development` and their pull requests target `development`, which deploys dev (dev.durby.tech, its own server and database). Production (app.durby.tech; staging.durby.tech redirects there, ADR 0039) gets code only through a merge of `development` into `main`, once it works on dev. Never merge a feature branch straight into `main`; an urgent fix made on `main` is merged back into `development` at once. Merge only after `pnpm lint && pnpm typecheck && pnpm test` pass locally in Docker; nothing runs them on GitHub.
