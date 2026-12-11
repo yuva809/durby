@@ -209,6 +209,7 @@ describe('custom-role editor', () => {
       'reservations.bookings',
       'reservations.waitlist',
       'reservations.setup',
+      'billing.invoices',
       'billing.customers',
       'orders.orders',
       'orders.customers',

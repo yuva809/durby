@@ -21,6 +21,7 @@ module issues the numbers, and the defaults an organization's series starts with
 | `inventory.goodsReceipt`  | `inventory`            | `GR`   | `{prefix}-{YYYY}-{seq:6}` | yearly |
 | `inventory.purchaseOrder` | `inventory.purchasing` | `PO`   | `{prefix}-{YYYY}-{seq:6}` | yearly |
 | `billing.customer`        | `billing`              | `C`    | `{prefix}-{seq:6}`        | never  |
+| `billing.creditNote`      | `billing`              | `CN`   | `{prefix}-{YYYY}-{seq:6}` | yearly |
 | `billing.invoice`         | `billing`              | `INV`  | `{prefix}-{YYYY}-{seq:6}` | yearly |
 | `pos.order`               | `pos`                  | `ORD`  | `{prefix}-{YYYY}-{seq:6}` | yearly |
 

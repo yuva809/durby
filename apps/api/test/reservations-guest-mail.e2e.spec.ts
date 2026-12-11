@@ -245,7 +245,7 @@ describe('reservations: guest emails', () => {
       'Your booking is cancelled: Bistro Mail (L1)',
     ]);
     const uid = (m: (typeof mailer.sent)[number]) =>
-      /UID:(\S+)/.exec(m.attachments![0]!.content)?.[1];
+      /UID:(\S+)/.exec(String(m.attachments![0]!.content))?.[1];
     expect(uid(mailer.sent[1]!)).toBe(uid(mailer.sent[0]!));
     expect(mailer.sent[1]!.attachments![0]!.content).toContain('METHOD:CANCEL');
     expect(mailer.sent[1]!.text).toContain(`/b/${r.slug}`);

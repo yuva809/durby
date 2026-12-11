@@ -149,6 +149,14 @@ export const NUMBER_SERIES = {
     pattern: '{prefix}-{seq:6}',
     resetPolicy: 'never',
   },
+  'billing.creditNote': {
+    label: 'platform.numbering.series.billingCreditNote.name',
+    description: 'platform.numbering.series.billingCreditNote.description',
+    feature: 'billing',
+    prefix: 'CN',
+    pattern: '{prefix}-{YYYY}-{seq:6}',
+    resetPolicy: 'yearly',
+  },
   'billing.invoice': {
     label: 'platform.numbering.series.billingInvoice.name',
     description: 'platform.numbering.series.billingInvoice.description',

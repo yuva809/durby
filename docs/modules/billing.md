@@ -2,7 +2,8 @@
 
 - Code: `apps/api/src/modules/billing/`, `apps/api/src/platform/organization/business-profile.service.ts`,
   `packages/shared/src/api/billing.ts`, `apps/web/components/billing/`
-- Decisions: [ADR 0101](../adr/0101-business-details-and-billing-customers.md)
+- Decisions: [ADR 0101](../adr/0101-business-details-and-billing-customers.md),
+  [ADR 0102](../adr/0102-invoices-and-credit-notes.md)
 - Feature: `billing`
 
 Invoices to other businesses, for example for catering and events.
@@ -10,7 +11,7 @@ Invoices to other businesses, for example for catering and events.
 | Step | What                                                   | State |
 | ---- | ------------------------------------------------------ | ----- |
 | 1    | Business details and customers                         | built |
-| 2    | Invoices and credit notes: numbered, VAT per rate, PDF | later |
+| 2    | Invoices and credit notes: numbered, VAT per rate, PDF | built |
 | 3    | E-invoices: XRechnung and ZUGFeRD                      | later |
 | 4    | Payments: open, partly paid, paid, overdue             | later |
 | 5    | Automatic reminders                                    | later |
@@ -39,14 +40,75 @@ Archived, never deleted.
 | `PATCH /billing/customers/:id` | `billing.customers.edit`   | `archived` also needs `billing.customers.delete` |
 
 All keys are organization-wide: somebody limited to some branches doesn't hold them. Owners and admins hold all,
-managers all but delete. Error: `billing.customer_not_found`. Web: `/billing`, with a search over the loaded list.
+managers all but delete. Error: `billing.customer_not_found`. Web: `/billing/customers`, with a search over the loaded list.
+
+## Invoices
+
+`billing_invoices` and `billing_invoice_lines` (RLS) hold invoices and credit notes. An invoice starts as a **draft**:
+no number, can be changed (the whole draft is sent each time) and deleted. **Issuing** gives it
+
+- the next number of `billing.invoice` (`INV-2026-000001`), taken in the same transaction, so there are no gaps,
+- today's date in the organization's time zone, and the due date (plus the customer's days to pay),
+- copies of the seller and the buyer, so later edits don't change it,
+- its PDF, stored in `billing_invoice_files` and never made again.
+
+From then on triggers refuse any change to the invoice, its lines and its PDF, whoever asks. Only `credited_gross` may
+still grow. Issuing is refused (`billing.invoice_incomplete`, `details.missing`) without complete business details, a
+service date or lines.
+
+A **credit note** (German: Rechnungskorrektur) corrects an issued invoice: everything left, or some quantities of some
+lines. Issued at once, numbered from `billing.creditNote` (`CN-2026-000001`). Its amounts are stored positive and
+printed negative. An invoice credited in full counts as `cancelled`; that is computed, not stored.
+
+Invoices and the till are separate: what was rung up at the till must not be invoiced too (§14c UStG: the VAT would be
+due twice). The pages say so.
+
+| Route                                     | Key                       | Notes                                                 |
+| ----------------------------------------- | ------------------------- | ----------------------------------------------------- |
+| `GET /billing/invoices`                   | `billing.invoices.read`   | `?state=draft\|issued\|cancelled`, `search`, `cursor` |
+| `GET /billing/invoices/:id`               | `billing.invoices.read`   |                                                       |
+| `GET /billing/invoices/:id/pdf`           | `billing.invoices.read`   | Issued ones only                                      |
+| `POST /billing/invoices`                  | `billing.invoices.create` | A draft                                               |
+| `PATCH /billing/invoices/:id`             | `billing.invoices.edit`   | Drafts only                                           |
+| `DELETE /billing/invoices/:id`            | `billing.invoices.edit`   | Drafts only                                           |
+| `POST /billing/invoices/:id/issue`        | `billing.invoices.edit`   |                                                       |
+| `POST /billing/invoices/:id/send`         | `billing.invoices.edit`   | Queues an email                                       |
+| `POST /billing/invoices/:id/credit-notes` | `billing.invoices.delete` | `lines: null`: everything left                        |
+
+Organization-wide keys: owners and admins hold all, managers all but delete. Errors: `billing.invoice_not_found`,
+`billing.invoice_not_draft`, `billing.invoice_not_issued`, `billing.invoice_incomplete`, `billing.credit_exceeds`.
+
+### Sums
+
+`packages/shared/src/invoice-math.ts`, used by the api and the editor. Prices are net. Each line is rounded to cents;
+VAT once per rate on the sum of its lines (EN 16931). Rates: 19, 7, 0 %; a small business (§19 UStG) always 0. The last
+credit of a line or rate takes exactly the rest, so credit notes add up to the invoice.
+
+### PDF
+
+`invoice-pdf.ts` with pdfkit and embedded DejaVu Sans, A4, German or English as chosen on the invoice (labels
+`billing.pdf.*`). With everything §14 (4) UStG asks for.
+
+### Email
+
+`billing.invoice.send_requested` (the id of a `billing_invoice_sends` row) is written with the request; the worker
+sends the stored PDF and sets `sent_at`. A failure is retried; a redelivery after it was sent does nothing.
+
+### Web
+
+`/billing` lists them, `/billing/invoices/new` and `/billing/invoices/:id` write a draft with totals while typing, or
+show what was issued.
 
 ## Audit
 
 `platform.business_profile.updated`, `billing.customer.created|updated|archived|restored`: ids, the customer number
 and the names of the changed fields, never the values.
 
+`billing.invoice.created|updated|deleted|issued|sent`, `billing.credit_note.issued`: number, kind, status, customer id,
+number of lines and gross.
+
 ## Tests
 
-`apps/api/test/billing-customers.e2e.spec.ts`, `packages/shared/src/business-ids.test.ts`,
+`apps/api/test/billing-customers.e2e.spec.ts`, `apps/api/test/billing-invoices.e2e.spec.ts`,
+`packages/shared/src/invoice-math.test.ts`, `packages/shared/src/business-ids.test.ts`,
 `apps/web/components/billing/billing.test.tsx`.

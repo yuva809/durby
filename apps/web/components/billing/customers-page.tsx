@@ -15,34 +15,34 @@ import { loadBusinessProfile } from '../../lib/settings/business-api';
 import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { ArchiveToggle } from '../form-dialog';
-import { ModulePlaceholder } from '../module-placeholder';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
-import { Loaded, NoAccess } from '../users/common';
+import { Loaded } from '../users/common';
+import { BillingFrame } from './billing-frame';
 import { CustomerDialog } from './customer-dialog';
 
-/** /billing (docs/modules/billing.md → Web, ADR 0101): the businesses invoices go to. */
+/** /billing/customers (docs/modules/billing.md → Web, ADR 0101): the businesses invoices go to. */
 export function BillingCustomersPage() {
-  const { session } = useAuth();
-  if (!session) return null;
-  if (!session.activeFeatures.includes('billing'))
-    return <ModulePlaceholder feature="billing" title="billing.nav.title" />;
-  const permissions = new Set(session.activePermissions);
-  if (!permissions.has('billing.customers.read'))
-    return <NoAccess title="billing.customers.title" />;
-  const canEdit = permissions.has('billing.customers.edit');
   return (
-    <Customers
-      organizationId={session.activeOrganizationId}
-      canCreate={permissions.has('billing.customers.create')}
-      canEdit={canEdit}
-      // Archiving goes through the edit route and also needs the Delete box.
-      canArchive={canEdit && permissions.has('billing.customers.delete')}
-      canReadProfile={permissions.has('platform.businessProfile.read')}
-    />
+    <BillingFrame
+      title="billing.customers.title"
+      permission="billing.customers.read"
+      tab="/billing/customers"
+    >
+      {(can, organizationId) => (
+        <Customers
+          organizationId={organizationId}
+          canCreate={can('billing.customers.create')}
+          canEdit={can('billing.customers.edit')}
+          // Archiving goes through the edit route and also needs the Delete box.
+          canArchive={can('billing.customers.edit') && can('billing.customers.delete')}
+          canReadProfile={can('platform.businessProfile.read')}
+        />
+      )}
+    </BillingFrame>
   );
 }
 
@@ -135,7 +135,7 @@ function Customers({
 }
 
 /** Invoices need the organization's own details first. A failed read shows nothing: it is only a hint. */
-function ProfileNotice({ organizationId }: { organizationId: string | null }) {
+export function ProfileNotice({ organizationId }: { organizationId: string | null }) {
   const t = useT();
   const { store } = useAuth();
   const [profile] = useResource(organizationId, () => loadBusinessProfile(store));

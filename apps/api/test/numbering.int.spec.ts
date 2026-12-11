@@ -161,8 +161,8 @@ describe('NumberingService.next', () => {
 
   it('refuses an unregistered key', async () => {
     const { id } = await seed.org();
-    await expect(allocate(id, 'billing.creditNote' as NumberSeriesKey)).rejects.toThrow(
-      'Unregistered number series: billing.creditNote',
+    await expect(allocate(id, 'billing.nope' as NumberSeriesKey)).rejects.toThrow(
+      'Unregistered number series: billing.nope',
     );
   });
 

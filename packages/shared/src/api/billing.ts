@@ -68,7 +68,14 @@ export const listBillingCustomersQuerySchema = z.object({
 
 export const billingCustomerListResponseSchema = z.object({ data: z.array(billingCustomerSchema) });
 
-export const BILLING_ERROR_CODES = ['billing.customer_not_found'] as const;
+export const BILLING_ERROR_CODES = [
+  'billing.customer_not_found',
+  'billing.invoice_not_found',
+  'billing.invoice_not_draft',
+  'billing.invoice_not_issued',
+  'billing.invoice_incomplete',
+  'billing.credit_exceeds',
+] as const;
 
 export type BillingErrorCode = (typeof BILLING_ERROR_CODES)[number];
 export type BillingCustomer = z.infer<typeof billingCustomerSchema>;

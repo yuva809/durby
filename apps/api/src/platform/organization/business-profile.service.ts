@@ -44,11 +44,12 @@ export class BusinessProfileService {
     private readonly audit: AuditService,
   ) {}
 
-  async get(): Promise<BusinessProfile> {
-    return (
-      (await this.db.businessProfile.findFirst({ select: PROFILE_SELECT })) ??
-      EMPTY_BUSINESS_PROFILE
-    );
+  /** `tx`: inside the caller's transaction. */
+  async get(tx?: Tx): Promise<BusinessProfile> {
+    const row = tx
+      ? await tx.businessProfile.findFirst({ select: PROFILE_SELECT })
+      : await this.db.businessProfile.findFirst({ select: PROFILE_SELECT });
+    return row ?? EMPTY_BUSINESS_PROFILE;
   }
 
   /**

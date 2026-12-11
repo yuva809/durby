@@ -1,7 +1,7 @@
 # ADR 0101: Business details and billing customers
 
 - Status: accepted (2026-12-11)
-- Builds on: [ADR 0008](0008-audit-log.md), [ADR 0012](0012-number-series.md), ADR 0050 (staff matrix)
+- Builds on: [ADR 0008](0008-audit-log.md), [ADR 0012](0012-numbering.md), ADR 0050 (staff matrix)
 
 ## Context
 

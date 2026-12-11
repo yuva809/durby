@@ -59,6 +59,7 @@ A key that is useless without another module's feature names it (`needs`): Manag
 | `platform.devices.edit`                                 | organization | rename devices and sign them out (ADR 0100)                                          |
 | `platform.businessProfile.read`                         | organization | see the business details on invoices (ADR 0101)                                      |
 | `platform.businessProfile.edit`                         | organization | change them (ADR 0101)                                                               |
+| `billing.invoices.read`, `.create`, `.edit`, `.delete`  | organization | invoices; edit = change drafts, issue, send; delete = credit notes (ADR 0102)        |
 | `billing.customers.read`, `.create`, `.edit`, `.delete` | organization | invoice customers ([billing](../modules/billing.md)); delete = archive and restore   |
 | `catalog.products.read`                                 | location     | list categories and products ([catalog](../modules/catalog.md))                      |
 | `catalog.products.manage`                               | organization | create, edit, archive categories and products                                        |

@@ -106,6 +106,7 @@ describe('/api/v1/number-series', () => {
         'orders.stockTransfer',
         'orders.salesOrder',
         'billing.customer',
+        'billing.creditNote',
         'billing.invoice',
         'pos.order',
         'pos.guestCheck',
@@ -223,7 +224,7 @@ describe('/api/v1/number-series', () => {
 
     it('rejects an unknown key', async () => {
       const { token } = await orgWith('owner');
-      const res = await patch(token, 'billing.creditNote', { prefix: 'CN' }).expect(404);
+      const res = await patch(token, 'billing.nope', { prefix: 'CN' }).expect(404);
       expect(res.body).toMatchObject({ code: 'numbering.unknown_key' });
     });
 

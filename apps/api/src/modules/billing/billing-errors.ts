@@ -5,4 +5,30 @@ import { ApiError } from '../../platform/http';
 export const billingErrors = {
   customerNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'billing.customer_not_found', 'Customer not found.'),
+  invoiceNotFound: () =>
+    new ApiError(HttpStatus.NOT_FOUND, 'billing.invoice_not_found', 'Invoice not found.'),
+  invoiceNotDraft: () =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'billing.invoice_not_draft',
+      'An issued invoice cannot be changed.',
+    ),
+  invoiceNotIssued: () =>
+    new ApiError(HttpStatus.CONFLICT, 'billing.invoice_not_issued', 'Not an issued invoice.'),
+  /** `missing`: INVOICE_MISSING. */
+  invoiceIncomplete: (missing: readonly string[]) =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'billing.invoice_incomplete',
+      'The invoice is not complete.',
+      {
+        missing,
+      },
+    ),
+  creditExceeds: () =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'billing.credit_exceeds',
+      'More than is left of the invoice, or nothing.',
+    ),
 };

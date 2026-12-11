@@ -150,6 +150,10 @@ model Organization {
   devices                      Device[]
   businessProfile              BusinessProfile?
   billingCustomers             BillingCustomer[]
+  billingInvoices              BillingInvoice[]
+  billingInvoiceLines          BillingInvoiceLine[]
+  billingInvoiceFiles          BillingInvoiceFile[]
+  billingInvoiceSends          BillingInvoiceSend[]
   posPrinterCommands           PosPrinterCommand[]
   posPrinters                  PosPrinter[]
   posPrintJobs                 PosPrintJob[]
@@ -2602,30 +2606,148 @@ model BusinessProfile {
 
 /// A business invoices go to (ADR 0101). Archived, never deleted.
 model BillingCustomer {
-  id             String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenantId       String       @map("tenant_id") @db.Uuid
+  id             String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
   /// Series billing.customer.
   number         String
   name           String
   contact        String?
   street         String
-  postalCode     String       @map("postal_code")
+  postalCode     String           @map("postal_code")
   city           String
   country        String
-  vatId          String?      @map("vat_id")
+  vatId          String?          @map("vat_id")
   email          String?
   phone          String?
-  buyerReference String?      @map("buyer_reference")
-  paymentDays    Int          @map("payment_days")
+  buyerReference String?          @map("buyer_reference")
+  paymentDays    Int              @map("payment_days")
   note           String?
-  archivedAt     DateTime?    @map("archived_at") @db.Timestamptz(6)
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  organization   Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  archivedAt     DateTime?        @map("archived_at") @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invoices       BillingInvoice[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
   @@map("billing_customers")
+}
+
+enum BillingInvoiceKind {
+  invoice
+  credit_note
+
+  @@map("billing_invoice_kind")
+}
+
+enum BillingInvoiceStatus {
+  draft
+  issued
+
+  @@map("billing_invoice_status")
+}
+
+/// An invoice or credit note (docs/modules/billing.md, ADR 0102). Once issued, a trigger refuses any change but `creditedGross`.
+model BillingInvoice {
+  id              String               @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId        String               @map("tenant_id") @db.Uuid
+  kind            BillingInvoiceKind   @default(invoice)
+  status          BillingInvoiceStatus @default(draft)
+  /// Series billing.invoice or billing.creditNote; null on drafts.
+  number          String?
+  customerId      String               @map("customer_id") @db.Uuid
+  /// The invoice a credit note corrects.
+  correctsId      String?              @map("corrects_id") @db.Uuid
+  language        String
+  currency        String
+  serviceFrom     DateTime?            @map("service_from") @db.Date
+  serviceTo       DateTime?            @map("service_to") @db.Date
+  issueDate       DateTime?            @map("issue_date") @db.Date
+  dueDate         DateTime?            @map("due_date") @db.Date
+  /// On a credit note: the reason.
+  note            String?
+  smallBusiness   Boolean              @default(false) @map("small_business")
+  net             Decimal              @default(0) @db.Decimal(16, 2)
+  vat             Decimal              @default(0) @db.Decimal(16, 2)
+  gross           Decimal              @default(0) @db.Decimal(16, 2)
+  vatBreakdown    Json                 @default("[]") @map("vat_breakdown")
+  /// Of an invoice: the gross of its credit notes.
+  creditedGross   Decimal              @default(0) @map("credited_gross") @db.Decimal(16, 2)
+  /// Copies made when issued.
+  seller          Json?
+  buyer           Json?
+  createdByUserId String               @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization    Organization         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customer        BillingCustomer      @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  corrects        BillingInvoice?      @relation("BillingInvoiceCorrects", fields: [tenantId, correctsId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  corrections     BillingInvoice[]     @relation("BillingInvoiceCorrects")
+  lines           BillingInvoiceLine[]
+  file            BillingInvoiceFile?
+  sends           BillingInvoiceSend[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, customerId])
+  @@index([tenantId, correctsId])
+  @@map("billing_invoices")
+}
+
+model BillingInvoiceLine {
+  id             String               @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId       String               @map("tenant_id") @db.Uuid
+  invoiceId      String               @map("invoice_id") @db.Uuid
+  /// On a credit note: the invoice's line.
+  correctsLineId String?              @map("corrects_line_id") @db.Uuid
+  position       Int
+  description    String
+  quantity       Decimal              @db.Decimal(12, 3)
+  unit           String
+  unitPrice      Decimal              @map("unit_price") @db.Decimal(12, 2)
+  taxRate        Decimal              @map("tax_rate") @db.Decimal(5, 2)
+  net            Decimal              @db.Decimal(16, 2)
+  organization   Organization         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invoice        BillingInvoice       @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  corrects       BillingInvoiceLine?  @relation("BillingInvoiceLineCorrects", fields: [tenantId, correctsLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  correctedBy    BillingInvoiceLine[] @relation("BillingInvoiceLineCorrects")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, invoiceId, position])
+  @@index([tenantId, correctsLineId])
+  @@map("billing_invoice_lines")
+}
+
+/// The PDF of an issued invoice; append-only.
+model BillingInvoiceFile {
+  id           String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  invoiceId    String         @map("invoice_id") @db.Uuid
+  data         Bytes
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization Organization   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invoice      BillingInvoice @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, invoiceId])
+  @@map("billing_invoice_files")
+}
+
+/// An email of an invoice: asked for, and sent.
+model BillingInvoiceSend {
+  id                String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId          String         @map("tenant_id") @db.Uuid
+  invoiceId         String         @map("invoice_id") @db.Uuid
+  email             String
+  requestedByUserId String         @map("requested_by_user_id") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt            DateTime?      @map("sent_at") @db.Timestamptz(6)
+  organization      Organization   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invoice           BillingInvoice @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, invoiceId])
+  @@map("billing_invoice_sends")
 }
 
 /// A sales order: stock items for a customer, leaving from one warehouse (ADR 0044). Numbered (SO-…, ADR 0012).

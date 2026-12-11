@@ -1,5 +1,5 @@
-import { BillingCustomersPage } from '../../../components/billing/customers-page';
+import { InvoicesPage } from '../../../components/billing/invoices-page';
 
 export default function Page() {
-  return <BillingCustomersPage />;
+  return <InvoicesPage />;
 }

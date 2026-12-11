@@ -83,6 +83,10 @@ describe('TENANT_MODELS', () => {
     expect([...TENANT_MODELS].sort()).toEqual([
       'AuditLog',
       'BillingCustomer',
+      'BillingInvoice',
+      'BillingInvoiceFile',
+      'BillingInvoiceLine',
+      'BillingInvoiceSend',
       'Bom',
       'BomLine',
       'Brand',
