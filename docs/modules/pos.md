@@ -497,7 +497,15 @@ table's own. **Schema version 2** (ADR 0073 amendment 2026-12-09): `schemaVersio
 degrees 0–359 clockwise around the centre; 360 is stored as 0). The box stays unrotated; the rotated item must lie
 inside the room. A layout without `schemaVersion` is version 1 and may not carry `rotation`. Layouts are stored and
 served as sent, never rewritten; readers take `rotation ?? 0`. The designer sets version 2 when an angle is first set.
-Chairs are drawn from each table's seats and shape, never stored (`apps/web/lib/pos/chairs.ts`); the designer hints at
+**Schema version 3** (ADR 0073 amendment 2026-12-11, D1): a table may carry `seatSides` (counts for top, right, bottom,
+left in the table's own frame; absent = Auto; not on round tables), `update` (changed name, seats, shape, covers or
+booking mode, with the values the draft started from) and, in `create`, the booking mode and covers. With `seatSides`,
+the seats are their sum (checked where the layout carries both, and min ≤ max). Versions 1 and 2 load unchanged. D1-0
+only reads version 3; the designer writes it from D1.
+Chairs are drawn, never stored (`apps/web/lib/pos/chairs.ts`): from `seatSides`, or in Auto from the seats and shape
+(long sides first at a comfortable spacing, then the ends, then closer). `seatingOf(layout)` finds the sides that touch
+another table, a wall or bar, or the room's edge (an 8-unit gap, at the items' angles); those get no chairs. In Auto
+the seats move to the free sides; round tables lose the chairs that face a blocked side. The designer still hints at
 tables whose chairs touch another table or a wall, without blocking.
 
 **Generator** (`generateFloorPlan`): room in metres (2–60), tables in all, seats and shape of new tables. Even rows with at least 1.2 m
@@ -518,7 +526,8 @@ caller has seen (0 = none). Publishing creates the plan's new tables, writes a v
 live, or does nothing at all; publishing the live version writes nothing.
 
 Errors: `pos.floor_plan_changed` (409, a newer version exists), `pos.floor_plan_table_invalid` (409, saving a table that is
-not in the area or out of service), `pos.floor_plan_not_found` (404), `pos.table_name_taken` (409, publishing). Audit:
+not in the area or out of service), `pos.floor_plan_not_found` (404), `pos.table_name_taken` (409, publishing),
+`pos.floor_plan_newer` (409, D1-0 only: saving or publishing a version 3 plan with table changes, which D1 applies). Audit:
 `pos.floor_plan.saved`, `.restored`, `.published` (entity `floor_plan`, counts only).
 
 **Web.** `/tables/plan/<areaId>`: the designer (from 1024 px, smaller screens look only). `/tables`: an area with a live plan

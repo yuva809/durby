@@ -114,6 +114,7 @@ export const POS_ERROR_CODES = [
   'pos.area_not_empty',
   'pos.floor_plan_not_found',
   'pos.floor_plan_changed',
+  'pos.floor_plan_newer',
   'pos.floor_plan_table_invalid',
   'pos.menu_not_found',
   'pos.ticket_not_found',

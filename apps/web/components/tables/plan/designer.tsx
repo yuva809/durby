@@ -33,7 +33,7 @@ import {
   withExisting,
   withoutGone,
 } from '../../../lib/pos/plan-editor';
-import { chairsFor, crowdedTables } from '../../../lib/pos/chairs';
+import { chairsFor, crowdedTables, seatingOf } from '../../../lib/pos/chairs';
 import { useActionKey } from '../../../lib/use-action-key';
 import { Field } from '../../form-dialog';
 import { Button } from '../../ui/button';
@@ -88,6 +88,7 @@ export function PlanPicture({
               rotation: item.rotation,
               seats: look.seats,
               chairs: true,
+              seating: seatingOf(layout).get(item.key),
               chairTone: 'text-muted-foreground/40',
             }}
           >
@@ -200,9 +201,13 @@ export function Designer({
   // Chairs that touch: a soft hint (Feature C). Memoised on the layout and the tables, not on each render.
   const crowdedKeys = useMemo(() => {
     const seats = new Map(allTables.map((x) => [x.id, x]));
+    // The chairs as drawn (D1-0): none on sides that touch something, so only chairs that are there count.
+    const seating = seatingOf(layout);
     return crowdedTables(layout, (item) => {
       const look = (item.tableId ? seats.get(item.tableId) : undefined) ?? item.create;
-      return look ? chairsFor(look.shape, look.seats, item.width, item.height) : [];
+      return look
+        ? chairsFor(look.shape, look.seats, item.width, item.height, seating.get(item.key))
+        : [];
     });
   }, [layout, allTables]);
   const crowded = [...crowdedKeys].map(nameOf);

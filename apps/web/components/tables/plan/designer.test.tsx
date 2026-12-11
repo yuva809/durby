@@ -627,10 +627,11 @@ describe('floor plan designer', () => {
       await userEvent.click(button('Put T2 on the plan'));
       const x = screen.getByLabelText('From the left');
       await userEvent.clear(x);
-      await userEvent.type(x, '190{Enter}');
+      // Below T1, 23 units apart: each side's chairs stand 13 out, so they meet; the sides are not blocked (21).
+      await userEvent.type(x, '100{Enter}');
       const y = screen.getByLabelText('From the top');
       await userEvent.clear(y);
-      await userEvent.type(y, '100{Enter}');
+      await userEvent.type(y, '203{Enter}');
       expect(screen.queryByTestId('plan-overlaps')).toBeNull();
       expect(screen.getByTestId('plan-crowded').textContent).toBe(
         'Chairs are tight at: T1, T2. You can still save.',

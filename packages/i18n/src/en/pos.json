@@ -36,6 +36,7 @@
   "pos.errors.locationNotFound": "This location doesn't exist.",
   "pos.errors.floorPlanNotFound": "This floor plan version does not exist.",
   "pos.errors.floorPlanChanged": "Someone else saved this floor plan in the meantime.",
+  "pos.errors.floorPlanNewer": "This floor plan has table changes from a newer version of the app. Reload the page and try again.",
   "pos.errors.floorPlanTableInvalid": "A table on the plan is no longer in this area or out of service.",
   "pos.errors.tableNameTaken": "This location already has a table with this name.",
   "pos.permissions.tablesRead": "View tables",

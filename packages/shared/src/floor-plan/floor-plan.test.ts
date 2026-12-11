@@ -8,8 +8,11 @@ import {
   intoRoom,
   overlap,
   overlappingTables,
+  coversWarning,
+  FLOOR_PLAN_SCHEMA_VERSION,
   roomFromMetres,
   rotatedBounds,
+  seatsOfSides,
   rotationOf,
   snap,
   snapItem,
@@ -349,7 +352,7 @@ describe('layout schema version 2: rotation (ADR 0073 amendment 2026-12-09)', ()
 
   it('refuses another schemaVersion', () => {
     expect(ok({ schemaVersion: 1, room, tables: [], pieces: [] })).toBe(false);
-    expect(ok({ schemaVersion: 3, room, tables: [], pieces: [] })).toBe(false);
+    expect(ok({ schemaVersion: 4, room, tables: [], pieces: [] })).toBe(false);
   });
 
   it('checks the rotated item against the room, not its unrotated box', () => {
@@ -452,5 +455,130 @@ describe('geometry at an angle (Feature C)', () => {
     const [topLeft] = corners(at(0, 0, 100, 40, 90));
     expect(topLeft!.x).toBeCloseTo(70);
     expect(topLeft!.y).toBeCloseTo(-30);
+  });
+});
+
+describe('layout schema version 3: tables set up in the plan (ADR 0073 amendment 2026-12-11)', () => {
+  const v3 = (tables: object[], pieces: object[] = []) => ({
+    schemaVersion: 3,
+    room,
+    tables,
+    pieces,
+  });
+  const sides = { top: 2, right: 0, bottom: 2, left: 0 };
+
+  it('still writes version 2: D1-0 only reads version 3', () => {
+    expect(FLOOR_PLAN_SCHEMA_VERSION).toBe(2);
+  });
+
+  it('reads versions 1 and 2 unchanged next to version 3', () => {
+    expect(ok({ room, tables: [table('a')], pieces: [] })).toBe(true);
+    expect(ok({ schemaVersion: 2, room, tables: [table('a', { rotation: 30 })], pieces: [] })).toBe(
+      true,
+    );
+    const parsed = floorPlanLayoutSchema.parse(
+      v3([table('a', { rotation: 30, seatSides: sides })]),
+    );
+    expect(parsed.schemaVersion).toBe(3);
+    expect(parsed.tables[0]!.seatSides).toEqual(sides);
+  });
+
+  it('keeps seatSides, update and booking fields to version 3', () => {
+    const v2 = (tables: object[]) => ({ schemaVersion: 2, room, tables, pieces: [] });
+    expect(ok(v2([table('a', { seatSides: sides })]))).toBe(false);
+    expect(ok(v2([table('a', { update: { to: { name: 'T9' }, from: { name: 'T1' } } })]))).toBe(
+      false,
+    );
+    expect(
+      ok(v2([table('a', { tableId: null, create: { ...fresh('T2').create, minParty: 2 } })])),
+    ).toBe(false);
+    expect(ok({ room, tables: [table('a', { seatSides: sides })], pieces: [] })).toBe(false);
+  });
+
+  it('takes an update of the table and its booking rule, with the values it started from', () => {
+    const update = {
+      to: { name: 'T9', seats: 6, bookingMode: 'staff_only', minParty: 2, maxParty: null },
+      from: { name: 'T1', seats: 4, bookingMode: 'all', minParty: 1, maxParty: 4 },
+    };
+    expect(floorPlanLayoutSchema.parse(v3([table('a', { update })])).tables[0]!.update).toEqual(
+      update,
+    );
+    // Nothing changed, or a change without where it started.
+    expect(ok(v3([table('a', { update: { to: {}, from: {} } })]))).toBe(false);
+    expect(ok(v3([table('a', { update: { to: { name: 'T9' }, from: {} } })]))).toBe(false);
+    // A new table has nothing to update.
+    expect(
+      ok(v3([table('a', { ...fresh('T2'), update: { to: { name: 'x' }, from: { name: 'y' } } })])),
+    ).toBe(false);
+    expect(ok(v3([table('a', { update: { to: { bookingMode: 'nobody' }, from: {} } })]))).toBe(
+      false,
+    );
+  });
+
+  it('takes the booking mode and covers of a new table', () => {
+    const create = { name: 'T2', seats: 4, shape: 'square', bookingMode: 'walk_in_only' };
+    expect(
+      floorPlanLayoutSchema.parse(
+        v3([table('a', { tableId: null, create: { ...create, minParty: 2, maxParty: 4 } })]),
+      ).tables[0]!.create,
+    ).toEqual({ ...create, minParty: 2, maxParty: 4 });
+  });
+
+  it('refuses min covers above max covers', () => {
+    const create = { name: 'T2', seats: 4, shape: 'square', minParty: 5, maxParty: 4 };
+    expect(ok(v3([table('a', { tableId: null, create })]))).toBe(false);
+    const update = { to: { minParty: 5 }, from: { minParty: 1 } };
+    expect(ok(v3([table('a', { update: { ...update, to: { minParty: 5, maxParty: 4 } } })]))).toBe(
+      false,
+    );
+  });
+
+  it('takes 0 to the most seats per side, at least one seat in all, and no sides on round tables', () => {
+    expect(ok(v3([table('a', { seatSides: { top: 1, right: 0, bottom: 0, left: 0 } })]))).toBe(
+      true,
+    );
+    expect(ok(v3([table('a', { seatSides: { top: 0, right: 0, bottom: 0, left: 0 } })]))).toBe(
+      false,
+    );
+    expect(ok(v3([table('a', { seatSides: { top: -1, right: 0, bottom: 2, left: 0 } })]))).toBe(
+      false,
+    );
+    expect(ok(v3([table('a', { seatSides: { top: 2, bottom: 2 } })]))).toBe(false);
+    const round = { name: 'R1', seats: 4, shape: 'round' };
+    expect(ok(v3([table('a', { tableId: null, create: round, seatSides: sides })]))).toBe(false);
+    expect(
+      ok(
+        v3([
+          table('a', {
+            seatSides: sides,
+            update: { to: { shape: 'round' }, from: { shape: 'square' } },
+          }),
+        ]),
+      ),
+    ).toBe(false);
+  });
+
+  it('one capacity rule: with fixed sides the seats are their sum, where the layout carries both', () => {
+    expect(seatsOfSides(sides)).toBe(4);
+    expect(seatsOfSides({ top: 3, right: 1, bottom: 3, left: 1 })).toBe(8);
+    const create = (seats: number) => ({ name: 'T2', seats, shape: 'long' });
+    expect(ok(v3([table('a', { tableId: null, create: create(4), seatSides: sides })]))).toBe(true);
+    expect(ok(v3([table('a', { tableId: null, create: create(5), seatSides: sides })]))).toBe(
+      false,
+    );
+    const update = (seats: number) => ({ to: { seats }, from: { seats: 2 } });
+    expect(ok(v3([table('a', { seatSides: sides, update: update(4) })]))).toBe(true);
+    expect(ok(v3([table('a', { seatSides: sides, update: update(6) })]))).toBe(false);
+    // Auto (no sides): any seats.
+    expect(ok(v3([table('a', { tableId: null, create: create(7) })]))).toBe(true);
+  });
+
+  it('warns, without refusing, when max covers is above the seats', () => {
+    expect(coversWarning({ seats: 4, minParty: 1, maxParty: null })).toBeNull();
+    expect(coversWarning({ seats: 4, minParty: 2, maxParty: 4 })).toBeNull();
+    expect(coversWarning({ seats: 4, minParty: 1, maxParty: 6 })).toBe('above_seats');
+    expect(coversWarning({ seats: 4, minParty: 5, maxParty: null })).toBe('above_seats');
+    const create = { name: 'T2', seats: 4, shape: 'square', maxParty: 6 };
+    expect(ok(v3([table('a', { tableId: null, create })]))).toBe(true);
   });
 });
