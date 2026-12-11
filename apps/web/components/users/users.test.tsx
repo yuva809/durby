@@ -97,6 +97,7 @@ describe('nav for Owner, Manager and Staff', () => {
       'locations',
       'general',
       'numbering',
+      'devices',
       'labels',
       'plan',
     ]);
@@ -105,6 +106,7 @@ describe('nav for Owner, Manager and Staff', () => {
       'locations',
       'general',
       'numbering',
+      'devices',
       'plan',
     ]);
     expect(settingsItems('staff')).toEqual([

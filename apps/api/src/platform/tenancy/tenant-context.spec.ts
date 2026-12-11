@@ -85,6 +85,7 @@ describe('TENANT_MODELS', () => {
       'Bom',
       'BomLine',
       'Brand',
+      'Device',
       'DiningArea',
       'DiningTable',
       'FiscalClosing',

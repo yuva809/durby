@@ -76,6 +76,7 @@ describe('roles API', () => {
       'platform.users.invite',
       'platform.roles.read',
       'platform.settings.read',
+      'platform.devices.read',
       'platform.feedback.send',
       'catalog.products.read',
       'catalog.availability.edit',

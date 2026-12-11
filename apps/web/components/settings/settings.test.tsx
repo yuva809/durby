@@ -720,6 +720,7 @@ describe('SettingsTabs', () => {
       'locations',
       'general',
       'numbering',
+      'devices',
       'labels',
       'plan',
     ]);

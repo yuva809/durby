@@ -147,6 +147,7 @@ model Organization {
   productCategoryImages        ProductCategoryImage[]
   priceRules                   PriceRule[]
   soldOutMarks                 SoldOutMark[]
+  devices                      Device[]
   posPrinterCommands           PosPrinterCommand[]
   posPrinters                  PosPrinter[]
   posPrintJobs                 PosPrintJob[]
@@ -318,6 +319,8 @@ enum RefreshTokenRevokeReason {
   password_reset
   /// A sibling issued from the same parent was used (ADR 0006 amendment: lost responses).
   superseded
+  /// Somebody signed its device out (ADR 0100).
+  device_signed_out
 
   @@map("refresh_token_revoke_reason")
 }
@@ -337,6 +340,8 @@ model RefreshToken {
   usedAt          DateTime?                 @map("used_at") @db.Timestamptz(6)
   revokedAt       DateTime?                 @map("revoked_at") @db.Timestamptz(6)
   revokedReason   RefreshTokenRevokeReason? @map("revoked_reason")
+  /// sha256 of the device cookie of the sign-in (ADR 0100), the same for the whole family once known.
+  deviceKeyHash   String?                   @map("device_key_hash")
   createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   user            User                      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   organization    Organization?             @relation(fields: [organizationId], references: [id], onDelete: SetNull, onUpdate: Restrict)
@@ -347,7 +352,30 @@ model RefreshToken {
   @@index([familyId])
   @@index([userId])
   @@index([parentId])
+  @@index([deviceKeyHash])
   @@map("refresh_tokens")
+}
+
+/// A browser or app somebody signed in on (ADR 0100), once per organization. Deleted after 90 days without use.
+model Device {
+  id           String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  /// sha256 of the device cookie.
+  keyHash      String       @map("key_hash")
+  name         String?
+  /// A DEVICE_BROWSERS key.
+  browser      String
+  /// A DEVICE_SYSTEMS key.
+  system       String
+  lastUserId   String       @map("last_user_id") @db.Uuid
+  lastSeenAt   DateTime     @map("last_seen_at") @db.Timestamptz(6)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, keyHash])
+  @@index([tenantId, lastSeenAt])
+  @@map("devices")
 }
 
 /// User ↔ organization with a role and optional location scope. Tenant table (RLS).

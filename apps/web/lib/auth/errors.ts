@@ -9,6 +9,7 @@ import type {
   InventoryErrorCode,
   InvitationErrorCode,
   LabelErrorCode,
+  DeviceErrorCode,
   LocationErrorCode,
   NotificationErrorCode,
   NumberingErrorCode,
@@ -42,6 +43,7 @@ export type ApiErrorCode =
   | DataImportErrorCode
   | InventoryErrorCode
   | OrdersErrorCode
+  | DeviceErrorCode
   | LocationErrorCode
   | PosErrorCode
   | ReportsErrorCode
@@ -116,6 +118,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'audit.cursor_invalid': 'platform.errors.auditCursorInvalid',
   'locations.name_taken': 'platform.errors.locationsNameTaken',
   'locations.in_use': 'platform.errors.locationsInUse',
+  'devices.not_found': 'platform.errors.deviceNotFound',
   'inventory.warehouse_not_found': 'inventory.errors.warehouseNotFound',
   'inventory.location_not_found': 'inventory.errors.locationNotFound',
   'inventory.item_not_found': 'inventory.errors.itemNotFound',

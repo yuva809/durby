@@ -55,6 +55,8 @@ A key that is useless without another module's feature names it (`needs`): Manag
 | `platform.settings.manage`     | location     | set and remove setting values (1.6, ADR 0010)                                        |
 | `platform.labels.manage`       | organization | label overrides (1.7)                                                                |
 | `platform.audit.read`          | organization | audit log (1.4)                                                                      |
+| `platform.devices.read`        | organization | list the devices people sign in on (ADR 0100)                                        |
+| `platform.devices.edit`        | organization | rename devices and sign them out (ADR 0100)                                          |
 | `catalog.products.read`        | location     | list categories and products ([catalog](../modules/catalog.md))                      |
 | `catalog.products.manage`      | organization | create, edit, archive categories and products                                        |
 | `pos.tables.read`              | location     | list a location's tables ([pos](../modules/pos.md))                                  |

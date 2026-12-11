@@ -34,6 +34,22 @@ export function clearRefreshCookieOptions(config: CookieConfig): CookieOptions {
   return baseOptions(config);
 }
 
+/** The longest a browser keeps a cookie. */
+const DEVICE_COOKIE_MS = 400 * 24 * 60 * 60 * 1000;
+
+/** Recognizes the browser (ADR 0100); grants nothing. One for all its accounts. */
+export function deviceCookieName(config: CookieConfig): string {
+  return config.COOKIE_SECURE ? '__Secure-durby_device' : 'durby_device';
+}
+
+export function deviceCookieOptions(config: CookieConfig): CookieOptions {
+  return { ...baseOptions(config), maxAge: DEVICE_COOKIE_MS };
+}
+
+/** The device cookie's value if it is one of ours. */
+export const isDeviceKey = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
+
 function baseOptions(config: CookieConfig): CookieOptions {
   return {
     httpOnly: true,

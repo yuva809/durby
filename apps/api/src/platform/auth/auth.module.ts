@@ -7,6 +7,7 @@ import { AuthMailer } from './auth-mailer';
 import { Authenticator } from './authenticator';
 import { AuthRateLimits } from './auth-rate-limits';
 import { Clock } from './clock';
+import { DeviceRegistry } from './device-registry';
 import { LockoutService } from './lockout.service';
 import { MembershipLookup } from './membership-lookup';
 import { OriginGuard } from './origin.guard';
@@ -34,6 +35,7 @@ import { UserDirectory } from './user-directory';
     Authenticator,
     AuthRateLimits,
     Clock,
+    DeviceRegistry,
     LockoutService,
     MembershipLookup,
     OriginGuard,
@@ -54,6 +56,7 @@ import { UserDirectory } from './user-directory';
     AuthRateLimits,
     Authenticator,
     Clock,
+    DeviceRegistry,
     LockoutService,
     OriginGuard,
     PasswordHasher,
