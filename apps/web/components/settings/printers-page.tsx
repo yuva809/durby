@@ -164,6 +164,17 @@ function PrinterSettingsView({ locations }: { locations: LocationSummary[] }) {
           )}
         </Loaded>
       )}
+      {/* Tickets from the ordering device (ADR 0104): while offline for now; choosing "always" comes in its own step. */}
+      {locations.length > 0 && (
+        <section className="flex flex-col gap-1 text-sm" data-testid="printers-from-device">
+          <h2 className="font-semibold">
+            {t('platform.settings.posTicketsFromOrderingDevice.name')}
+          </h2>
+          <p className="max-w-2xl text-muted-foreground">
+            {t('platform.settings.posTicketsFromOrderingDevice.description')}
+          </p>
+        </section>
+      )}
     </div>
   );
 }

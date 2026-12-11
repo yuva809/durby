@@ -33,6 +33,10 @@ image wider than `--paper-dots` as `wider_than_paper`, so a wrong byte in the ap
 | `disconnect` | Resets the connection after `--disconnect-after` bytes   | `print.printer_disconnected` |
 | `stall`      | Accepts, then stops reading: the write hangs             | `print.printer_timeout`      |
 
+**One job at a time** (`--one-at-a-time`, option `oneJobAtATime`), with any mode: while a job's connection is open,
+other connections are refused, as most receipt printers do. A second device then gets `print.printer_unreachable` and
+retries (ADR 0104, `test/two-devices.test.ts`).
+
 Not modes, because no printer is needed for them:
 
 - **Unreachable** (`print.printer_unreachable`): stop the virtual printer, or use a port nothing listens on.

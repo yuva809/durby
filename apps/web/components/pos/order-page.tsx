@@ -56,6 +56,7 @@ import { newIdempotencyKey } from '../../lib/idempotency';
 import { useOffline } from '../../lib/offline/connection';
 import { keepLast, lastGood } from '../../lib/offline/last-good';
 import type { TillTable } from '../../lib/offline/till-store';
+import { printFromDevice } from '../../lib/offline/print-from-device';
 import { deliver, orderQueue, ownerOf } from '../../lib/offline/queue';
 import type { QueuedOrder } from '../../lib/offline/queue-db';
 import { useOrderQueue, useOwnerKey } from '../../lib/offline/use-order-queue';
@@ -87,6 +88,7 @@ import { nativePrinter, type NativePrintOutcome } from '../../lib/print/native';
 import { queueBillPrintJob } from '../../lib/pos/print-jobs';
 import { createBill, loadCheck } from '../../lib/pos/bills';
 import { loadReceipt } from '../../lib/fiscal/api';
+import { loadTicketPrinting } from '../../lib/pos/ticket-printing';
 import { deviceBillPrinter, setDeviceBillPrinter } from '../../lib/print/device-printer';
 import { nativePrintMessage, printBillNatively } from '../../lib/print/native-bill';
 import type { Api, Result } from '../../lib/api-call';
@@ -324,6 +326,12 @@ function TableOrder({
   const [layout] = useResource(access.canPrintBill ? locationId : null, () =>
     loadBillLayout(store, locationId!),
   );
+  // The location's ticket printers, kept on the device so it prints tickets itself without a connection (ADR 0104).
+  useEffect(() => {
+    if (locationId && access.canTake && nativePrinter()) {
+      void loadTicketPrinting(store, ownerKey, locationId).catch(() => undefined);
+    }
+  }, [store, ownerKey, locationId, access.canTake]);
   // Orders of this table that went out in the background, and a connection that came back: show the new state.
   const { arrivals } = useOrderQueue();
   const arrived = arrivals.filter((a) => a.tableId === tableId).length;
@@ -584,12 +592,14 @@ function TableOrder({
     const queue = orderQueue();
     const owner = ownerOf(session);
     if (queue && owner && view.status === 'ready') {
+      const id = newIdempotencyKey();
       const delivery = await queue.sendNow(
         {
-          id: newIdempotencyKey(),
+          id,
           ...owner,
           tableId,
           tableName: view.data.table.name,
+          locationId: view.data.table.locationId,
           body,
           lines: cart,
           total: cartTotal,
@@ -597,7 +607,14 @@ function TableOrder({
         (order) => deliver(store, order),
         () => ownerOf(store.get()),
       );
-      if (delivery?.kind === 'waiting') return 'saved';
+      if (delivery?.kind === 'waiting') {
+        // The api surely didn't get it: this device prints its tickets on the station printers (ADR 0104). When it
+        // may have got it, the waiter decides (Print tickets here), since the till may print them as well.
+        if (delivery.unreached) {
+          void printFromDevice(queue, id, cart, view.data.table.locationId, ownerKey);
+        }
+        return 'saved';
+      }
       if (delivery?.kind === 'refused') return { ok: false, code: delivery.code };
       if (delivery?.kind === 'sent') {
         if (!delivery.response) reload();

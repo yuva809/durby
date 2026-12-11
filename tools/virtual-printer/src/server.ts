@@ -17,6 +17,11 @@ export interface VirtualPrinterOptions {
   outDir?: string;
   /** disconnect mode: drop the connection once this many bytes arrived. */
   disconnectAfterBytes?: number;
+  /**
+   * Like most LAN receipt printers: while one job's connection is open, others are refused (the app answers
+   * `print.printer_unreachable`). For two devices printing on one printer at the same time (ADR 0104).
+   */
+  oneJobAtATime?: boolean;
   onJob?: (job: Job) => void;
 }
 
@@ -52,8 +57,26 @@ export async function startVirtualPrinter(
 
   if (options.outDir) mkdirSync(options.outDir, { recursive: true });
 
+  const host = options.host ?? '127.0.0.1';
+  let listening = false;
+  let closing = false;
+  const listen = (port: number) =>
+    new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        server.off('error', reject);
+        listening = true;
+        resolve();
+      });
+    });
+
   const server = createServer((socket) => {
     sockets.add(socket);
+    // Busy: stop accepting until this job's connection closes, so another sender is refused.
+    if (options.oneJobAtATime && listening) {
+      listening = false;
+      server.close();
+    }
     const id = nextId++;
     const received: Buffer[] = [];
     let size = 0;
@@ -92,13 +115,13 @@ export async function startVirtualPrinter(
       jobs.push(job);
       options.onJob?.(job);
       waiting.shift()?.(job);
+      if (options.oneJobAtATime && !listening && !closing && sockets.size === 0) {
+        void listen(port).catch(() => undefined);
+      }
     });
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(options.port ?? 9100, options.host ?? '127.0.0.1', () => resolve());
-  });
+  await listen(options.port ?? 9100);
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
 
@@ -108,7 +131,9 @@ export async function startVirtualPrinter(
     nextJob: () => new Promise((resolve) => waiting.push(resolve)),
     close: () =>
       new Promise((resolve) => {
+        closing = true;
         sockets.forEach((s) => s.destroy());
+        // Already not listening while a job printed (one job at a time): the callback still comes, with an error.
         server.close(() => resolve());
       }),
   };

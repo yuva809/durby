@@ -127,6 +127,12 @@ export const posErrors = {
       'pos.printer_required',
       'A test print needs the printer it is for.',
     ),
+  devicePrintInvalid: () =>
+    new ApiError(
+      HttpStatus.BAD_REQUEST,
+      'pos.device_print_invalid',
+      'A printer the order was printed on is not one of this location.',
+    ),
   printJobNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'pos.print_job_not_found', 'Print job not found.'),
   printJobNotClaimed: () =>

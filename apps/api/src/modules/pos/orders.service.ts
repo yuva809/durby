@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  type DevicePrints,
   type FloorQuery,
   type FloorTable,
   type KitchenTicket,
@@ -42,7 +43,7 @@ import { billedByLine, remainingOf, unbilledGross, unbilledOf } from './billing'
 import { activeDiscounts } from './discounts.service';
 import { lineTotal, orderTotals } from './order-totals';
 import { isUniqueViolation, posErrors } from './pos-errors';
-import { PrintJobsService } from './print-jobs.service';
+import { PrintJobsService, type TicketSync } from './print-jobs.service';
 import { currentOrderByTicket, ticketIdsOf } from './ticket-placements';
 import { LATEST_STATUS, statusOf } from './ticket-status';
 
@@ -55,6 +56,12 @@ const STATION_ORDER: readonly PrepStation[] = PREP_STATIONS;
 interface TicketOrigin {
   sendId?: string;
   transferred?: boolean;
+}
+
+/** An order that waited on the device (ADR 0104): per station the printers it printed on, and when it was taken. */
+interface OrderSync {
+  printed: Map<PrepStation, DevicePrints[number]['printers']>;
+  takenAt: Date | null;
 }
 
 interface TicketLine {
@@ -266,6 +273,7 @@ export class OrdersService {
           table.locationId,
         );
         const processing = await this.processing(table.locationId, tx);
+        const sync = await this.syncOf(tx, body, table.locationId);
         let orderId = await this.lockOpenOrder(tx, tableId);
         // `covers` counts only when this send opens the order. On an open order it is ignored: a
         // till may hold a value from before another waiter opened the table, and changes go
@@ -326,6 +334,7 @@ export class OrdersService {
               },
             };
           }),
+          sync,
         );
         const response = await this.response(tx, orderId, ticketIds);
         await this.idempotency.completeInTransaction(tx, response);
@@ -680,6 +689,29 @@ export class OrdersService {
     });
   }
 
+  /**
+   * What an order that waited on the device tells (ADR 0104): when it was taken, and per station the printers the
+   * device printed its ticket on. Every printer must be one of the table's location (archived or switched off is fine:
+   * it printed); otherwise the order is refused before anything is written. Undefined for an order sent at once.
+   */
+  private async syncOf(
+    tx: TenantTransactionClient,
+    body: SendTicketRequest,
+    locationId: string,
+  ): Promise<OrderSync | undefined> {
+    if (!body.takenAt && !body.devicePrints) return undefined;
+    const printed = new Map(
+      (body.devicePrints ?? []).map((entry) => [entry.station, entry.printers] as const),
+    );
+    const ids = [...new Set([...printed.values()].flat().map((p) => p.printerId))];
+    if (ids.length > 0) {
+      const found = await tx.posPrinter.count({ where: { id: { in: ids }, locationId } });
+      if (found !== ids.length) throw posErrors.devicePrintInvalid();
+    }
+    const takenAt = body.takenAt ? new Date(body.takenAt) : null;
+    return { printed, takenAt };
+  }
+
   /** The table, if it exists here and the caller may read orders at its location. */
   private async readableTable(tableId: string) {
     const table = await this.db.diningTable.findUnique({
@@ -823,6 +855,8 @@ export class OrdersService {
     kind: 'order' | 'void',
     origin: TicketOrigin,
     lines: { station: PrepStation; direct: boolean; line: TicketLine }[],
+    /** An order that waited on the device (ADR 0104). */
+    sync?: OrderSync,
   ): Promise<string[]> {
     const ids: string[] = [];
     for (const station of STATION_ORDER) {
@@ -832,7 +866,14 @@ export class OrdersService {
           .map((l) => l.line);
         if (group.length > 0) {
           ids.push(
-            await this.writeTicket(tx, orderId, kind, { station, direct, ...origin }, group),
+            await this.writeTicket(
+              tx,
+              orderId,
+              kind,
+              { station, direct, ...origin },
+              group,
+              sync && { printed: sync.printed.get(station) ?? [], takenAt: sync.takenAt },
+            ),
           );
         }
       }
@@ -847,6 +888,7 @@ export class OrdersService {
     kind: 'order' | 'void',
     { station, direct, ...origin }: { station: PrepStation; direct: boolean } & TicketOrigin,
     lines: TicketLine[],
+    sync?: TicketSync,
   ): Promise<string> {
     const { tenantId, userId } = this.tenantContext.require();
     const last = await tx.posKitchenTicket.aggregate({
@@ -901,7 +943,7 @@ export class OrdersService {
     });
     // On paper at the station's printers (ADR 0033); a ticket straight to the bill prints nowhere.
     if (!direct) {
-      await this.printJobs.queueTicket(tx, { id: ticket.id, orderId, locationId, station });
+      await this.printJobs.queueTicket(tx, { id: ticket.id, orderId, locationId, station }, sync);
     }
     return ticket.id;
   }

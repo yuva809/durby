@@ -1,6 +1,7 @@
 # ADR 0033: Printers as a list, a print queue for the till, and in-app updates
 
-- Status: accepted (2026-11-08)
+- Status: accepted (2026-11-08); decision 13 amended by [ADR 0104](0104-tickets-from-the-ordering-device.md): any device
+  with the app prints the tickets of its own orders while the api can't be reached
 - Date: 2026-11-08
 - Step: Android app version 1.1 (docs/modules/android-app.md). Builds on [ADR 0032](0032-android-app-lan-printing.md);
   touches [ADR 0025](0025-bill-layout-and-stations.md) (stations), [ADR 0031](0031-direct-to-bill.md) (processing

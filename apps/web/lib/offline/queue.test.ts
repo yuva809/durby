@@ -1,7 +1,9 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { indexedDbQueue, type QueueDb, type QueuedOrder } from './queue-db';
-import { deliver, type Delivery, OrderQueue, type Owner, STALE_AFTER_MS } from './queue';
+import { reportAnswered, reportUnreachable } from './connection';
+import type { DevicePrint } from './device-tickets';
+import { bodyOf, deliver, type Delivery, OrderQueue, type Owner, STALE_AFTER_MS } from './queue';
 
 /** docs/modules/pos.md → Offline orders (ADR 0098). */
 
@@ -204,7 +206,7 @@ describe('deliver', () => {
 
   it('keeps waiting without a connection and while the first try still runs', async () => {
     const broken = { apiFetch: () => Promise.reject(new TypeError('failed')) };
-    expect(await deliver(broken, queued)).toEqual(DOWN);
+    expect(await deliver(broken, queued)).toMatchObject(DOWN);
     const running = answer(409, { code: 'idempotency.request_in_progress', message: 'x' });
     expect(await deliver(running.store, queued)).toEqual({ kind: 'waiting', down: false });
   });
@@ -216,5 +218,112 @@ describe('deliver', () => {
       code: 'pos.product_sold_out',
     });
     expect((await deliver(answer(422).store, queued)).kind).toBe('refused');
+  });
+});
+
+/** ADR 0104: tickets this device prints itself while the api can't be reached. */
+describe('device prints', () => {
+  const printing = (state: 'due' | 'printing' | 'sent' | 'unsure' | 'failed'): DevicePrint => ({
+    tickets: [
+      {
+        station: 'kitchen',
+        printers: [{ printerId: 'p1', name: 'Kitchen', state, code: null }],
+      },
+    ],
+    printers: [],
+    ticketText: null,
+  });
+  const base = {
+    ...order('key-1'),
+    savedAt: Date.parse('2026-12-11T18:00:00.000Z'),
+    tried: true,
+    refused: null,
+    confirmed: false,
+  };
+
+  it('sends the first try as the plain order, later tries with when it was taken and what printed', () => {
+    expect(bodyOf({ ...base, devicePrint: printing('sent') })).toBe(base.body);
+    expect(bodyOf({ ...base, waited: true, devicePrint: printing('sent') })).toEqual({
+      lines: [],
+      takenAt: '2026-12-11T18:00:00.000Z',
+      devicePrints: [{ station: 'kitchen', printers: [{ printerId: 'p1', outcome: 'sent' }] }],
+    });
+    // Not printed: not named, so the api queues that printer's job.
+    expect(bodyOf({ ...base, waited: true, devicePrint: printing('failed') })).toEqual({
+      lines: [],
+      takenAt: '2026-12-11T18:00:00.000Z',
+    });
+    expect(bodyOf({ ...base, waited: true, devicePrint: printing('unsure') }).devicePrints).toEqual(
+      [{ station: 'kitchen', printers: [{ printerId: 'p1', outcome: 'unsure' }] }],
+    );
+  });
+
+  it('replays the plain order when the api already has the key from an unanswered try', async () => {
+    const bodies: unknown[] = [];
+    const apiFetch = vi.fn((_path: string, init?: RequestInit) => {
+      const body: unknown = JSON.parse(init?.body as string);
+      bodies.push(body);
+      return Promise.resolve(
+        bodies.length === 1
+          ? Response.json({ code: 'idempotency.key_reused', message: 'x' }, { status: 422 })
+          : Response.json({}, { status: 201 }),
+      );
+    });
+    const delivery = await deliver(
+      { apiFetch },
+      { ...base, waited: true, devicePrint: printing('sent') },
+    );
+    expect(delivery.kind).toBe('sent');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toHaveProperty('takenAt', '2026-12-11T18:00:00.000Z');
+    expect(bodies[1]).toEqual({ lines: [] });
+  });
+
+  it('says the api surely did not get it only when the device was already without a connection', async () => {
+    const broken = { apiFetch: () => Promise.reject(new TypeError('failed')) };
+    reportUnreachable();
+    expect(await deliver(broken, base)).toMatchObject({ kind: 'waiting', unreached: true });
+    reportAnswered();
+    expect(await deliver(broken, base)).toMatchObject({ kind: 'waiting', unreached: false });
+  });
+
+  it('never says so after waiting for an answer, or for a gateway timeout', async () => {
+    reportUnreachable();
+    const timedOut = {
+      apiFetch: () => Promise.reject(new DOMException('slow', 'TimeoutError')),
+    };
+    expect(await deliver(timedOut, base)).toMatchObject({ unreached: false });
+    const gateway = (status: number) => ({
+      apiFetch: () => Promise.resolve(new Response(null, { status })),
+    });
+    expect(await deliver(gateway(504), base)).toMatchObject({ unreached: false });
+    expect(await deliver(gateway(502), base)).toMatchObject({ unreached: true });
+    reportAnswered();
+  });
+
+  it('holds an order while its tickets print, and marks a failed try as waited', async () => {
+    const factory = new IDBFactory();
+    const queue = new OrderQueue(indexedDbQueue(factory));
+    await queue.add(order('k1'));
+    await queue.updateDevicePrint('k1', () => printing('printing'));
+    const sent: string[] = [];
+    const send = (o: QueuedOrder): Promise<Delivery> => {
+      sent.push(o.id);
+      return Promise.resolve(DOWN);
+    };
+    await queue.flush(ANNA, send, () => ANNA);
+    expect(sent).toEqual([]);
+    await queue.updateDevicePrint('k1', () => printing('sent'));
+    await queue.flush(ANNA, send, () => ANNA);
+    expect(sent).toEqual(['k1']);
+    expect(queue.snapshot().orders[0]).toMatchObject({
+      waited: true,
+      devicePrint: printing('sent'),
+    });
+  });
+
+  it('changes nothing for an order that is gone', async () => {
+    const queue = new OrderQueue(indexedDbQueue(new IDBFactory()));
+    expect(await queue.updateDevicePrint('gone', () => printing('due'))).toBe(false);
   });
 });

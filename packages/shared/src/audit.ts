@@ -549,6 +549,11 @@ export const AUDIT_ACTIONS = {
     label: 'pos.audit.actions.printJobReprinted',
   },
   'pos.print_job.expired': { entityType: 'print_job', label: 'pos.audit.actions.printJobExpired' },
+  // A ticket the ordering device printed itself while the api couldn't be reached (ADR 0104).
+  'pos.print_job.printed_on_device': {
+    entityType: 'print_job',
+    label: 'pos.audit.actions.printJobPrintedOnDevice',
+  },
   // Remote printer commands (ADR 0032 §15): the audit log is their lasting record.
   'pos.printer_command.requested': {
     entityType: 'printer_command',
@@ -849,6 +854,7 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'status',
     'attempts',
     'lastCode',
+    'printedOnDevice',
   ],
   printer: [
     'id',

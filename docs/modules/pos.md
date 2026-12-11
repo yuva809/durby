@@ -485,8 +485,9 @@ unchanged.
 
 ## Offline orders (ADR 0098)
 
-While the till is open and the connection drops, waiters keep ordering at any table. Web only; the api is unchanged.
-Everything else (paying, voids, moving, discounts) needs the connection.
+While the till is open and the connection drops, waiters keep ordering at any table. Everything else (paying, voids,
+moving, discounts) needs the connection. In the Durby app the ordering device prints the kitchen and bar tickets itself
+([below](#tickets-from-the-ordering-device-adr-0104)).
 
 - **Queue**: `apps/web/lib/offline/`, in IndexedDB. Every order is saved with its Idempotency-Key, then sent; it is
   deleted once the api accepted it. Sent on reconnect, when the page becomes visible and every 15 seconds, first in,
@@ -515,6 +516,37 @@ the api last confirmed the sign-in, if they may take orders. `/` and `/service/<
 - The session has no access token. Every api call first tries to renew the sign-in, and goes out only if the same person
   in the same organization is back. If the sign-in has ended meanwhile, the sign-in page opens; saved orders stay.
 - Nobody to let in: "No connection" instead of a sign-in page that can't load.
+
+### Tickets from the ordering device (ADR 0104)
+
+In the Durby Android app (any device with it, "This device prints" or not), an order that surely didn't reach the api
+is printed by the device that took it, on the station printers over the LAN.
+
+- **When**: the device was already without a connection when it tried, or the gateway said the api is down (502, 503
+  without Retry-After). After a timeout or a 504 the api may have it: the waiting order offers **Print tickets here**
+  ("its tickets may then print twice").
+- **What**: one ticket per station, kitchen first; none for a station whose processing is off; each to every printer
+  that is on and serves the station. "Offline order · no number yet" stands where the order number goes.
+- **Kept on the device** with the offline till: `GET /pos/ticket-printing?locationId=` (`pos.orders.take` at the
+  location): `mode` (setting `pos.ticketsFromOrderingDevice`), `processing`, `ticketText`, and the printers that are on
+  and serve a station. Read on the order page while the api answers (`lib/pos/ticket-printing.ts`).
+- **Printing** (`components/pos/device-ticket-printer.tsx`, `lib/offline/device-tickets.ts`): one lane per printer,
+  tickets drawn one at a time. Nothing printed (not reachable, busy, paper out, cover open): retried after 1, 2, 4 and 8
+  s (`printWithRetries` in `packages/shared`), then **not printed** with **Reprint**. Lost while sending, or no answer
+  from the app: **may have printed**, Reprint after checking the printer. A reload during a print counts as may have
+  printed.
+- **Stored on the waiting order** (`devicePrint`): per station, each printer's state. The order is not sent while a
+  printer is still printing.
+- **At sync**: tries after the first unanswered one send `takenAt` and `devicePrints` (`[{ station, printers: [{
+printerId, outcome: sent | unsure }] }]`). The api checks each printer belongs to the table's location (`400
+pos.device_print_invalid`), stores a `pos_print_jobs` row per reported printer (`printed_on_device`, printed or needs
+  check, claimed by the sender, audited `pos.print_job.printed_on_device`) and queues no job for it; the station's other
+  printers get their job. An order taken longer ago than `pos.printJobMaxAgeSeconds` gets those jobs as needs check with
+  `print.expired` (Reprint, never printed by itself).
+- **A lost answer**: the api answers `idempotency.key_reused` to the longer body; the device sends the plain order again
+  under the same key and gets the stored answer.
+- **Setting** `pos.ticketsFromOrderingDevice`: `offline` (default) or `always`; shown on Settings → Printers.
+  `always` is offered and built in its own step; until then it acts as `offline`.
 
 ## Step 8: floor plan designer and generator (ADR 0073)
 

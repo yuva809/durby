@@ -2510,6 +2510,8 @@ model PosPrintJob {
   claimedByUserId   String?           @map("claimed_by_user_id") @db.Uuid
   claimedAt         DateTime?         @map("claimed_at") @db.Timestamptz(6)
   completedAt       DateTime?         @map("completed_at") @db.Timestamptz(6)
+  /// Printed by the device that took the order while the api couldn't be reached (ADR 0104), not by a till's claim.
+  printedOnDevice   Boolean           @default(false) @map("printed_on_device")
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   organization      Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)

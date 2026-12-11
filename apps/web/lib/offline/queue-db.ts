@@ -1,5 +1,6 @@
 import type { PrepStation, Product, SendTicketRequest } from '@durby/shared';
 import type { ApiErrorCode } from '../auth/errors';
+import type { DevicePrint } from './device-tickets';
 
 /** What the waiter had in the cart: enough to show the order and to put it back for editing. */
 export interface QueuedLine {
@@ -29,6 +30,15 @@ export interface QueuedOrder {
   refused: ApiErrorCode | 'unknown' | null;
   /** The waiter checked the table and chose to send it although it is old. */
   confirmed: boolean;
+  /** The table's location; missing on orders saved before ADR 0104 (they print nothing on the device). */
+  locationId?: string;
+  /**
+   * A try went unanswered or failed (ADR 0104): later tries tell the api when it was taken and what this device
+   * printed. The first try never does, so an order sent at once looks as it always did.
+   */
+  waited?: boolean;
+  /** The kitchen and bar tickets this device prints itself (ADR 0104); missing or null: none. */
+  devicePrint?: DevicePrint | null;
 }
 
 export interface QueueDb {

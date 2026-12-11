@@ -231,6 +231,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.print_job_not_found': 'pos.errors.printJobNotFound',
   'pos.print_job_not_claimed': 'pos.errors.printJobNotClaimed',
   'pos.print_job_not_reprintable': 'pos.errors.printJobNotReprintable',
+  'pos.device_print_invalid': 'pos.errors.devicePrintInvalid',
   'pos.bill_not_found': 'pos.errors.billNotFound',
   'pos.check_not_found': 'pos.errors.checkNotFound',
   'pos.nothing_to_bill': 'pos.errors.nothingToBill',

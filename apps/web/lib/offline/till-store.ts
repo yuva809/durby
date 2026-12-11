@@ -8,7 +8,7 @@ import { browserTillDb, type TillDb } from './till-db';
 
 /**
  * Keeps what the till needs to open without a connection (docs/modules/pos.md → Offline orders, ADR 0099): who took
- * orders here last, and the menu, prices and tables they saw. Never orders, bills or sign-in secrets. Good for 12
+ * orders here last, and the menu, prices, tables and ticket printers they saw. Never orders, bills or sign-in secrets. Good for 12
  * hours after the api last confirmed the sign-in; deleted on sign-out and when someone else signs in.
  */
 
@@ -56,10 +56,12 @@ export function tillSession(me: MeResponse): Omit<MeResponse, 'passwordChangeReq
 function keep(key: string, value: unknown): unknown {
   const [kind] = key.split('|');
   switch (kind) {
+    // ticketPrinting: the location's ticket printers, so this device prints tickets without a connection (ADR 0104).
     case 'menu':
     case 'prices':
     case 'plans':
     case 'locations':
+    case 'ticketPrinting':
       return value;
     case 'floor':
       return (value as FloorTable[]).map((table): TillTable => ({

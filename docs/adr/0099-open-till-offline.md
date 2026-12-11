@@ -1,6 +1,7 @@
 # ADR 0099: The till opens without a connection
 
-- Status: accepted (2026-12-11)
+- Status: accepted (2026-12-11); decision 3 amended by [ADR 0104](0104-tickets-from-the-ordering-device.md) (the
+  location's ticket printers are kept too)
 - Builds on: [ADR 0098](0098-offline-orders.md). Amends [ADR 0072](0072-handheld-waiter-app.md) decision 3 and ADR 0098
   decision 8.
 
