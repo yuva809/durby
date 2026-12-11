@@ -188,6 +188,38 @@ describe('session store', () => {
       vi.unstubAllGlobals();
     });
 
+    it('opened offline, sends nothing until the same person is signed in again (ADR 0099)', async () => {
+      const { store, fetchImpl } = setup([
+        new TypeError('offline'),
+        Response.json(sessionBody('access-1', uuidv7())),
+      ]);
+      const me = { ...sessionBody(), passwordChangeRequired: false };
+      store.openOffline(me);
+      expect(store.get()).toMatchObject({ offline: true, accessToken: '' });
+      await expect(store.apiFetch('/api/v1/x')).rejects.toThrow();
+      // Back, but in another organization.
+      await expect(store.apiFetch('/api/v1/x')).rejects.toThrow();
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+        '/api/v1/auth/refresh',
+        '/api/v1/auth/refresh',
+      ]);
+      store.openOffline(me);
+      expect(store.get()).toMatchObject({ accessToken: 'access-1' });
+    });
+
+    it('opened offline, carries on once the api answers', async () => {
+      const { store, fetchImpl } = setup([Response.json(sessionBody()), Response.json({})]);
+      store.openOffline({ ...sessionBody(), passwordChangeRequired: false });
+      await store.apiFetch('/api/v1/x');
+      expect(call(fetchImpl, 1).headers.get('Authorization')).toBe('Bearer access-1');
+    });
+
+    it('tells an outage from a refusal', async () => {
+      const { store } = setup([new Response(null, { status: 502 }), error(403, 'auth.forbidden')]);
+      expect(await store.refresh()).toMatchObject({ unreachable: true });
+      expect(await store.refresh()).not.toHaveProperty('unreachable');
+    });
+
     it('no flow touches localStorage, sessionStorage or document (cookies)', async () => {
       const { store } = setup();
       await store.login('a@b.test', 'pw');
@@ -211,15 +243,20 @@ describe('session store', () => {
       };
       walk(join(root, 'app'));
       walk(join(root, 'lib'));
-      // The one exception (ADR 0047): which email is signed in in which account slot. Never a token.
+      // Three exceptions. ADR 0098: orders waiting for a connection. ADR 0099: what the till opens with offline. ADR 0047: which email is signed in in which account slot. Never a token.
       const accountsList = join(root, 'lib', 'auth', 'accounts.ts');
+      const orderQueue = join(root, 'lib', 'offline', 'queue-db.ts');
+      const till = join(root, 'lib', 'offline', 'till-db.ts');
       const offenders = files.filter(
         (f) =>
           f !== accountsList &&
+          f !== orderQueue &&
+          f !== till &&
           /localStorage|sessionStorage|indexedDB|document\.cookie/.test(readFileSync(f, 'utf8')),
       );
       expect(offenders).toEqual([]);
-      expect(readFileSync(accountsList, 'utf8')).not.toMatch(/token|accessToken|password/i);
+      for (const file of [accountsList, orderQueue, till])
+        expect(readFileSync(file, 'utf8')).not.toMatch(/token|accessToken|password/i);
     });
 
     it('sends the account slot on auth calls and switches accounts only on success (ADR 0047)', async () => {

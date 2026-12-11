@@ -1,11 +1,11 @@
 import { Suspense } from 'react';
-import { FloorPage } from '../../../components/pos/floor-page';
+import { ServicePage } from '../../../components/pos/service-page';
 
 // The floor reads its view from the address (useSearchParams), which needs a Suspense boundary.
 export default function Page() {
   return (
     <Suspense>
-      <FloorPage />
+      <ServicePage />
     </Suspense>
   );
 }

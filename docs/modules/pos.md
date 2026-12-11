@@ -479,8 +479,42 @@ the split dialog's seat picker.
 The app is installable on a phone: a web manifest (the partner's name and colors, standalone display; one for everyone,
 ADR 0083) and a service worker that caches only the app's static files. Opened from the home screen, people who take
 orders and have no Overview start at `/service`; a long press on the icon offers Service too. Pages, API responses and
-sign-in state are never cached. Online only: sending an order needs the connection. The push handler (ADR 0047) is
+sign-in state are never cached. Without a connection see
+[Offline orders](#offline-orders-adr-0098). The push handler (ADR 0047) is
 unchanged.
+
+## Offline orders (ADR 0098)
+
+While the till is open and the connection drops, waiters keep ordering at any table. Web only; the api is unchanged.
+Everything else (paying, voids, moving, discounts) needs the connection.
+
+- **Queue**: `apps/web/lib/offline/`, in IndexedDB. Every order is saved with its Idempotency-Key, then sent; it is
+  deleted once the api accepted it. Sent on reconnect, when the page becomes visible and every 15 seconds, first in,
+  first out per table, by one tab at a time, only as the person who took it in that organization.
+- **Kept and retried with the same key**: no answer, 5xx, 429, signed out, `idempotency.request_in_progress`.
+  Any other error is a refusal: shown at the table with **Edit** (back to the cart) and **Delete**.
+- **After 12 hours** an order is not sent on its own (the api keeps keys for 24): the waiter checks the table first.
+- **Deleting** is possible for orders that were never tried, refused or old; a tried one may already be in the kitchen.
+- **The bar** above the floor and tables tells: no connection, what waits, what needs a decision, what arrived (with
+  both totals if the price changed, and whether tickets must be printed). Someone else's orders show only as a count.
+- **Read data** (menu, floor, table orders) is kept in memory for the open page, per person and organization; what the
+  till needs to open is kept on the device too (below).
+- Signing out with waiting orders asks first; they stay saved for that person.
+
+### Opening without a connection (ADR 0099)
+
+`/service` opens and reloads without a connection for the person last signed in on the device, for **12 hours** after
+the api last confirmed the sign-in, if they may take orders. `/` and `/service/<table>` lead there; other pages fail.
+
+- **Page**: the till keeps the empty Service page and its files in the browser's cache (`till-shell.ts`); `sw.js` opens
+  it when the server doesn't answer within 8 seconds. It names nobody.
+- **Data**: `till-store.ts`, in IndexedDB: the person (email, organization, the two order permissions), menu, prices,
+  table plans, locations, currency and locale. No orders, bills or tokens. Deleted on sign-out, after 12 hours (at the
+  next start) and when someone else signs in.
+- **Occupied or free** isn't known then: tables show as "Unknown".
+- The session has no access token. Every api call first tries to renew the sign-in, and goes out only if the same person
+  in the same organization is back. If the sign-in has ended meanwhile, the sign-in page opens; saved orders stay.
+- Nobody to let in: "No connection" instead of a sign-in page that can't load.
 
 ## Step 8: floor plan designer and generator (ADR 0073)
 

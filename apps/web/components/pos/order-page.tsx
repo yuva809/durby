@@ -19,7 +19,9 @@ import {
   type Printer as LocationPrinter,
   printerSettingsOf,
   type SendTicketResponse,
+  type SendTicketRequest,
   type StationProcessing,
+  type TableOrderResponse,
   TABLE_COLORS,
 } from '@durby/shared';
 import type { LabelKey } from '@durby/i18n';
@@ -50,8 +52,15 @@ import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
-import { loadCategories, loadProducts } from '../../lib/catalog/api';
-import { loadPrices } from '../../lib/catalog/prices-api';
+import { newIdempotencyKey } from '../../lib/idempotency';
+import { useOffline } from '../../lib/offline/connection';
+import { keepLast, lastGood } from '../../lib/offline/last-good';
+import type { TillTable } from '../../lib/offline/till-store';
+import { deliver, orderQueue, ownerOf } from '../../lib/offline/queue';
+import type { QueuedOrder } from '../../lib/offline/queue-db';
+import { useOrderQueue, useOwnerKey } from '../../lib/offline/use-order-queue';
+import { stayWithin } from '../../lib/pos/stay';
+import { loadTillMenu, loadTillPrices } from '../../lib/pos/till-menu';
 import {
   closeOrder,
   loadBillLayout,
@@ -80,6 +89,7 @@ import { createBill, loadCheck } from '../../lib/pos/bills';
 import { loadReceipt } from '../../lib/fiscal/api';
 import { deviceBillPrinter, setDeviceBillPrinter } from '../../lib/print/device-printer';
 import { nativePrintMessage, printBillNatively } from '../../lib/print/native-bill';
+import type { Api, Result } from '../../lib/api-call';
 import { useBrand } from '../theme-provider';
 import { useActionKey } from '../../lib/use-action-key';
 import { loadFloor as loadReservationsFloor } from '../../lib/reservations/host';
@@ -107,6 +117,7 @@ import { MergeDialog, MoveDialog } from './move-dialog';
 import { TransferDialog } from './transfer-dialog';
 import { SplitDialog } from './split-dialog';
 import { VoidDialog } from './void-dialog';
+import { WaitingOrders } from './waiting-orders';
 
 interface OrderAccess {
   canTake: boolean;
@@ -265,6 +276,31 @@ function NativePrintStatus({
   );
 }
 
+/**
+ * The table and its order. Without a connection: the last answer, else what the floor knew of the table, with `partial`
+ * when it has an order that can't be shown (ADR 0098).
+ */
+async function tableOrder(
+  store: Api,
+  owner: string,
+  tableId: string,
+): Promise<Result<TableOrderResponse & { partial?: boolean }>> {
+  const result = await keepLast(owner, `table|${tableId}`, () => loadTableOrder(store, tableId));
+  if (result.ok || !result.unreachable) return result;
+  const known = lastGood<TillTable>(owner, `floor-table|${tableId}`);
+  if (!known) return result;
+  return {
+    ok: true,
+    data: {
+      table: known,
+      order: null,
+      processing: { kitchen: true, bar: true },
+      payAtTable: false,
+      partial: known.order !== null || known.unknown === true,
+    },
+  };
+}
+
 function TableOrder({
   tableId,
   organizationName,
@@ -280,12 +316,25 @@ function TableOrder({
   const { store, session } = useAuth();
   const action = useActionKey();
   const closeAction = useActionKey();
-  const [view, reload] = useResource(tableId, () => loadTableOrder(store, tableId));
+  const ownerKey = useOwnerKey();
+  const offline = useOffline();
+  const [view, reload] = useResource(tableId, () => tableOrder(store, ownerKey, tableId));
   // The bill's header and footer at the table's location (ADR 0025), for those who print bills.
   const locationId = view.status === 'ready' ? view.data.table.locationId : null;
   const [layout] = useResource(access.canPrintBill ? locationId : null, () =>
     loadBillLayout(store, locationId!),
   );
+  // Orders of this table that went out in the background, and a connection that came back: show the new state.
+  const { arrivals } = useOrderQueue();
+  const arrived = arrivals.filter((a) => a.tableId === tableId).length;
+  useEffect(() => {
+    if (arrived > 0) reload();
+  }, [arrived, reload]);
+  const wasOffline = useRef(false);
+  useEffect(() => {
+    if (wasOffline.current && !offline) reload();
+    wasOffline.current = offline;
+  }, [offline, reload]);
   const now = useNow(30_000);
   const [print, setPrint] = useState<PrintJob | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -528,11 +577,56 @@ function TableOrder({
   const cartCount = cart.reduce((n, l) => n + l.quantity, 0);
   const cartTotal = sum(cart.map((l) => times(l.product.price, l.quantity)));
 
+  /** Saved on this device first, then sent (ADR 0098); `saved` when it couldn't be sent yet. */
+  async function submit(
+    body: SendTicketRequest,
+  ): Promise<Result<SendTicketResponse | null> | 'saved'> {
+    const queue = orderQueue();
+    const owner = ownerOf(session);
+    if (queue && owner && view.status === 'ready') {
+      const delivery = await queue.sendNow(
+        {
+          id: newIdempotencyKey(),
+          ...owner,
+          tableId,
+          tableName: view.data.table.name,
+          body,
+          lines: cart,
+          total: cartTotal,
+        },
+        (order) => deliver(store, order),
+        () => ownerOf(store.get()),
+      );
+      if (delivery?.kind === 'waiting') return 'saved';
+      if (delivery?.kind === 'refused') return { ok: false, code: delivery.code };
+      if (delivery?.kind === 'sent') {
+        if (!delivery.response) reload();
+        return { ok: true, data: delivery.response };
+      }
+    }
+    // This device can't keep orders: send it as before, or say that it failed.
+    return sendTicket(store, action, tableId, body);
+  }
+
+  /** A refused order back into the cart, to change and send again. */
+  const editWaiting = (order: QueuedOrder) => {
+    void orderQueue()
+      ?.remove(order.id)
+      .then((removed) => {
+        if (!removed) return;
+        setSent(null);
+        setCart((lines) => [
+          ...lines,
+          ...order.lines.filter((l) => !lines.some((x) => x.product.id === l.product.id)),
+        ]);
+      });
+  };
+
   async function send() {
     if (cart.length === 0) return;
     setBusy(true);
     setError(null);
-    const result = await sendTicket(store, action, tableId, {
+    const body: SendTicketRequest = {
       lines: cart.map((l) => {
         const seat = seatOf(l.seat);
         return {
@@ -543,8 +637,17 @@ function TableOrder({
         };
       }),
       ...(covers === null ? {} : { covers }),
-    });
+    };
+    const result = await submit(body);
     setBusy(false);
+    if (result === 'saved') {
+      // Not in the kitchen yet: the waiter has to know.
+      setCart([]);
+      setPendingCovers(null);
+      setCoversTouched(false);
+      setSent(t('pos.offline.saved'));
+      return;
+    }
     if (result.ok && result.data) {
       // "Sent: ticket 4 (Kitchen), 5 (Bar)." so it's clear where each went.
       const sequences = result.data.order.tickets
@@ -557,14 +660,17 @@ function TableOrder({
       setCoversTouched(false);
       setSent(t('pos.order.sent', { sequence: sequences.join(', ') }));
       afterWrite(result.data);
-    } else if (!result.ok) {
+    } else if (result.ok) {
+      // Sent by another tab: the reload shows it.
+      setCart([]);
+    } else {
       setError(t(errorLabel(result.code)));
     }
   }
 
   return (
     <Loaded resource={view} reload={reload}>
-      {({ table, order, processing, payAtTable }) => {
+      {({ table, order, processing, payAtTable, partial }) => {
         const bill = order ? billLines(order) : [];
         const labels = sendLabels(cart, processing);
         const sendAction =
@@ -584,7 +690,7 @@ function TableOrder({
             : null;
         const reprint = order !== null && order.unbilled === '0.00';
         const printAction =
-          order && order.totals.itemCount > 0
+          order && order.totals.itemCount > 0 && !(offline && access.canPrintBill)
             ? access.canPrintBill
               ? {
                   label: t(reprint ? 'pos.order.reprintBill' : 'pos.order.printBill'),
@@ -605,6 +711,7 @@ function TableOrder({
         // Pay at the table (pos.payAtTable): while something is unbilled or a check is still unpaid.
         const payAction =
           payAtTable &&
+          !offline &&
           access.canPrintBill &&
           order &&
           order.totals.itemCount > 0 &&
@@ -619,11 +726,12 @@ function TableOrder({
         return (
           <div className={cn('flex flex-col gap-5', barAction && 'pb-24 lg:pb-0')}>
             <OrderHeader
+              partial={partial === true}
               table={table}
               order={order}
               now={now}
               actions={
-                order && order.status === 'open' ? (
+                order && order.status === 'open' && !offline ? (
                   <>
                     {access.canTake && <MoveDialog order={order} onDone={reload} />}
                     {access.canTake && <MergeDialog order={order} />}
@@ -666,7 +774,7 @@ function TableOrder({
                   className="flex flex-col gap-4 lg:-mr-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-2"
                   data-testid="order-panel-scroll"
                 >
-                  {access.canTake && (
+                  {access.canTake && !(offline && order) && (
                     <GuestsField
                       key={`${order?.id ?? 'new'}:${order?.covers ?? ''}:${seatedParty ?? ''}`}
                       order={order}
@@ -690,6 +798,8 @@ function TableOrder({
                       }
                     />
                   )}
+                  <WaitingOrders tableId={tableId} onEdit={editWaiting} />
+                  <Notice text={partial ? t('pos.offline.orderUnknown') : null} tone="info" />
                   <OnTheTable
                     order={order}
                     bill={bill}
@@ -697,6 +807,7 @@ function TableOrder({
                     voidButton={
                       order &&
                       order.status === 'open' &&
+                      !offline &&
                       access.canVoid &&
                       order.totals.itemCount > 0 ? (
                         <VoidDialog order={order} onVoided={afterWrite} />
@@ -705,10 +816,12 @@ function TableOrder({
                   />
                   {order &&
                     order.status === 'open' &&
+                    !offline &&
                     access.canDiscount &&
                     order.totals.itemCount > 0 && <DiscountDialog order={order} onDone={reload} />}
                   {order &&
                     access.canPrintBill &&
+                    !offline &&
                     order.status === 'open' &&
                     order.unbilled !== '0.00' && (
                       <SplitDialog
@@ -720,8 +833,10 @@ function TableOrder({
                         }}
                       />
                     )}
-                  {order && access.canDiscount && <DiscountList order={order} onChanged={reload} />}
-                  {order && access.canPrintBill && order.bills.length > 0 && (
+                  {order && access.canDiscount && !offline && (
+                    <DiscountList order={order} onChanged={reload} />
+                  )}
+                  {order && access.canPrintBill && !offline && order.bills.length > 0 && (
                     <OrderBills
                       order={order}
                       onReprint={(id) => void printCheck(id)}
@@ -732,7 +847,7 @@ function TableOrder({
                   {order && order.tickets.length > 0 && (
                     <TicketLog
                       order={order}
-                      canServe={access.canTake}
+                      canServe={access.canTake && !offline}
                       onReprint={(id) => printTickets(order, [id])}
                       onServed={reload}
                     />
@@ -983,11 +1098,14 @@ function PayAtTable({
 function OrderHeader({
   table,
   order,
+  partial,
   now,
   actions,
 }: {
   table: Omit<FloorTable, 'order' | 'seatedAt' | 'lastOrderAt'>;
   order: Order | null;
+  /** It may have an order that can't be shown (ADR 0098). */
+  partial: boolean;
   now: number;
   actions: ReactNode;
 }) {
@@ -1005,7 +1123,7 @@ function OrderHeader({
   return (
     <header className="flex flex-wrap items-center gap-4" data-testid="table-bar">
       <Button asChild variant="outline" size="icon" className="rounded-full">
-        <Link href="/service" aria-label={t('pos.order.back')}>
+        <Link href="/service" onClick={stayWithin('/service')} aria-label={t('pos.order.back')}>
           <ArrowLeft aria-hidden />
         </Link>
       </Button>
@@ -1023,7 +1141,7 @@ function OrderHeader({
               order ? 'bg-primary/15 text-primary-text' : 'bg-muted text-muted-foreground',
             )}
           >
-            {t(order ? 'pos.floor.open' : 'pos.floor.free')}
+            {t(order ? 'pos.floor.open' : partial ? 'pos.offline.stateUnknown' : 'pos.floor.free')}
           </span>
         </h1>
         <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
@@ -1427,15 +1545,13 @@ function Menu({
   const id = useId();
   const search = useRef<HTMLInputElement>(null);
   const [added, setAdded] = useState<string | null>(null);
-  const [menu, reloadMenu] = useResource(tableId, async () => {
-    const [categories, products] = await Promise.all([loadCategories(store), loadProducts(store)]);
-    if (!categories.ok) return categories;
-    if (!products.ok) return products;
-    return { ok: true as const, data: { categories: categories.data, products: products.data } };
-  });
+  const owner = useOwnerKey();
+  const [menu, reloadMenu] = useResource(tableId, () => loadTillMenu(store, owner));
   // What the location charges now (price rules, ADR 0030), checked every minute; the api decides on
   // send. A reload keeps the last answer while it loads, so prices don't flicker.
-  const [prices, reloadPrices] = useResource(locationId, () => loadPrices(store, locationId));
+  const [prices, reloadPrices] = useResource(locationId, () =>
+    loadTillPrices(store, owner, locationId),
+  );
   useNow(60_000, reloadPrices);
   const priceOf = new Map<string, EffectivePrice>(
     prices.status === 'ready' ? prices.data.data.map((p) => [p.productId, p]) : [],

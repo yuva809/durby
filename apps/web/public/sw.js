@@ -1,9 +1,10 @@
-// Service worker: shows push messages and opens their page (docs/platform/notifications.md, ADR 0047, 0083), and keeps
+// Service worker: opens the till without a connection (ADR 0099), shows push messages and opens their page (docs/platform/notifications.md, ADR 0047, 0083), and keeps
 // the app's hashed static files on the device (ADR 0072). The message is { title, body?, url } with url a path on this site.
-/* global self, URL, caches, fetch */
+/* global self, URL, caches, fetch, Response, setTimeout, clearTimeout */
 'use strict';
 
-// Static files only (ADR 0072): hashed Next.js assets. Pages, API answers and sign-in state are never stored.
+// Hashed Next.js assets (ADR 0072). Of the pages only the empty Service page is kept (lib/offline/till-shell.ts writes it,
+// ADR 0099); API answers and sign-in state are never stored here.
 const STATIC_CACHE = 'durby-static-v1';
 
 self.addEventListener('install', () => {
@@ -88,3 +89,42 @@ self.addEventListener('fetch', (event) => {
     ),
   );
 });
+
+const TILL_CACHE = 'durby-till-v1';
+const TILL_PATH = '/service';
+// With a kept till, a page that doesn't come by then counts as unreachable (Wi-Fi without internet).
+const TILL_PATIENCE_MS = 8000;
+
+// Without a connection Service opens from the device; the home page and the tables lead there. All other pages fail as
+// they always did.
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.mode !== 'navigate' || req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  const service = url.pathname === TILL_PATH || url.pathname.startsWith(`${TILL_PATH}/`);
+  if (!service && url.pathname !== '/') return;
+  event.respondWith(openTill(req, url.pathname === TILL_PATH));
+});
+
+async function openTill(req, isFloor) {
+  const network = fetch(req);
+  const shell = await caches
+    .open(TILL_CACHE)
+    .then((cache) => cache.match(TILL_PATH))
+    .catch(() => undefined);
+  if (!shell) return network;
+  const kept = () => (isFloor ? shell : Response.redirect(TILL_PATH));
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), TILL_PATIENCE_MS);
+  });
+  try {
+    const res = await Promise.race([network, late]);
+    return res === null || [502, 503, 504].includes(res.status) ? kept() : res;
+  } catch {
+    return kept();
+  } finally {
+    clearTimeout(timer);
+  }
+}

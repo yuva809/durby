@@ -1,13 +1,19 @@
 'use client';
 
-import type { FloorPlanTable, FloorTable, LivePlan, LocationSummary } from '@durby/shared';
-import { BellRing, CalendarClock, Clock, Users } from 'lucide-react';
+import type { FloorPlanTable, LivePlan, LocationSummary } from '@durby/shared';
+import { BellRing, CalendarClock, Clock, CloudOff, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
+import { keepLast, rememberGood } from '../../lib/offline/last-good';
+import { orderQueue } from '../../lib/offline/queue';
+import type { TillTable } from '../../lib/offline/till-store';
+import { useOrderQueue, useOwnerKey } from '../../lib/offline/use-order-queue';
 import { loadFloor } from '../../lib/pos/api';
+import { loadTillMenu, loadTillPrices } from '../../lib/pos/till-menu';
+import { stayWithin } from '../../lib/pos/stay';
 import { loadLivePlans } from '../../lib/pos/floor-plan-api';
 import { durationLabel, minutesSince } from '../../lib/pos/format';
 import { loadFloor as loadReservationsFloor } from '../../lib/reservations/host';
@@ -50,7 +56,10 @@ export function FloorPage() {
 function Floor({ organizationId }: { organizationId: string | null }) {
   const t = useT();
   const { store } = useAuth();
-  const [locations, reload] = useResource(organizationId, () => loadLocations(store));
+  const owner = useOwnerKey();
+  const [locations, reload] = useResource(organizationId, () =>
+    keepLast(owner, 'locations', () => loadLocations(store)),
+  );
   return (
     <Loaded resource={locations} reload={reload}>
       {(list) =>
@@ -78,7 +87,20 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
   const id = useId();
   const [locationId, setLocationId] = useState(locations[0]!.id);
   const [filter, setFilter] = useState<Filter>('all');
-  const [tables, reloadTables] = useResource(locationId, () => loadFloor(store, locationId));
+  const owner = useOwnerKey();
+  const [tables, reloadTables] = useResource<TillTable[]>(locationId, async () => {
+    const floor = await keepLast(owner, `floor|${locationId}`, () => loadFloor(store, locationId));
+    // A table never opened on this device can then still be opened without a connection (ADR 0098).
+    if (floor.ok) for (const x of floor.data) rememberGood(owner, `floor-table|${x.id}`, x);
+    return floor;
+  });
+  // The menu ahead, so a table can take orders when the connection drops before one was opened.
+  const takes = session?.activePermissions.includes('pos.orders.take') ?? false;
+  useEffect(() => {
+    if (!takes || !orderQueue()) return;
+    void loadTillMenu(store, owner);
+    void loadTillPrices(store, owner, locationId);
+  }, [store, owner, locationId, takes]);
   // Reservation badges (R1.9): only with the feature and the read key; a failed call hides them.
   const [bookings, reloadBookings] = useResource(
     reservationsVisible(session) ? locationId : null,
@@ -110,7 +132,9 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
   const now = useNow(30_000);
   // Published floor plans (ADR 0073, amended 2026-12-08): at every width, until someone chooses the list (kept in the
   // address).
-  const [plans, reloadPlans] = useResource(locationId, () => loadLivePlans(store, locationId));
+  const [plans, reloadPlans] = useResource(locationId, () =>
+    keepLast(owner, `plans|${locationId}`, () => loadLivePlans(store, locationId)),
+  );
   useNow(PLANS_REFRESH_MS, reloadPlans);
   const router = useRouter();
   const pathname = usePathname();
@@ -146,7 +170,7 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold">{t('pos.nav.service')}</h1>
-          {tables.status === 'ready' && (
+          {tables.status === 'ready' && !tables.data.some((x) => x.unknown) && (
             <p className="text-sm text-muted-foreground" data-testid="floor-summary">
               {t('pos.floor.summary', {
                 open: String(tables.data.filter((x) => x.order).length),
@@ -229,6 +253,10 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
   );
 }
 
+/** Open or free; not known when the till was opened without a connection (ADR 0099). */
+const tableState = (table: TillTable) =>
+  table.unknown ? 'pos.offline.stateUnknown' : table.order ? 'pos.floor.open' : 'pos.floor.free';
+
 function FloorGrid({
   tables,
   filter,
@@ -236,7 +264,7 @@ function FloorGrid({
   badges,
   plans,
 }: {
-  tables: FloorTable[];
+  tables: TillTable[];
   filter: Filter;
   now: number;
   badges: ReadonlyMap<string, ServiceBadge> | null;
@@ -245,13 +273,13 @@ function FloorGrid({
 }) {
   const t = useT();
   if (tables.length === 0) return <p className="text-muted-foreground">{t('pos.floor.empty')}</p>;
-  const matches = (x: FloorTable) =>
-    filter === 'all' || (filter === 'open' ? x.order !== null : x.order === null);
+  const matches = (x: TillTable) =>
+    filter === 'all' || x.unknown || (filter === 'open' ? x.order !== null : x.order === null);
   if (!tables.some(matches))
     return <p className="text-muted-foreground">{t('pos.floor.noneMatch')}</p>;
 
   // Areas in the order their first table appears; tables without one form the main room.
-  const areas = new Map<string, FloorTable[]>();
+  const areas = new Map<string, TillTable[]>();
   for (const table of tables) {
     const area = table.area ?? '';
     areas.set(area, [...(areas.get(area) ?? []), table]);
@@ -301,13 +329,14 @@ function AreaPlan({
   badges,
 }: {
   plan: LivePlan;
-  tables: FloorTable[];
-  matches: (table: FloorTable) => boolean;
+  tables: TillTable[];
+  matches: (table: TillTable) => boolean;
   now: number;
   badges: ReadonlyMap<string, ServiceBadge> | null;
 }) {
   const t = useT();
   const money = useMoney();
+  const waiting = useWaitingTables();
   const byId = useMemo(() => new Map(tables.map((x) => [x.id, x])), [tables]);
   // Not here any more, or out of service: not drawn.
   const drawn = useCallback(
@@ -331,11 +360,13 @@ function AreaPlan({
           : null;
         const time = open ? t(open.key, open.values) : null;
         const ready = order?.readyCount ?? 0;
+        const unsent = waiting.get(table.id) ?? 0;
         const facts = [
-          t(order ? 'pos.floor.open' : 'pos.floor.free'),
+          t(tableState(table)),
           ...(order && time ? [money(order.gross), t('pos.floor.seated', { time })] : []),
           ...(order ? [] : [t('pos.floor.seats', { count: String(table.seats) })]),
           ...(ready > 0 ? [t('pos.floor.ready', { count: String(ready) })] : []),
+          ...(unsent > 0 ? [t('pos.offline.tableWaiting', { count: String(unsent) })] : []),
           ...(badge?.seatedParty != null ? [t('reservations.service.fromBooking')] : []),
           ...(badge?.next
             ? [
@@ -353,11 +384,12 @@ function AreaPlan({
           // The link is the whole tap target (at least 44 px); the table is drawn at its own size inside it.
           <Link
             href={`/service/${table.id}`}
+            onClick={stayWithin(`/service/${table.id}`)}
             aria-label={name}
             title={name}
             data-testid="floor-plan-table"
             data-name={table.name}
-            data-state={order ? 'open' : 'free'}
+            data-state={table.unknown ? 'unknown' : order ? 'open' : 'free'}
             data-detail={detail}
             draggable={false}
             className={cn(
@@ -408,6 +440,15 @@ function AreaPlan({
                   {ready}
                 </span>
               )}
+              {unsent > 0 && (
+                <span
+                  data-testid="floor-plan-waiting"
+                  className="absolute -top-2 -left-2 inline-flex items-center gap-0.5 rounded-full border border-border bg-card px-1.5 py-0.5 text-xs font-semibold text-foreground shadow-sm"
+                >
+                  <CloudOff aria-hidden className="size-3.5" />
+                  {unsent}
+                </span>
+              )}
               {full && badge?.next && (
                 <span className="absolute -bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-card px-1.5 text-xs whitespace-nowrap">
                   <CalendarClock aria-hidden className="size-3" />
@@ -422,18 +463,21 @@ function AreaPlan({
   );
 }
 
-function TableTile({
-  table,
-  now,
-  badge,
-}: {
-  table: FloorTable;
-  now: number;
-  badge?: ServiceBadge;
-}) {
+/** How many orders of each table wait on this device (ADR 0098). */
+function useWaitingTables(): ReadonlyMap<string, number> {
+  const { own } = useOrderQueue();
+  return useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const o of own) counts.set(o.tableId, (counts.get(o.tableId) ?? 0) + 1);
+    return counts;
+  }, [own]);
+}
+
+function TableTile({ table, now, badge }: { table: TillTable; now: number; badge?: ServiceBadge }) {
   const t = useT();
   const money = useMoney();
   const order = table.order;
+  const unsent = useWaitingTables().get(table.id) ?? 0;
   /** "42 min" style text for the time since an instant (ADR 0069 timer). */
   const since = (iso: string) => {
     const d = durationLabel(minutesSince(iso, now));
@@ -458,9 +502,14 @@ function TableTile({
     </span>
   );
   return (
-    <li data-testid="floor-table" data-name={table.name} data-state={order ? 'open' : 'free'}>
+    <li
+      data-testid="floor-table"
+      data-name={table.name}
+      data-state={table.unknown ? 'unknown' : order ? 'open' : 'free'}
+    >
       <Link
         href={`/service/${table.id}`}
+        onClick={stayWithin(`/service/${table.id}`)}
         className={cn(
           'flex h-full min-h-32 flex-col justify-between gap-3 rounded-lg border p-4 text-foreground no-underline shadow-sm transition-colors hover:no-underline focus-visible:outline-2',
           order
@@ -468,7 +517,7 @@ function TableTile({
             : 'border-border bg-card hover:bg-muted',
         )}
       >
-        <span className="flex items-start justify-between gap-2">
+        <span className="flex flex-wrap items-start justify-between gap-2">
           <span className="flex items-center gap-2">
             <TableIcon shape={table.shape} color={table.color} className="size-9" />
             <span className="text-2xl font-semibold leading-none">{table.name}</span>
@@ -479,7 +528,7 @@ function TableTile({
               order ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
             )}
           >
-            {t(order ? 'pos.floor.open' : 'pos.floor.free')}
+            {t(tableState(table))}
           </span>
         </span>
         {order ? (
@@ -512,6 +561,15 @@ function TableTile({
           <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
             <Users aria-hidden className="size-4" />
             {t('pos.floor.seats', { count: String(table.seats) })}
+          </span>
+        )}
+        {unsent > 0 && (
+          <span
+            className="inline-flex items-center gap-1 self-start rounded-full border border-border bg-card px-2 py-0.5 text-xs font-semibold text-foreground"
+            data-testid="floor-waiting"
+          >
+            <CloudOff aria-hidden className="size-3.5" />
+            {t('pos.offline.tableWaiting', { count: String(unsent) })}
           </span>
         )}
         {bookingLine}

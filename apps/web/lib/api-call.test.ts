@@ -42,7 +42,7 @@ describe('write timeout', () => {
     expect(seen[0]?.signal).toBe(controller.signal);
 
     controller.abort();
-    expect(await pending).toEqual({ ok: false, code: 'unknown' });
+    expect(await pending).toEqual({ ok: false, code: 'unknown', unreachable: true });
   });
 
   it('keeps the Idempotency-Key of a timed-out write, so the retry replays instead of repeating', async () => {
