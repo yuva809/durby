@@ -151,7 +151,7 @@ export function FiscalReceipt({
           <span className="tabular-nums">{money(p.amount)}</span>
         </div>
       ))}
-      <hr className="my-2 border-dashed border-foreground" />
+      {(tse || receipt.tseFailed) && <hr className="my-2 border-dashed border-foreground" />}
       {tse ? (
         <div className="break-all" data-testid="fiscal-receipt-tse">
           <p>
@@ -187,9 +187,12 @@ export function FiscalReceipt({
           )}
         </div>
       ) : (
-        <p className="text-center font-bold" data-testid="fiscal-receipt-tse-failed">
-          {t('fiscal.receipt.tseFailed')}
-        </p>
+        // Neither on a plain bill: the location has no TSE (ADR 0096).
+        receipt.tseFailed && (
+          <p className="text-center font-bold" data-testid="fiscal-receipt-tse-failed">
+            {t('fiscal.receipt.tseFailed')}
+          </p>
+        )
       )}
       <p className="mt-2 text-center">{time(receipt.createdAt)}</p>
     </div>

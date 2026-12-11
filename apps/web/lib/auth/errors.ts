@@ -295,6 +295,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'fiscal.voucher_expired': 'fiscal.errors.voucherExpired',
   'fiscal.voucher_insufficient': 'fiscal.errors.voucherInsufficient',
   'fiscal.voucher_used': 'fiscal.errors.voucherUsed',
+  'fiscal.vat_rate_unsupported': 'fiscal.errors.vatRateUnsupported',
   'staff.unauthenticated': 'staff.errors.unauthenticated',
   'staff.invalid_credentials': 'staff.errors.invalidCredentials',
   'staff.reauth_required': 'staff.errors.reauthRequired',
