@@ -137,7 +137,7 @@ export async function publishDiningRoomPlan(browser: Browser): Promise<void> {
     const publish = page.getByTestId('plan-publish');
     await expect(publish).toBeEnabled();
     await publish.click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
+    await page.getByTestId('publish-confirm').click();
   }
   await expect(live).toBeVisible();
   await page.context().close();

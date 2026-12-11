@@ -14,6 +14,7 @@ import {
   type LivePlansQuery,
   livePlansQuerySchema,
   type LivePlansResponse,
+  type PublishCheckResponse,
   type PublishFloorPlanRequest,
   publishFloorPlanRequestSchema,
   type PublishFloorPlanResponse,
@@ -91,6 +92,15 @@ export class FloorPlansController {
     @AreaId() areaId: string,
     @Body(new ZodBody(publishFloorPlanRequestSchema)) body: PublishFloorPlanRequest,
   ): Promise<PublishFloorPlanResponse> {
-    return this.plans.publish(areaId, body.version);
+    return this.plans.publish(areaId, body);
+  }
+
+  @RequirePermission('pos.tables.edit')
+  @Get('areas/:areaId/floor-plan/versions/:version/publish-check')
+  publishCheck(
+    @AreaId() areaId: string,
+    @Version() version: number,
+  ): Promise<PublishCheckResponse> {
+    return this.plans.publishCheck(areaId, version);
   }
 }

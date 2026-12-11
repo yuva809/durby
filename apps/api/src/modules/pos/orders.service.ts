@@ -42,6 +42,7 @@ import { billedByLine, remainingOf, unbilledGross, unbilledOf } from './billing'
 import { activeDiscounts } from './discounts.service';
 import { lineTotal, orderTotals } from './order-totals';
 import { isUniqueViolation, posErrors } from './pos-errors';
+import { holdTablesInService } from './table-locks';
 import { PrintJobsService } from './print-jobs.service';
 import { currentOrderByTicket, ticketIdsOf } from './ticket-placements';
 import { LATEST_STATUS, statusOf } from './ticket-status';
@@ -271,6 +272,8 @@ export class OrdersService {
         // till may hold a value from before another waiter opened the table, and changes go
         // through PATCH /pos/orders/:id only.
         if (!orderId) {
+          // A plan being published can't archive the table under a new order (docs/modules/pos.md → D1).
+          if (!(await holdTablesInService(tx, [tableId]))) throw posErrors.tableNotFound();
           // As late as possible: the counter row stays locked until commit (ADR 0012).
           const { number } = await this.numbering.next('pos.order', tx);
           const order = await tx.posOrder.create({
@@ -384,7 +387,9 @@ export class OrdersService {
       });
       if (!table) throw posErrors.tableNotFound();
       if (table.locationId !== source.locationId) throw posErrors.orderNotSameLocation();
-      if (table.archivedAt !== null) throw posErrors.tableArchived();
+      if (table.archivedAt !== null || !(await holdTablesInService(tx, [table.id]))) {
+        throw posErrors.tableArchived();
+      }
       const occupied = await tx.posOrder.findFirst({
         where: { tableId: table.id, status: 'open' },
         select: { id: true },
@@ -556,6 +561,7 @@ export class OrdersService {
         if (target.locationId !== before.locationId) throw posErrors.orderNotSameLocation();
         if (target.archivedAt !== null) throw posErrors.tableArchived();
         if (before.tableId === target.id) return this.load(tx, orderId);
+        if (!(await holdTablesInService(tx, [target.id]))) throw posErrors.tableArchived();
         const occupied = await tx.posOrder.findFirst({
           where: { tableId: target.id, status: 'open' },
           select: { id: true },

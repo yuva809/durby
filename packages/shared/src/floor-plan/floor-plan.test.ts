@@ -16,7 +16,9 @@ import {
   rotationOf,
   snap,
   snapItem,
+  needsTableSetup,
 } from './layout';
+import { TABLE_PRESET_KEYS, TABLE_PRESETS } from './presets';
 
 const id = (n: number) => `0190a000-0000-7000-8000-000000000${String(n).padStart(3, '0')}`;
 const room = { width: 1000, height: 600 };
@@ -467,8 +469,8 @@ describe('layout schema version 3: tables set up in the plan (ADR 0073 amendment
   });
   const sides = { top: 2, right: 0, bottom: 2, left: 0 };
 
-  it('still writes version 2: D1-0 only reads version 3', () => {
-    expect(FLOOR_PLAN_SCHEMA_VERSION).toBe(2);
+  it('writes version 3 from D1', () => {
+    expect(FLOOR_PLAN_SCHEMA_VERSION).toBe(3);
   });
 
   it('reads versions 1 and 2 unchanged next to version 3', () => {
@@ -580,5 +582,51 @@ describe('layout schema version 3: tables set up in the plan (ADR 0073 amendment
     expect(coversWarning({ seats: 4, minParty: 5, maxParty: null })).toBe('above_seats');
     const create = { name: 'T2', seats: 4, shape: 'square', maxParty: 6 };
     expect(ok(v3([table('a', { tableId: null, create })]))).toBe(true);
+  });
+});
+
+describe('table presets (D1)', () => {
+  it('each is a valid new table in a version 3 layout', () => {
+    for (const key of TABLE_PRESET_KEYS) {
+      const preset = TABLE_PRESETS[key];
+      const layout = {
+        schemaVersion: 3,
+        room: { width: 1000, height: 600 },
+        tables: [
+          {
+            key: 't-1',
+            x: 100,
+            y: 100,
+            width: preset.width,
+            height: preset.height,
+            tableId: null,
+            create: {
+              name: 'T1',
+              seats: preset.seats,
+              shape: preset.shape,
+              ...(preset.bookingMode && { bookingMode: preset.bookingMode }),
+            },
+            ...(preset.seatSides && { seatSides: preset.seatSides }),
+          },
+        ],
+        pieces: [],
+      };
+      expect(floorPlanLayoutSchema.safeParse(layout).success, key).toBe(true);
+    }
+  });
+
+  it('keeps the one capacity rule: fixed sides add up to the seats', () => {
+    const { booth } = TABLE_PRESETS;
+    expect(seatsOfSides(booth.seatSides!)).toBe(booth.seats);
+  });
+
+  it('knows when a layout needs version 3', () => {
+    const base = { key: 'a', x: 0, y: 0, width: 80, height: 80 };
+    const plain = { ...base, tableId: null, create: { name: 'A', seats: 2, shape: 'square' } };
+    expect(needsTableSetup({ tables: [plain] })).toBe(false);
+    expect(
+      needsTableSetup({ tables: [{ ...plain, create: { ...plain.create, minParty: 2 } }] }),
+    ).toBe(true);
+    expect(needsTableSetup({ tables: [{ ...plain, seatSides: { top: 1 } }] })).toBe(true);
   });
 });

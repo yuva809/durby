@@ -323,6 +323,7 @@ export class OnlineReservationsService {
     });
     if (booking.tableIds.length > 0) {
       await insertTables(
+        this.bookings.pos,
         tx,
         tenantId,
         id,

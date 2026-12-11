@@ -7,8 +7,9 @@ import {
   type FloorPlanBox,
   type FloorPlanLayout,
   overlappingTables,
+  type ReservationTable,
   rotationOf,
-  TABLE_NAME_MAX_LENGTH,
+  TABLE_PRESET_KEYS,
 } from '@durby/shared';
 import { Redo2, Undo2 } from 'lucide-react';
 import Link from 'next/link';
@@ -21,7 +22,6 @@ import { loadTables } from '../../../lib/pos/api';
 import {
   loadAreaPlan,
   loadPlanVersion,
-  publishPlan,
   restorePlan,
   savePlan,
 } from '../../../lib/pos/floor-plan-api';
@@ -34,17 +34,26 @@ import {
   withoutGone,
 } from '../../../lib/pos/plan-editor';
 import { chairsFor, crowdedTables, seatingOf } from '../../../lib/pos/chairs';
+import {
+  BOOKING_DEFAULTS,
+  commonPrefix,
+  type CurrentTables,
+  lookOf,
+  nextName,
+  type TableValues,
+} from '../../../lib/pos/plan-tables';
+import { loadRuleTables } from '../../../lib/reservations/api';
 import { useActionKey } from '../../../lib/use-action-key';
 import { Field } from '../../form-dialog';
 import { Button } from '../../ui/button';
-import { Input } from '../../ui/input';
 import { Label } from '../../ui/label';
 import { Select } from '../../ui/select';
-import { ConfirmAction } from '../../users/common';
 import { DesignerCanvas } from './designer-canvas';
 import { GenerateDialog } from './generate-dialog';
 import { HistoryPanel } from './history-panel';
 import { PlanView, TableShapeBox } from './plan-canvas';
+import { PublishDialog } from './publish-dialog';
+import { DraftInput, TablePanel } from './table-panel';
 
 /** Room shapes to choose by hand; the generator makes any. */
 const ROOMS = {
@@ -59,6 +68,34 @@ const ROOM_KEYS = Object.keys(ROOMS) as (keyof typeof ROOMS)[];
 export interface PlanAccess {
   canManage: boolean;
   canCreate: boolean;
+  /** Booking rules (covers, booking mode) can be read: the `reservations` feature and `reservations.bookings.read`. */
+  canReadRules?: boolean;
+  /** …and set in the plan: also `reservations.setup.edit`. */
+  canBook?: boolean;
+}
+
+/** The location's tables now, with their booking rules (defaults without them). */
+export function currentTables(
+  tables: readonly DiningTable[],
+  rules: readonly ReservationTable[],
+): CurrentTables {
+  const ruleOf = new Map(rules.map((r) => [r.id, r]));
+  return new Map(
+    tables.map((x) => {
+      const rule = ruleOf.get(x.id);
+      return [
+        x.id,
+        {
+          name: x.name,
+          seats: x.seats,
+          shape: x.shape,
+          bookingMode: rule?.bookingMode ?? BOOKING_DEFAULTS.bookingMode,
+          minParty: rule?.minParty ?? BOOKING_DEFAULTS.minParty,
+          maxParty: rule?.maxParty ?? BOOKING_DEFAULTS.maxParty,
+        } satisfies TableValues,
+      ];
+    }),
+  );
 }
 
 /** A plan to look at, with the names and looks its tables have now. */
@@ -76,7 +113,7 @@ export function PlanPicture({
       label={t('pos.plan.canvas')}
       renderTable={(item) => {
         const table = item.tableId ? tables.get(item.tableId) : undefined;
-        const look = table ?? item.create;
+        const look = lookOf(item, currentTables(table ? [table] : [], []));
         return look ? (
           <TableShapeBox
             shape={look.shape}
@@ -116,7 +153,6 @@ export function Designer({
   const { store } = useAuth();
   const id = useId();
   const saveKey = useActionKey();
-  const publishKey = useActionKey();
   const restoreKey = useActionKey();
   const [plan, setPlan] = useState(initialPlan);
   const [allTables, setAllTables] = useState(initialTables);
@@ -127,8 +163,19 @@ export function Designer({
   const [notice, setNotice] = useState<{ text: string; tone: 'error' | 'info' } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [rules, setRules] = useState<ReservationTable[]>([]);
 
   const area = plan.area;
+  useEffect(() => {
+    if (!access.canReadRules) return;
+    let live = true;
+    void loadRuleTables(store, area.locationId).then((result) => {
+      if (live && result.ok) setRules(result.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [store, area.locationId, access.canReadRules, allTables]);
   const mine = allTables.filter((x) => x.areaId === area.id);
   const byId = new Map(mine.map((x) => [x.id, x]));
   const { layout } = state;
@@ -137,6 +184,29 @@ export function Designer({
   const latest = plan.latest?.version ?? 0;
   const unplaced = mine.filter((x) => !layout.tables.some((item) => item.tableId === x.id));
   const creates = layout.tables.flatMap((item) => (item.create ? [item.create.name] : []));
+  const current = useMemo(() => currentTables(allTables, rules), [allTables, rules]);
+  const looks = useMemo(
+    () =>
+      new Map(
+        layout.tables.flatMap((item) => {
+          const look = lookOf(item, current);
+          return look ? [[item.key, look] as const] : [];
+        }),
+      ),
+    [layout, current],
+  );
+  const onPlan = new Set(layout.tables.flatMap((item) => (item.tableId ? [item.tableId] : [])));
+  // Names in use at the location that this plan doesn't set: tables elsewhere, and this area's off the plan.
+  const taken = useMemo(
+    () => new Set(allTables.filter((x) => !onPlan.has(x.id)).map((x) => x.name)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onPlan follows the layout
+    [allTables, layout],
+  );
+  const presetName = () =>
+    nextName(
+      `${commonPrefix([...looks.values()].map((l) => l.name))}0`,
+      new Set([...taken, ...[...looks.values()].map((l) => l.name)]),
+    );
   const gone = plan.latest
     ? plan.latest.layout.tables.length -
       withoutGone(plan.latest.layout, new Set(byId.keys())).tables.length
@@ -193,23 +263,19 @@ export function Designer({
       ? t('pos.plan.publishNoCreate')
       : null;
   const publishable = latest > 0 && (dirty || plan.live?.version !== latest);
-  const nameOf = (key: string) => {
-    const item = layout.tables.find((x) => x.key === key);
-    return (item?.tableId ? byId.get(item.tableId)?.name : item?.create?.name) ?? '';
-  };
+  const nameOf = (key: string) => looks.get(key)?.name ?? '';
   const overlaps = [...overlappingTables(layout)].map(nameOf);
   // Chairs that touch: a soft hint (Feature C). Memoised on the layout and the tables, not on each render.
   const crowdedKeys = useMemo(() => {
-    const seats = new Map(allTables.map((x) => [x.id, x]));
     // The chairs as drawn (D1-0): none on sides that touch something, so only chairs that are there count.
     const seating = seatingOf(layout);
     return crowdedTables(layout, (item) => {
-      const look = (item.tableId ? seats.get(item.tableId) : undefined) ?? item.create;
+      const look = looks.get(item.key);
       return look
         ? chairsFor(look.shape, look.seats, item.width, item.height, seating.get(item.key))
         : [];
     });
-  }, [layout, allTables]);
+  }, [layout, looks]);
   const crowded = [...crowdedKeys].map(nameOf);
   const room = ROOM_KEYS.find(
     (r) => ROOMS[r].width === layout.room.width && ROOMS[r].height === layout.room.height,
@@ -251,31 +317,27 @@ export function Designer({
           >
             {t('pos.plan.save')}
           </Button>
-          {publishable && !publishBlocked ? (
-            <ConfirmAction
-              variant="default"
-              testId="plan-publish"
-              trigger={t('pos.plan.publish')}
-              title={t('pos.plan.publishTitle', { version: String(latest) })}
-              description={[
-                t('pos.plan.publishText', { count: String(layout.tables.length) }),
-                ...(creates.length > 0
-                  ? [t('pos.plan.publishCreates', { names: creates.join(', ') })]
-                  : []),
-              ].join(' ')}
-              confirm={t('pos.plan.publish')}
-              run={() => publishPlan(store, publishKey, area.id, latest)}
-              onDone={() =>
-                void refresh(true).then(() =>
-                  setNotice((n) => n ?? { text: t('pos.plan.published'), tone: 'info' }),
-                )
-              }
-            />
-          ) : (
-            <Button disabled title={publishBlocked ?? undefined} data-testid="plan-publish">
-              {t('pos.plan.publish')}
-            </Button>
-          )}
+          <PublishDialog
+            areaId={area.id}
+            version={latest}
+            tableCount={layout.tables.length}
+            disabled={!publishable || publishBlocked !== null}
+            disabledReason={publishBlocked}
+            onDone={(archived) =>
+              void refresh(true).then(() =>
+                setNotice(
+                  (n) =>
+                    n ?? {
+                      text:
+                        archived > 0
+                          ? `${t('pos.plan.published')} ${t('pos.plan.publishDialog.archived', { count: String(archived) })}`
+                          : t('pos.plan.published'),
+                      tone: 'info',
+                    },
+                ),
+              )
+            }
+          />
         </div>
       </div>
 
@@ -332,6 +394,23 @@ export function Designer({
                 >
                   <Redo2 aria-hidden />
                 </Button>
+                <Select
+                  aria-label={t('pos.plan.addTable')}
+                  className="w-auto"
+                  value=""
+                  data-testid="plan-add-table"
+                  onChange={(e) => {
+                    const preset = TABLE_PRESET_KEYS.find((k) => k === e.target.value);
+                    if (preset) dispatch({ type: 'addPreset', preset, name: presetName() });
+                  }}
+                >
+                  <option value="">{t('pos.plan.addTable')}</option>
+                  {TABLE_PRESET_KEYS.map((k) => (
+                    <option key={k} value={k}>
+                      {t(`pos.plan.presets.${k}`)}
+                    </option>
+                  ))}
+                </Select>
                 {FLOOR_PLAN_PIECES.map((kind) => (
                   <Button
                     key={kind}
@@ -366,6 +445,7 @@ export function Designer({
                 state={state}
                 dispatch={dispatch}
                 tables={byId}
+                looks={looks}
                 crowded={crowdedKeys}
               />
               {overlaps.length > 0 ? (
@@ -395,11 +475,19 @@ export function Designer({
         <div className="flex flex-col gap-5">
           {preview ? null : (
             <>
-              <Inspector
-                key={state.selected ?? ''}
+              <TablePanel
+                key={`panel:${state.selection.join()}`}
                 state={state}
                 dispatch={dispatch}
-                name={selectedName(state, byId, t)}
+                current={current}
+                taken={taken}
+                canBook={access.canBook === true}
+              />
+              <Inspector
+                key={`inspector:${state.selected ?? ''}`}
+                state={state}
+                dispatch={dispatch}
+                name={state.selected ? selectedName(state, looks, t) : null}
               />
               <section className="flex flex-col gap-2" data-testid="plan-unplaced">
                 <h2 className="text-sm font-medium">{t('pos.plan.notOnPlan')}</h2>
@@ -449,14 +537,13 @@ function startLayout(plan: AreaFloorPlanResponse, tables: readonly DiningTable[]
 
 function selectedName(
   state: EditorProps['state'],
-  tables: ReadonlyMap<string, DiningTable>,
+  looks: ReadonlyMap<string, TableValues>,
   t: T,
 ): string | null {
   const { layout, selected } = state;
   const piece = layout.pieces.find((p) => p.key === selected);
   if (piece) return t(`pos.plan.pieces.${piece.kind}`);
-  const item = layout.tables.find((x) => x.key === selected);
-  return (item?.tableId ? tables.get(item.tableId)?.name : item?.create?.name) ?? null;
+  return selected ? (looks.get(selected)?.name ?? null) : null;
 }
 
 /** Exact values of the selected item; a new table's name and seats; delete. */
@@ -467,9 +554,20 @@ function Inspector({
 }: Pick<EditorProps, 'state' | 'dispatch'> & { name: string | null }) {
   const t = useT();
   const id = useId();
-  const { layout, selected } = state;
+  const { layout, selected, selection } = state;
   const table = layout.tables.find((x) => x.key === selected);
   const item = table ?? layout.pieces.find((p) => p.key === selected);
+  if (selection.length > 1) {
+    return (
+      <Button
+        variant="outline"
+        data-testid="plan-remove"
+        onClick={() => dispatch({ type: 'removeSelected' })}
+      >
+        {t('pos.plan.takeOff')}
+      </Button>
+    );
+  }
   if (!item || name === null) {
     return (
       <section className="flex flex-col gap-2">
@@ -480,42 +578,7 @@ function Inspector({
   }
   return (
     <section className="flex flex-col gap-3" data-testid="plan-inspector">
-      <h2 className="text-sm font-medium">
-        {name}
-        {table?.create ? ` · ${t('pos.plan.newTable')}` : null}
-      </h2>
-      {table?.create ? (
-        <div className="grid grid-cols-2 gap-3">
-          <Field id={`${id}-name`} label={t('pos.fields.name')} problem={null}>
-            <DraftInput
-              id={`${id}-name`}
-              value={table.create.name}
-              maxLength={TABLE_NAME_MAX_LENGTH}
-              commit={(text) => {
-                const next = text.trim();
-                const taken = layout.tables.some(
-                  (x) => x.key !== item.key && x.create?.name === next,
-                );
-                if (next === '' || taken) return false;
-                dispatch({ type: 'rename', key: item.key, create: { name: next } });
-                return true;
-              }}
-            />
-          </Field>
-          <Field id={`${id}-seats`} label={t('pos.fields.seats')} problem={null}>
-            <DraftInput
-              id={`${id}-seats`}
-              value={String(table.create.seats)}
-              commit={(text) => {
-                const seats = /^\d{1,3}$/.test(text.trim()) ? Number(text) : 0;
-                if (seats < 1 || seats > 100) return false;
-                dispatch({ type: 'rename', key: item.key, create: { seats } });
-                return true;
-              }}
-            />
-          </Field>
-        </div>
-      ) : null}
+      {table ? null : <h2 className="text-sm font-medium">{name}</h2>}
       <div className="grid grid-cols-2 gap-3">
         {(['x', 'y', 'width', 'height'] as const).map((side: keyof FloorPlanBox) => (
           <Field
@@ -564,38 +627,6 @@ function Inspector({
         <p className="text-xs text-muted-foreground">{t('pos.plan.takeOffHint')}</p>
       ) : null}
     </section>
-  );
-}
-
-/** Follows the plan while it isn't typed in; takes the text on Enter or when left, and goes back if it's no good. */
-function DraftInput({
-  id,
-  value,
-  maxLength,
-  commit,
-}: {
-  id: string;
-  value: string;
-  maxLength?: number;
-  commit: (text: string) => boolean;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const finish = () => {
-    if (draft !== null && draft !== value) commit(draft);
-    setDraft(null);
-  };
-  return (
-    <Input
-      id={id}
-      value={draft ?? value}
-      maxLength={maxLength}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={finish}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') finish();
-        if (e.key === 'Escape') setDraft(null);
-      }}
-    />
   );
 }
 

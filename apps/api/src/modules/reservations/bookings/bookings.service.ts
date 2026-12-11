@@ -122,7 +122,8 @@ export class BookingsService {
     private readonly outbox: OutboxService,
     private readonly idempotency: IdempotencyService,
     private readonly clock: Clock,
-    private readonly pos: PosFloorReader,
+    /** Also for the other booking writers' `insertTables`. */
+    readonly pos: PosFloorReader,
   ) {}
 
   /** The response bodies of `rows`, with the tables pos archived since (one query, in `tx`). */
@@ -187,7 +188,7 @@ export class BookingsService {
         },
         select: { id: true },
       });
-      await insertTables(tx, tenantId, id, body.locationId, verdict.tableIds, start, end);
+      await insertTables(this.pos, tx, tenantId, id, body.locationId, verdict.tableIds, start, end);
       // Only once the tables are ours: concurrent losers (23P01) never queue on the counter lock,
       // which stays held until commit (ADR 0012: as late as possible).
       await assignNumber(tx, this.numbering, id);
@@ -300,7 +301,7 @@ export class BookingsService {
       }
       if (tablesChanged) {
         await tx.reservationTable.deleteMany({ where: { reservationId: id } });
-        await insertTables(tx, tenantId, id, found.locationId, tableIds, start, end);
+        await insertTables(this.pos, tx, tenantId, id, found.locationId, tableIds, start, end);
       }
       const next = await read(tx, id);
       const before = reservationSnapshot(current);
@@ -518,8 +519,13 @@ export function guestDetails(
   };
 }
 
-/** The table rows; `period` and `blocking` match the reservation (its trigger checks). */
+/**
+ * The table rows; `period` and `blocking` match the reservation (its trigger checks). First the tables are held in
+ * service through pos's read port (docs/modules/pos.md → D1 publish race): a floor plan being published can't archive
+ * them under this booking, and one archived meanwhile is refused here.
+ */
 export async function insertTables(
+  pos: Pick<PosFloorReader, 'holdInService'>,
   tx: TenantTransactionClient,
   tenantId: string,
   reservationId: string,
@@ -528,6 +534,7 @@ export async function insertTables(
   start: Date,
   end: Date,
 ): Promise<void> {
+  if (!(await pos.holdInService(tableIds, tx))) throw reservationErrors.tableNotFound();
   for (const tableId of tableIds) {
     await exclusive(
       () => tx.$executeRaw`

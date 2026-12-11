@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { floorPlanLayoutSchema } from '../floor-plan/layout';
+import { floorPlanLayoutSchema, TABLE_FIELDS } from '../floor-plan/layout';
 
 /** Bodies of the floor plan routes (docs/modules/pos.md → Step 8, ADR 0073). */
 
@@ -43,13 +43,78 @@ export const saveFloorPlanRequestSchema = z.strictObject({
 
 export const restoreFloorPlanRequestSchema = z.strictObject({ baseVersion });
 
-export const publishFloorPlanRequestSchema = z.strictObject({ version });
+/** A choice for a conflict (docs/modules/pos.md → D1): the plan's value, or the one the table has now. */
+export const floorPlanResolutionSchema = z.strictObject({
+  tableId: z.uuid(),
+  field: z.enum(TABLE_FIELDS),
+  use: z.enum(['plan', 'current']),
+});
+
+export const publishFloorPlanRequestSchema = z.strictObject({
+  version,
+  /** Tables of the area, in service and not on the plan, to archive. */
+  archive: z.array(z.uuid()).max(500).optional(),
+  resolutions: z.array(floorPlanResolutionSchema).max(1000).optional(),
+});
+
+const fieldValue = z.union([z.string(), z.int(), z.null()]);
+
+/** Why a table can't be archived now: an open order (pos) or a booking that hasn't ended (reservations). */
+export const TABLE_IN_USE_REASONS = ['open_order', 'booking'] as const;
+/** Why renaming a table deserves a warning: someone is at it or booked on it today. */
+export const RENAME_WARNING_REASONS = ['open_order', 'booking_today'] as const;
+
+/** What publishing a version would do (GET …/versions/:version/publish-check), for the publish dialog. */
+export const publishCheckResponseSchema = z.object({
+  version,
+  created: z.array(z.object({ key: z.string(), name: z.string() })),
+  changes: z.array(
+    z.object({
+      tableId: z.uuid(),
+      /** The name now. */
+      name: z.string(),
+      fields: z.array(
+        z.object({
+          field: z.enum(TABLE_FIELDS),
+          from: fieldValue,
+          to: fieldValue,
+          current: fieldValue,
+          /** Changed elsewhere since the draft changed it: needs a choice. */
+          conflict: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  /** Tables of the area in service that are not on this version. */
+  offPlan: z.array(
+    z.object({
+      tableId: z.uuid(),
+      name: z.string(),
+      /** The live plan had it: archiving is the default. */
+      wasOnPlan: z.boolean(),
+      blockers: z.array(z.enum(TABLE_IN_USE_REASONS)),
+    }),
+  ),
+  /** Combinations that include a table not on the plan: archived when one of their tables is. */
+  combinations: z.array(z.object({ id: z.uuid(), name: z.string(), tableIds: z.array(z.uuid()) })),
+  renames: z.array(
+    z.object({
+      tableId: z.uuid(),
+      from: z.string(),
+      to: z.string(),
+      reasons: z.array(z.enum(RENAME_WARNING_REASONS)),
+    }),
+  ),
+});
 
 export const publishFloorPlanResponseSchema = z.object({
   /** The live version; a new one when tables were created. */
   version,
   layout: floorPlanLayoutSchema,
   created: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  /** Tables archived, and combinations archived with them. */
+  archived: z.array(z.uuid()).default([]),
+  combinationsArchived: z.array(z.uuid()).default([]),
 });
 
 export const livePlansQuerySchema = z.object({ locationId: z.uuid() });
@@ -68,6 +133,10 @@ export type SaveFloorPlanRequest = z.infer<typeof saveFloorPlanRequestSchema>;
 export type RestoreFloorPlanRequest = z.infer<typeof restoreFloorPlanRequestSchema>;
 export type PublishFloorPlanRequest = z.infer<typeof publishFloorPlanRequestSchema>;
 export type PublishFloorPlanResponse = z.infer<typeof publishFloorPlanResponseSchema>;
+export type FloorPlanResolution = z.infer<typeof floorPlanResolutionSchema>;
+export type PublishCheckResponse = z.infer<typeof publishCheckResponseSchema>;
+export type TableInUseReason = (typeof TABLE_IN_USE_REASONS)[number];
+export type RenameWarningReason = (typeof RENAME_WARNING_REASONS)[number];
 export type LivePlansQuery = z.infer<typeof livePlansQuerySchema>;
 export type LivePlansResponse = z.infer<typeof livePlansResponseSchema>;
 export type LivePlan = LivePlansResponse['data'][number];

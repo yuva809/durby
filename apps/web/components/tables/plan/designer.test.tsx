@@ -58,9 +58,9 @@ let tables: ReturnType<typeof table>[];
 let answers: Record<string, () => Response>;
 const writes: { path: string; body: Record<string, unknown> }[] = [];
 
-const signedIn = (role: SystemRole = 'owner', without: string[] = []) => {
+const signedIn = (role: SystemRole = 'owner', without: string[] = [], features = ['pos']) => {
   mockState.session = sessionFixture({
-    activeFeatures: ['pos'],
+    activeFeatures: features,
     activePermissions: [...systemRolePermissions(role)].filter((p) => !without.includes(p)),
   });
 };
@@ -91,6 +91,20 @@ beforeEach(() => {
     if (answer) return Promise.resolve(answer());
     if (path === base) return Promise.resolve(Response.json(plan));
     if (path === '/api/v1/pos/tables') return Promise.resolve(Response.json({ data: tables }));
+    if (path === '/api/v1/reservations/tables') {
+      return Promise.resolve(
+        Response.json({
+          data: tables.map((x) => ({
+            ...x,
+            bookingMode: 'all',
+            minParty: x.name === 'T1' ? 2 : 1,
+            maxParty: null,
+          })),
+        }),
+      );
+    }
+    const checked = /^\/versions\/(\d+)\/publish-check$/.exec(short);
+    if (checked) return Promise.resolve(Response.json(check({ version: Number(checked[1]) })));
     return Promise.resolve(Response.json({ code: 'x', message: 'x' }, { status: 404 }));
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
@@ -128,6 +142,15 @@ const drag = (target: Element, dx: number, dy: number) => {
   fireEvent.pointerUp(target, { ...at, clientX: 100 + dx, clientY: 100 + dy });
 };
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const check = (extra: object = {}) => ({
+  version: 2,
+  created: [],
+  changes: [],
+  offPlan: [],
+  combinations: [],
+  renames: [],
+  ...extra,
+});
 const savedLayout = () => floorPlanLayoutSchema.parse(writes.at(-1)!.body.layout);
 
 describe('floor plan designer', () => {
@@ -310,7 +333,9 @@ describe('floor plan designer', () => {
       await userEvent.type(name, `${text}{Enter}`);
     };
     await type('T4');
-    expect((name as HTMLInputElement).value).toBe('T3');
+    // The doubled name stays typed in with why, and the plan keeps T3.
+    expect(screen.getByText('This name is already used at this location.')).toBeTruthy();
+    expect(item('t-1').textContent).toBe('T34');
     await type(' ');
     expect((name as HTMLInputElement).value).toBe('T3');
     await type('Window');
@@ -336,12 +361,13 @@ describe('floor plan designer', () => {
       ],
     };
     plan.latest = { version: 2, layout };
+    answers['GET /versions/2/publish-check'] = () =>
+      Response.json(check({ version: 2, created: [{ key: 't-2', name: 'T3' }] }));
     await open();
     await userEvent.click(screen.getByTestId('plan-publish'));
-    const dialog = within(await screen.findByRole('alertdialog'));
-    expect(dialog.getByText(/New tables are created: T3\./).textContent).toContain(
-      'Tables on it: 2',
-    );
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('New tables: T3')).toBeTruthy();
+    expect(dialog.getByText(/Tables on it: 2/)).toBeTruthy();
     answers['POST /publish'] = () => {
       const done = {
         ...layout,
@@ -360,7 +386,10 @@ describe('floor plan designer', () => {
     };
     await userEvent.click(dialog.getByRole('button', { name: 'Publish' }));
     await waitFor(() => expect(status()).toContain('Published: version 3'));
-    expect(writes.at(-1)).toEqual({ path: '/publish', body: { version: 2 } });
+    expect(writes.at(-1)).toEqual({
+      path: '/publish',
+      body: { version: 2, archive: [], resolutions: [] },
+    });
     expect(screen.getByText('Published.')).toBeTruthy();
     expect(item('t-2').textContent).toBe('T34');
     expect(asButton(screen.getByTestId('plan-publish')).disabled).toBe(true);
@@ -372,8 +401,8 @@ describe('floor plan designer', () => {
     answers['POST /publish'] = () =>
       Response.json({ code: 'pos.table_name_taken', message: 'x' }, { status: 409 });
     await userEvent.click(screen.getByTestId('plan-publish'));
-    const dialog = within(await screen.findByRole('alertdialog'));
-    await userEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(await dialog.findByTestId('publish-confirm'));
     expect(
       await dialog.findByText('This location already has a table with this name.'),
     ).toBeTruthy();
@@ -637,6 +666,176 @@ describe('floor plan designer', () => {
         'Chairs are tight at: T1, T2. You can still save.',
       );
       expect(asButton(button('Save')).disabled).toBe(false);
+    });
+  });
+
+  describe('setting tables up (D1)', () => {
+    it('edits a table in the panel: name, seats per side, covers with a warning', async () => {
+      signedIn('owner', [], ['pos', 'reservations']);
+      await open();
+      act(() => item('t-1').focus());
+      const panel = within(screen.getByTestId('table-panel'));
+      // The booking rule now comes from reservations.
+      expect((await panel.findByTestId<HTMLInputElement>('table-min')).value).toBe('2');
+      const name = panel.getByLabelText('Name');
+      await userEvent.clear(name);
+      await userEvent.type(name, 'T9{Enter}');
+      expect(panel.getByText('This name is already used at this location.')).toBeTruthy();
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Window{Enter}');
+      expect(item('t-1').textContent).toContain('Window');
+      expect(item('t-1').dataset.pending).toBe('true');
+      await userEvent.click(panel.getByTestId('sides-fixed'));
+      const top = panel.getByTestId('side-top');
+      await userEvent.clear(top);
+      await userEvent.type(top, '3{Enter}');
+      expect(panel.getByTestId<HTMLInputElement>('table-seats').value).toBe('5');
+      expect(panel.getByTestId<HTMLInputElement>('table-seats').disabled).toBe(true);
+      const max = panel.getByTestId('table-max');
+      await userEvent.type(max, '7{Enter}');
+      expect(panel.getByTestId('covers-warning')).toBeTruthy();
+      await userEvent.click(button('Save'));
+      await waitFor(() => expect(writes.at(-1)?.path).toBe('/versions'));
+      const saved = savedLayout();
+      expect(saved.schemaVersion).toBe(3);
+      expect(saved.tables[0]).toMatchObject({
+        seatSides: { top: 3, right: 0, bottom: 2, left: 0 },
+        update: {
+          to: { name: 'Window', seats: 5, maxParty: 7 },
+          from: { name: 'T1', seats: 4, maxParty: null },
+        },
+      });
+    });
+
+    it('hides booking fields without reservations', async () => {
+      signedIn();
+      await open();
+      act(() => item('t-1').focus());
+      expect(screen.getByTestId('table-panel')).toBeTruthy();
+      expect(screen.queryByTestId('table-min')).toBeNull();
+      expect(screen.queryByTestId('table-booking-mode')).toBeNull();
+    });
+
+    it('adds a preset, selects more with Shift, duplicates and renumbers', async () => {
+      signedIn();
+      await open();
+      await userEvent.selectOptions(screen.getByTestId('plan-add-table'), 'squareFour');
+      expect(items()).toEqual(['wall-1', 't-1', 't-2']);
+      expect(item('t-2').textContent).toContain('T3');
+      fireEvent.pointerDown(item('t-1'), { pointerId: 1, button: 0, shiftKey: true });
+      expect(screen.getByText('2 selected')).toBeTruthy();
+      await userEvent.click(screen.getByTestId('duplicate'));
+      expect(items()).toHaveLength(5);
+      expect(screen.getByText('2 selected')).toBeTruthy();
+      await userEvent.click(screen.getByTestId('renumber'));
+      const form = within(screen.getByTestId('renumber-form'));
+      await userEvent.clear(form.getByTestId('renumber-prefix'));
+      await userEvent.type(form.getByTestId('renumber-prefix'), 'B');
+      await userEvent.click(form.getByTestId('renumber-apply'));
+      const names = screen.getAllByTestId('plan-item').map((e) => e.textContent ?? '');
+      expect(names.filter((n) => n.startsWith('B')).length).toBe(2);
+    });
+
+    it('selects with a box on the floor', async () => {
+      signedIn();
+      await open();
+      const canvas = screen.getByTestId('plan-canvas');
+      const at = { pointerId: 2, button: 0 };
+      // 1000 units are 500 px: the box from (80, 80) to (200, 200) touches t-1 only.
+      fireEvent.pointerDown(canvas, { ...at, clientX: 40, clientY: 40 });
+      fireEvent.pointerMove(canvas, { ...at, clientX: 100, clientY: 100 });
+      expect(screen.getByTestId('plan-marquee')).toBeTruthy();
+      fireEvent.pointerUp(canvas, { ...at, clientX: 100, clientY: 100 });
+      expect(item('t-1').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('asks about conflicts and archives off-plan tables at publish', async () => {
+      signedIn();
+      await open();
+      answers['GET /versions/2/publish-check'] = () =>
+        Response.json(
+          check({
+            changes: [
+              {
+                tableId: id(11),
+                name: 'T1',
+                fields: [{ field: 'seats', from: 4, to: 6, current: 5, conflict: true }],
+              },
+            ],
+            renames: [{ tableId: id(11), from: 'T1', to: 'Window', reasons: ['open_order'] }],
+            offPlan: [
+              { tableId: id(12), name: 'T2', wasOnPlan: true, blockers: [] },
+              { tableId: id(19), name: 'T9', wasOnPlan: false, blockers: ['booking'] },
+            ],
+            combinations: [{ id: id(30), name: 'T2+T3', tableIds: [id(12), id(13)] }],
+          }),
+        );
+      answers['POST /publish'] = () =>
+        Response.json(
+          {
+            version: 2,
+            layout: LAYOUT,
+            created: [],
+            archived: [id(12)],
+            combinationsArchived: [id(30)],
+          },
+          { status: 201 },
+        );
+      await userEvent.click(screen.getByTestId('plan-publish'));
+      const dialog = within(await screen.findByRole('dialog'));
+      await dialog.findByTestId('publish-conflict');
+      expect(dialog.getByText(/T1 → Window \(open order\)/)).toBeTruthy();
+      expect(dialog.getByText('Archived with their tables: T2+T3')).toBeTruthy();
+      const [t2, t9] = dialog.getAllByTestId('publish-archive');
+      expect(t2!.getAttribute('aria-checked')).toBe('true');
+      expect((t9 as HTMLButtonElement).disabled).toBe(true);
+      expect(dialog.getByText("Can't be archived now: upcoming booking")).toBeTruthy();
+      const confirm = dialog.getByTestId<HTMLButtonElement>('publish-confirm');
+      expect(confirm.disabled).toBe(true);
+      await userEvent.click(dialog.getByLabelText('Keep 5'));
+      expect(confirm.disabled).toBe(false);
+      await userEvent.click(confirm);
+      await waitFor(() =>
+        expect(writes.at(-1)).toEqual({
+          path: '/publish',
+          body: {
+            version: 2,
+            archive: [id(12)],
+            resolutions: [{ tableId: id(11), field: 'seats', use: 'current' }],
+          },
+        }),
+      );
+    });
+
+    it('checks again when a table came into use', async () => {
+      signedIn();
+      await open();
+      let checks = 0;
+      answers['GET /versions/2/publish-check'] = () => {
+        checks += 1;
+        return Response.json(
+          check({
+            offPlan: [
+              {
+                tableId: id(12),
+                name: 'T2',
+                wasOnPlan: true,
+                blockers: checks > 1 ? ['open_order'] : [],
+              },
+            ],
+          }),
+        );
+      };
+      answers['POST /publish'] = () =>
+        Response.json(
+          { code: 'pos.table_in_use', message: 'x', details: { tables: [] } },
+          { status: 409 },
+        );
+      await userEvent.click(screen.getByTestId('plan-publish'));
+      const dialog = within(await screen.findByRole('dialog'));
+      await userEvent.click(await dialog.findByTestId('publish-confirm'));
+      expect(await dialog.findByText(/Can't be archived now: open order/)).toBeTruthy();
+      expect(checks).toBe(2);
     });
   });
 });

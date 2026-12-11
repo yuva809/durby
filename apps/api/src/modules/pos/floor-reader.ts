@@ -8,6 +8,7 @@ import {
   type TenantTransactionClient,
 } from '../../platform/tenancy';
 import { readLivePlans } from './live-plans';
+import { holdTablesInService } from './table-locks';
 
 /** A dining table as other modules see it (docs/modules/reservations.md → R0.3). */
 export interface FloorTable {
@@ -65,8 +66,9 @@ const uuid = z.uuid();
 
 /**
  * pos's read port for other modules (reservations, ADR 0019 §7): tables and which of them an open
- * order holds. Reads only, in the current tenant (RLS); it checks no permission keys, so callers
- * check their own at the location before calling. pos never imports its consumers.
+ * order holds. Reads only (and `holdInService`'s shared lock), in the current tenant (RLS); it checks
+ * no permission keys, so callers check their own at the location before calling. pos never imports
+ * its consumers.
  */
 @Injectable()
 export class PosFloorReader {
@@ -96,6 +98,16 @@ export class PosFloorReader {
     return this.db.$transaction((t) => readLivePlans(t, locationId), {
       isolationLevel: 'RepeatableRead',
     });
+  }
+
+  /**
+   * Keeps these tables in service until `tx` ends, before the caller writes them (a booking's tables): a floor plan
+   * being published can't archive them meanwhile, and one published just before is seen (ADR 0073 decision 12). False
+   * when one is unknown or archived.
+   */
+  holdInService(tableIds: readonly string[], tx: TenantTransactionClient): Promise<boolean> {
+    if (!tableIds.every((id) => uuid.safeParse(id).success)) return Promise.resolve(false);
+    return holdTablesInService(tx, tableIds);
   }
 
   /** One table, archived or not; null if it doesn't exist in this tenant. */

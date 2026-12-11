@@ -296,3 +296,97 @@ describe('floor plan editor', () => {
     expect((t.y + t.height / 2) % 10).toBe(0);
   });
 });
+
+describe('setting tables up (D1)', () => {
+  const current = new Map([
+    [
+      id(1),
+      {
+        name: 'T1',
+        seats: 4,
+        shape: 'square' as const,
+        bookingMode: 'all' as const,
+        minParty: 1,
+        maxParty: null,
+      },
+    ],
+  ]);
+  const keysOf = (state: EditorState) => state.layout.tables.map((t) => t.key);
+
+  it('selects more with Shift and with a box, and moves the selection as one step', () => {
+    const state = run(
+      start(),
+      { type: 'select', key: 't-1' },
+      { type: 'select', key: 't-2', add: true },
+    );
+    expect(state.selection).toEqual(['t-1', 't-2']);
+    expect(run(state, { type: 'select', key: 't-1', add: true }).selection).toEqual(['t-2']);
+    expect(run(start(), { type: 'selectMany', keys: ['t-2', 'wall-1'] }).selection).toEqual([
+      't-2',
+      'wall-1',
+    ]);
+    const moved = run(
+      state,
+      { type: 'dragStart', key: 't-1' },
+      { type: 'moveGroup', dx: 48, dy: 0 },
+      { type: 'moveGroup', dx: 103, dy: 0 },
+      { type: 'dragEnd' },
+    );
+    expect([box(moved, 't-1')[0], box(moved, 't-2')[0]]).toEqual([200, 400]);
+    expect(moved.selection).toEqual(['t-1', 't-2']);
+    const undone = run(moved, { type: 'undo' });
+    expect([box(undone, 't-1')[0], box(undone, 't-2')[0]]).toEqual([100, 300]);
+    const nudged = run(state, { type: 'nudge', dx: 10, dy: 0 });
+    expect([box(nudged, 't-1')[0], box(nudged, 't-2')[0]]).toEqual([110, 310]);
+    expect(nudged.past).toHaveLength(1);
+  });
+
+  it('edits several tables at once and removes the selection', () => {
+    const state = run(
+      start(),
+      { type: 'selectMany', keys: ['t-1', 't-2'] },
+      { type: 'edit', keys: ['t-1', 't-2'], fields: { seats: 6 }, current },
+    );
+    expect(state.layout.schemaVersion).toBe(3);
+    expect(state.layout.tables[0]!.update).toEqual({ to: { seats: 6 }, from: { seats: 4 } });
+    expect(state.layout.tables[1]!.create?.seats).toBe(6);
+    const gone = run(state, { type: 'removeSelected' });
+    expect(keysOf(gone)).toEqual([]);
+    expect(gone.selection).toEqual([]);
+  });
+
+  it('adds a preset, duplicates with the next free names, and renumbers in reading order', () => {
+    const booth = run(start(), { type: 'addPreset', preset: 'booth', name: 'T3' });
+    const added = booth.layout.tables.at(-1)!;
+    expect(added).toMatchObject({
+      create: { name: 'T3', seats: 4, shape: 'long' },
+      seatSides: { top: 2, right: 0, bottom: 2, left: 0 },
+    });
+    expect(booth.layout.schemaVersion).toBe(3);
+    const copies = run(booth, {
+      type: 'duplicate',
+      count: 2,
+      current,
+      taken: new Set(['T4']),
+    });
+    const made = copies.layout.tables.slice(-2);
+    expect(made.map((t) => t.create?.name)).toEqual(['T5', 'T6']);
+    expect(made.every((t) => t.seatSides?.top === 2)).toBe(true);
+    expect(overlappingTables(copies.layout).size).toBe(0);
+    expect(copies.selection).toEqual(made.map((t) => t.key));
+
+    const renumbered = run(start(), { type: 'renumber', prefix: 'A', start: 10, current });
+    expect(renumbered.layout.tables[0]!.update?.to).toEqual({ name: 'A10' });
+    expect(renumbered.layout.tables[1]!.create?.name).toBe('A11');
+    expect(renumbered.past).toHaveLength(1);
+  });
+
+  it('caps copies at 20', () => {
+    const state = run(
+      start(),
+      { type: 'select', key: 't-2' },
+      { type: 'duplicate', count: 50, current, taken: new Set() },
+    );
+    expect(state.layout.tables).toHaveLength(22);
+  });
+});

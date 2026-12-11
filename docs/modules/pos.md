@@ -536,7 +536,7 @@ served as sent, never rewritten; readers take `rotation ?? 0`. The designer sets
 left in the table's own frame; absent = Auto; not on round tables), `update` (changed name, seats, shape, covers or
 booking mode, with the values the draft started from) and, in `create`, the booking mode and covers. With `seatSides`,
 the seats are their sum (checked where the layout carries both, and min ≤ max). Versions 1 and 2 load unchanged. D1-0
-only reads version 3; the designer writes it from D1.
+only read version 3; from D1 the designer writes it (see D1 below).
 Chairs are drawn, never stored (`apps/web/lib/pos/chairs.ts`): from `seatSides`, or in Auto from the seats and shape
 (long sides first at a comfortable spacing, then the ends, then closer). `seatingOf(layout)` finds the sides that touch
 another table, a wall or bar, or the room's edge (an 8-unit gap, at the items' angles); those get no chairs. In Auto
@@ -547,14 +547,15 @@ tables whose chairs touch another table or a wall, without blocking.
 between tables and 0.6 m to the walls; existing tables first, in their order; new names go on with the area's numbering.
 When they don't fit it answers how many do. Pure; it saves nothing.
 
-| Method + path                                         | Permission (at the area's location)                         | Body                      |
-| ----------------------------------------------------- | ----------------------------------------------------------- | ------------------------- |
-| `GET /pos/areas/:areaId/floor-plan`                   | `pos.tables.read`                                           | newest, live, last 50     |
-| `GET /pos/areas/:areaId/floor-plan/versions/:version` | `pos.tables.read`                                           |                           |
-| `POST /pos/areas/:areaId/floor-plan/versions`         | `pos.tables.edit`                                           | `{ baseVersion, layout }` |
-| `POST …/floor-plan/versions/:version/restore`         | `pos.tables.edit`                                           | `{ baseVersion }`         |
-| `POST /pos/areas/:areaId/floor-plan/publish`          | `pos.tables.edit`; with new tables also `pos.tables.create` | `{ version }`             |
-| `GET /pos/floor/plans?locationId=`                    | `pos.orders.read`                                           | live plans by area        |
+| Method + path                                         | Permission (at the area's location)                         | Body                                  |
+| ----------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------- |
+| `GET /pos/areas/:areaId/floor-plan`                   | `pos.tables.read`                                           | newest, live, last 50                 |
+| `GET /pos/areas/:areaId/floor-plan/versions/:version` | `pos.tables.read`                                           |                                       |
+| `POST /pos/areas/:areaId/floor-plan/versions`         | `pos.tables.edit`                                           | `{ baseVersion, layout }`             |
+| `POST …/floor-plan/versions/:version/restore`         | `pos.tables.edit`                                           | `{ baseVersion }`                     |
+| `GET …/floor-plan/versions/:version/publish-check`    | `pos.tables.edit`                                           | what publishing would do              |
+| `POST /pos/areas/:areaId/floor-plan/publish`          | `pos.tables.edit`; with new tables also `pos.tables.create` | `{ version, archive?, resolutions? }` |
+| `GET /pos/floor/plans?locationId=`                    | `pos.orders.read`                                           | live plans by area                    |
 
 Writes lock the area's row and complete their idempotency key in the transaction. `baseVersion` is the newest version the
 caller has seen (0 = none). Publishing creates the plan's new tables, writes a version naming them and makes that one
@@ -562,7 +563,7 @@ live, or does nothing at all; publishing the live version writes nothing.
 
 Errors: `pos.floor_plan_changed` (409, a newer version exists), `pos.floor_plan_table_invalid` (409, saving a table that is
 not in the area or out of service), `pos.floor_plan_not_found` (404), `pos.table_name_taken` (409, publishing),
-`pos.floor_plan_newer` (409, D1-0 only: saving or publishing a version 3 plan with table changes, which D1 applies). Audit:
+`pos.floor_plan_newer` (409, D1-0 only, no longer sent from D1: a version 3 plan with table changes). Audit:
 `pos.floor_plan.saved`, `.restored`, `.published` (entity `floor_plan`, counts only).
 
 **Web.** `/tables/plan/<areaId>`: the designer (from 1024 px, smaller screens look only). `/tables`: an area with a live plan
@@ -570,6 +571,95 @@ shows it; "All" is a grid once its location has one. `/service`: Plan / List (`?
 and pans (pinch, buttons, double tap on the floor), with tap targets of at least 44 px and less detail on small tables
 (ADR 0073 decision 11, amended 2026-12-08). Tables of the area
 that are not on the plan are listed below it; tables that left the area or are out of service are not drawn.
+
+### D1: tables are set up in the plan (ADR 0073 decision 12)
+
+The designer is the main place to set up tables (ADR 0103: edit in place, adjustable presets, duplicate and bulk edit).
+The Tables page keeps working and links to each area's plan.
+
+**Where each field lives.** Position, size, angle and seats per side are plan data. Name, seats and shape are the
+table's (`dining_tables`). Covers (min, max) and booking mode are the table's booking rule (`reservation_table_rules`,
+reservations). A draft changes none of them: an existing table's changes ride in its `update` (`to`, and `from`: the
+values when the draft first changed that field), a new table's in `create`. Publishing applies them all in one
+transaction. The designer writes layout version 3 once a plan has a table change, seats per side or booking fields;
+other plans keep their version.
+
+**Table panel** (one table selected): name, shape, seats, seats per side (Auto, or a count for each side), min and max
+covers, booking mode, position, size, angle, duplicate, take off the plan. **One capacity rule:** with fixed sides the
+seats are their sum; the seats field follows the sides and is not typed. Max covers is empty by default (= the seats);
+above the seats is allowed and the panel warns (`coversWarning`). Booking fields show only with the `reservations`
+feature and `reservations.setup.edit` at the location.
+
+**Presets** (`TABLE_PRESETS`, `packages/shared/src/floor-plan/presets.ts`): 2-top, square 4-top, long 4-top, 6-top,
+round 8, booth (long, seats on the long sides only) and high-top (walk-ins only). Each gives shape, seats, size and seat
+sides and, for the high-top, the booking mode. A preset only fills in a new table; everything can then be changed.
+
+**Bulk tools.** Click selects one item; Shift-click adds or removes; dragging on empty floor draws a box that selects
+everything it touches (Shift adds). Dragging any selected item moves the selection as one undo step; arrow keys move it;
+Delete takes it off. With several tables selected the panel edits what they share (shape, seats, seats per side Auto,
+covers, booking mode); a field they differ in shows "mixed" until typed. **Duplicate ×N** copies the selected tables
+N times (1–20, the plan's 100-table limit), as new tables with the next free names (`T5` → `T6`, `T7`…; a name without a
+number gets ` 2`, ` 3`…), the same look, seat sides and booking fields, placed in the nearest free spots. **Renumber**
+names the selected tables (or all) in reading order (rows top to bottom, then left to right, by their centres): a
+prefix (default the common prefix of their names, else `T`) and a start number (default 1). Names stay unique among
+the location's tables in service, also across areas; a clash is shown and nothing changes.
+
+**Publish dialog.** Before publishing, the designer asks `GET …/versions/:version/publish-check` and shows:
+
+- the new tables;
+- every changed table, field by field (old → new). A **conflict** is a field the draft changed that was also changed
+  elsewhere (the Tables page, reservations setup) since: current ≠ `from` and current ≠ `to`. Each conflict shows both
+  values and needs a choice (keep the plan's, keep the current); publishing without a choice for every conflict answers
+  `409 pos.floor_plan_conflict`;
+- **renames** of a table with an open order or a booking on today's service day: a warning, never a block;
+- tables of the area **not on the plan**, each with "Archive" (on by default for tables the live plan had; off for
+  tables never placed). A table with an open order (pos) or a booking that hasn't ended yet (reservations: pending,
+  booked, arrived or seated) can't be archived; it shows why and stays in the area;
+- **combinations** that include a table being archived: they are archived with it.
+
+`POST …/publish` takes `{ version, archive?, resolutions? }` (`archive`: table ids, each in this area, in service and
+not on the plan; `resolutions`: `{ tableId, field, use: 'plan' | 'current' }`). Inside its transaction, after locking
+the area: it locks the tables it archives or changes (`FOR UPDATE`, in id order); checks seats per side against the
+seats each table will have; refuses an archive blocked by an open order or a booking (`409 pos.table_in_use`, details
+name the tables and why); applies the changes (archives first, then renames through temporary names so that swapped
+names never clash, then the other fields, then new tables); calls the reservations hook (rules, archived combinations);
+writes the version naming the new tables and makes it live. Without changes, archives or new tables, publishing the live
+version still writes nothing.
+
+**Publish race.** A booking locks its tables through pos's read port (`PosFloorReader.holdInService`: `FOR KEY SHARE` on
+tables in service) before it writes them; an order does the same when it opens on, moves to or takes items to a table.
+Either the booking or order commits first and the publish then sees it and refuses, or it waits for the publish and then
+finds the table archived and refuses (`reservations.table_not_found`, `pos.table_archived`).
+
+**`TableHooks`** (`apps/api/src/modules/pos/table-hooks.ts`, exported from pos's index): other modules register a hook
+at start (reservations does); pos imports none of them. A hook gets the caller's transaction and the location:
+`rules(tableIds)` (current booking fields, for conflicts), `check({ archive, renamed, now })` (blockers, combinations,
+rename warnings) and `apply({ rules, archive })` (writes rules with `reservations.setup.edit` and the `reservations`
+feature checked, archives combinations, audits both).
+
+Errors (D1): `pos.table_in_use` (409, `{ tables: [{ tableId, name, reason: 'open_order' | 'booking' }] }`),
+`pos.floor_plan_conflict` (409, `{ conflicts: [{ tableId, field }] }`), `pos.floor_plan_archive_invalid` (422: a table to
+archive is on the plan, elsewhere or out of service), `pos.floor_plan_seats_mismatch` (422: seats per side on a round
+table, or not adding up to the seats). Audit: `pos.dining_table.created` / `.updated` (archives and changes, before and
+after), `reservations.table_rule.updated`, `reservations.combination.updated`, `pos.floor_plan.published`.
+
+#### What can the user configure? (ADR 0103)
+
+| What                                             | Default                                      | Where it is edited                              |
+| ------------------------------------------------ | -------------------------------------------- | ----------------------------------------------- |
+| Table name, shape, seats                         | from the preset, or the table's own          | table panel (single or bulk), Tables page       |
+| Seats per side                                   | Auto                                         | table panel                                     |
+| Min / max covers                                 | 1 / the seats                                | table panel, reservations setup                 |
+| Booking mode (online and staff, staff, walk-ins) | online and staff (high-top preset: walk-ins) | table panel, reservations setup                 |
+| Position, size, angle                            | preset size, first free spot, 0°             | canvas (drag, corner, handle, arrows) and panel |
+| Names of many tables                             | prefix of the selection (else `T`), from 1   | Renumber                                        |
+| How many copies                                  | 1                                            | Duplicate ×N                                    |
+| Archive tables taken off the plan                | on for tables the live plan had              | publish dialog, per table                       |
+| Conflicting changes                              | none chosen (must choose)                    | publish dialog, per field                       |
+
+Not configurable in D1: the presets themselves (code defaults in `packages/shared`; a restaurant changes each table after
+placing it). If restaurants ask for their own presets, they become a location setting (ADR 0010) edited from the preset
+menu. Technical limits stay constants: 100 tables and 100 pieces per plan, 20 copies per duplicate, the 10-unit grid.
 
 ## QR menu (ADR 0026)
 

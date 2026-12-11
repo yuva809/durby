@@ -26,10 +26,10 @@ export type FloorPlanPieceKind = (typeof FLOOR_PLAN_PIECES)[number];
  * the old shape, no rotation. Layouts are stored and served as sent; readers take `rotation ?? 0`.
  *
  * Version 3 sets tables up in the plan (amendment 2026-12-11): seats per side, pending changes to the table (`update`)
- * and the booking fields of a new table. Every reader takes it; the designer writes it only from D1, so this is still
- * the version written today.
+ * and the booking fields of a new table. D1-0 read it; from D1 the designer writes it, but only once a plan needs it
+ * (`needsTableSetup`): other plans keep their version.
  */
-export const FLOOR_PLAN_SCHEMA_VERSION = 2;
+export const FLOOR_PLAN_SCHEMA_VERSION = 3;
 /** The newest version readers take. */
 export const FLOOR_PLAN_READ_VERSION = 3;
 
@@ -105,6 +105,23 @@ export function coversWarning(table: {
 }): 'above_seats' | null {
   return Math.max(table.minParty, table.maxParty ?? 0) > table.seats ? 'above_seats' : null;
 }
+
+/** The fields a draft may set on a table: the table's own (pos) and its booking rule's (reservations). */
+export const TABLE_FIELDS = [
+  'name',
+  'seats',
+  'shape',
+  'bookingMode',
+  'minParty',
+  'maxParty',
+] as const;
+export type TableField = (typeof TABLE_FIELDS)[number];
+export const BOOKING_FIELDS = [
+  'bookingMode',
+  'minParty',
+  'maxParty',
+] as const satisfies readonly TableField[];
+export type BookingField = (typeof BOOKING_FIELDS)[number];
 
 /** Fields of an existing table a draft may change (version 3): the table's own and its booking rule's. */
 const tableChangeSchema = z
@@ -182,13 +199,7 @@ export const floorPlanLayoutSchema = z
     if (layout.schemaVersion === undefined && items.some((i) => i.rotation !== undefined)) {
       ctx.addIssue({ code: 'custom', message: 'Rotation needs schemaVersion 2' });
     }
-    const setUp = layout.tables.some(
-      (t) =>
-        t.seatSides !== undefined ||
-        t.update !== undefined ||
-        (t.create !== null && Object.keys(t.create).some((k) => k in bookingFields)),
-    );
-    if (setUp && (layout.schemaVersion ?? 1) < 3) {
+    if (needsTableSetup(layout) && (layout.schemaVersion ?? 1) < 3) {
       ctx.addIssue({
         code: 'custom',
         message: 'Seats per side and table changes need schemaVersion 3',
@@ -207,6 +218,22 @@ export const floorPlanLayoutSchema = z
       ctx.addIssue({ code: 'custom', message: 'A new table name is used twice' });
     }
   });
+
+/** Whether a layout carries version 3 data: seats per side, a change to a table, or a new table's booking fields. */
+export function needsTableSetup(layout: {
+  tables: readonly {
+    seatSides?: unknown;
+    update?: unknown;
+    create: Record<string, unknown> | null;
+  }[];
+}): boolean {
+  return layout.tables.some(
+    (t) =>
+      t.seatSides !== undefined ||
+      t.update !== undefined ||
+      (t.create !== null && Object.keys(t.create).some((k) => k in bookingFields)),
+  );
+}
 
 export type FloorPlanRoom = z.infer<typeof floorPlanRoomSchema>;
 export type FloorPlanTable = z.infer<typeof floorPlanTableSchema>;

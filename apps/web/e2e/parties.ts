@@ -8,7 +8,7 @@ import { DEV_PASSWORD, DOMAINS } from './support';
  * that are still open (an interrupted run) before the suite starts.
  */
 
-const API = process.env.E2E_API_URL ?? 'http://localhost:4000/api/v1';
+export const API = process.env.E2E_API_URL ?? 'http://localhost:4000/api/v1';
 /** Names from before the tag (2026-12-09 and earlier), still ended by the global setup. */
 const LEGACY = /^(Smoke|Live|Restart|Map|Phone) \d{13}$|^Ada Lovelace$/;
 
@@ -80,14 +80,14 @@ export async function endE2eParties(
   }
 }
 
-interface Session {
+export interface Session {
   accessToken: string;
   activeOrganizationId: string | null;
-  organizations: { id: string }[];
+  organizations: { id: string; name: string }[];
 }
 
 /** The owner of seed-dev's organizations, through the api (the web's origin, as the browser would send it). */
-async function signInApi(api: APIRequestContext): Promise<Session> {
+export async function signInApi(api: APIRequestContext): Promise<Session> {
   const res = api.post(`${API}/auth/login`, {
     headers: { origin: DOMAINS.durby, 'Idempotency-Key': randomUUID() },
     data: { email: 'owner@durby.local', password: DEV_PASSWORD },
@@ -95,7 +95,11 @@ async function signInApi(api: APIRequestContext): Promise<Session> {
   return json<Session>(res);
 }
 
-function switchTo(api: APIRequestContext, token: string, organizationId: string): Promise<Session> {
+export function switchTo(
+  api: APIRequestContext,
+  token: string,
+  organizationId: string,
+): Promise<Session> {
   return json<Session>(
     api.post(`${API}/auth/switch-organization`, {
       headers: { origin: DOMAINS.durby, authorization: `Bearer ${token}` },
@@ -104,7 +108,7 @@ function switchTo(api: APIRequestContext, token: string, organizationId: string)
   );
 }
 
-async function json<T>(
+export async function json<T>(
   pending: Promise<{ ok(): boolean; status(): number; json(): Promise<unknown> }>,
 ): Promise<T> {
   const res = await pending;

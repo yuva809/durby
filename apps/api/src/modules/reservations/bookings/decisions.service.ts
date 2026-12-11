@@ -71,6 +71,7 @@ export class BookingDecisionsService {
       if (!verdict.ok) throw problemError(verdict.problem);
       await tx.reservation.update({ where: { id: before.id }, data: { status: 'booked' } });
       await insertTables(
+        this.bookings.pos,
         tx,
         tenantId,
         before.id,

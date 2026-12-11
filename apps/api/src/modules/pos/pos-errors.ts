@@ -69,12 +69,34 @@ export const posErrors = {
       'pos.floor_plan_changed',
       'The floor plan was saved by someone else in the meantime.',
     ),
-  /** D1-0 reads version 3 plans but cannot apply their table changes yet (ADR 0073 amendment 2026-12-11). */
-  floorPlanNewer: () =>
+  /** A table to archive has an open order or a booking that hasn't ended (docs/modules/pos.md → D1). */
+  tableInUse: (tables: { tableId: string; name: string; reason: 'open_order' | 'booking' }[]) =>
     new ApiError(
       HttpStatus.CONFLICT,
-      'pos.floor_plan_newer',
-      'The floor plan has table changes this release cannot apply yet.',
+      'pos.table_in_use',
+      'A table to archive has an open order or an upcoming booking.',
+      { tables },
+    ),
+  /** A field the draft changed was changed elsewhere too, and the request didn't say which to keep. */
+  floorPlanConflict: (conflicts: { tableId: string; field: string }[]) =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'pos.floor_plan_conflict',
+      'A table was changed elsewhere since the draft changed it. Choose which value to keep.',
+      { conflicts },
+    ),
+  floorPlanArchiveInvalid: () =>
+    new ApiError(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'pos.floor_plan_archive_invalid',
+      'Only tables of this area that are in service and not on the plan can be archived.',
+    ),
+  floorPlanSeatsMismatch: (tableIds: string[]) =>
+    new ApiError(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'pos.floor_plan_seats_mismatch',
+      'Seats per side must add up to the seats, and round tables have none.',
+      { tableIds },
     ),
   floorPlanTableInvalid: () =>
     new ApiError(

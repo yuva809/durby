@@ -286,11 +286,10 @@ describe('floor plans', () => {
     });
   });
 
-  describe('layout schema version 3, read only (D1-0, ADR 0073 amendment 2026-12-11)', () => {
+  describe('layout schema version 3 (ADR 0073 amendment 2026-12-11; D1 in pos-floor-plan-setup)', () => {
     const v3 = (...tables: object[]) =>
       ({ ...layout(...tables), schemaVersion: 3 }) as FloorPlanLayout;
     const sides = { top: 2, right: 0, bottom: 2, left: 0 };
-    const code = (res: { body: unknown }) => (res.body as { code: string }).code;
 
     it('stores, publishes and serves seats per side as sent, on Service too', async () => {
       const s = await setup();
@@ -317,36 +316,6 @@ describe('floor plans', () => {
         ...layout(at(1, { tableId: s.t1, seatSides: sides })),
         schemaVersion: 2,
       }).expect(400);
-    });
-
-    it('refuses to save or publish table changes it cannot apply yet, so none is dropped', async () => {
-      const s = await setup();
-      const update = { to: { name: 'T9' }, from: { name: 'T1' } };
-      const res = await save(s.owner, s.room, 0, v3(at(1, { tableId: s.t1, update }))).expect(409);
-      expect(code(res)).toBe('pos.floor_plan_newer');
-      const booking = {
-        tableId: null,
-        create: { name: 'N1', seats: 4, shape: 'square', minParty: 2 },
-      };
-      expect(code(await save(s.owner, s.room, 0, v3(at(1, booking))).expect(409))).toBe(
-        'pos.floor_plan_newer',
-      );
-      // One written by a newer release (stored directly, as after a rollback) is not published either.
-      const writer = await seed.user();
-      await seed.as(s.org.id, (db) =>
-        db.posFloorPlanVersion.create({
-          data: {
-            tenantId: s.org.id,
-            locationId: s.here,
-            areaId: s.room,
-            version: 1,
-            layout: v3(at(1, { tableId: s.t1, update })),
-            createdByUserId: writer,
-          },
-        }),
-      );
-      expect(code(await publish(s.owner, s.room, 1).expect(409))).toBe('pos.floor_plan_newer');
-      expect((await plan(s.owner, s.room)).live).toBeNull();
     });
   });
 
@@ -381,7 +350,13 @@ describe('floor plans', () => {
     const res = publishFloorPlanResponseSchema.parse(
       (await publish(s.owner, s.room, 2).expect(201)).body,
     );
-    expect(res).toEqual({ version: 2, layout: two, created: [] });
+    expect(res).toEqual({
+      version: 2,
+      layout: two,
+      created: [],
+      archived: [],
+      combinationsArchived: [],
+    });
     expect(await live(s.owner, s.here)).toEqual([
       { areaId: s.room, areaName: 'Room', version: 2, layout: two },
     ]);
