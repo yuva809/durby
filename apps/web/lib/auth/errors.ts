@@ -193,6 +193,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.table_name_taken': 'pos.errors.tableNameTaken',
   'pos.floor_plan_not_found': 'pos.errors.floorPlanNotFound',
   'pos.floor_plan_changed': 'pos.errors.floorPlanChanged',
+  'pos.floor_plan_newer': 'pos.errors.floorPlanNewer',
   'pos.floor_plan_table_invalid': 'pos.errors.floorPlanTableInvalid',
   'pos.order_not_found': 'pos.errors.orderNotFound',
   'pos.order_closed': 'pos.errors.orderClosed',

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { type CSSProperties, useCallback, useMemo } from 'react';
 import { useT } from '../../app/labels-provider';
+import { seatingOf, type TableSeating } from '../../lib/pos/chairs';
 import { clockTime, walkInFacts } from '../../lib/reservations/host';
 import {
   HOST_LOOKS,
@@ -97,6 +98,17 @@ function Pattern({ look }: { look: HostLook }) {
     />
   );
 }
+
+/** The chairs follow the state's colour, softly (Feature C). */
+const CHAIR_TONE: Record<HostLook, string> = {
+  free: 'text-muted-foreground/40',
+  soon: 'text-primary/40',
+  due: 'text-accent-foreground/50',
+  arriving: 'text-accent-foreground/50',
+  seated: 'text-primary/60',
+  overrun: 'text-destructive/60',
+  unavailable: 'text-muted-foreground/30',
+};
 
 /** Every look with its icon and pattern: colour is never the only signal. */
 export function HostLegend() {
@@ -295,9 +307,17 @@ function AreaMap({
                 <TableShapeBox
                   shape="square"
                   color="neutral"
-                  className={cn('relative', LOOKS.unavailable.box)}
+                  className={LOOKS.unavailable.box}
+                  labelClassName="text-muted-foreground"
+                  fill={<Pattern look="unavailable" />}
+                  look={{
+                    width: item.width,
+                    height: item.height,
+                    rotation: item.rotation,
+                    seats: 0,
+                    chairs: false,
+                  }}
                 >
-                  <Pattern look="unavailable" />
                   <Ban aria-hidden className="relative size-3.5" />
                 </TableShapeBox>
               </span>
@@ -314,6 +334,8 @@ function AreaMap({
             fit={fit}
             full={detail === 'full'}
             shape={shape}
+            placed={item}
+            seating={seatingOf(plan.layout).get(item.key)}
             onOpen={onOpen}
           />
         );
@@ -332,6 +354,8 @@ function HostTable({
   fit,
   full,
   shape,
+  placed,
+  seating,
   onOpen,
 }: {
   table: ReservationsFloorTable;
@@ -344,6 +368,10 @@ function HostTable({
   full: boolean;
   /** Where the drawn table sits in its tap target; none for a tile. */
   shape?: CSSProperties;
+  /** Its size and angle on the plan (Feature C): chairs and a turned table; none for a tile. */
+  placed?: { width: number; height: number; rotation?: number };
+  /** Its seats per side and the sides that touch something (D1-0). */
+  seating?: TableSeating;
   onOpen: (tableId: string) => void;
 }) {
   const t = useT();
@@ -403,14 +431,30 @@ function HostTable({
         <TableShapeBox
           shape={table.shape}
           color={table.color}
+          labelClassName="gap-0.5"
+          fill={<Pattern look={look} />}
+          look={
+            placed && {
+              width: placed.width,
+              height: placed.height,
+              rotation: placed.rotation,
+              seats: table.seats,
+              chairs: full,
+              seating,
+              chairTone: CHAIR_TONE[look],
+              // Seated: as many chairs taken as the party.
+              filled:
+                (look === 'seated' || look === 'overrun') && current?.partySize
+                  ? current.partySize
+                  : 0,
+            }
+          }
           className={cn(
-            'relative gap-0.5',
             box,
             fitState === 'fit' && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
             fitState === 'best' && 'ring-4 ring-primary ring-offset-2 ring-offset-background',
           )}
         >
-          <Pattern look={look} />
           <span
             className={cn(
               'relative inline-flex items-center gap-1 font-semibold',

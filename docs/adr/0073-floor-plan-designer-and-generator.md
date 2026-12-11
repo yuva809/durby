@@ -52,6 +52,21 @@ plain grid on Service; `dining_tables.floor_x` / `floor_y` are read by the table
      2. **C, the writer** (rotate in the designer, rotated drawing, chairs) is merged into `development` only once C0 has
         been in production for about a day, so no running image or open bundle is older than C0. A rollback of C then
         lands on C0, which still reads every saved plan.
+   - **Designer (C):** a rotate handle above the selected item (a 44 px target that never pans or scrolls under a finger)
+     snaps to 15°, Shift turns freely; `[` and `]` turn by 15°; a Rotation field takes whole degrees; each turn (a whole
+     handle drag included) is one undo step. Walls, doors, bars and decor turn too. An item turned against a wall moves
+     back inside. On the grid the corner snaps upright, the centre at an angle. A layout gets `schemaVersion: 2` when an
+     angle is first set; a plan never turned stays version 1.
+   - **Geometry (C):** overlaps are tested at the items' angles (separating axes); the room check, tap targets (44 px
+     around the turned table's bounds), the zoom's fit and keyboard focus panning use the rotated bounds.
+   - **Drawing (C):** the table and its chairs turn; name, seats and state icons stay upright, sized from the turned
+     table's bounds. Chairs are spread evenly by shape (round: around the circle from the top; square: the four sides,
+     opposite ones first; long: both long sides first, the ends once those are full), one per seat while they fit at the
+     least spacing. They hide at compact detail (under 56 px), as the rest of the detail does. On Service and Host they
+     take the state's colour, softly; Host fills as many as a seated party. Service knows no party size for a till order,
+     so it fills none.
+   - **Hint (C):** the designer names tables whose chairs touch another table or its chairs, or cross a wall. It is
+     soft: it never blocks saving or publishing.
 8. **Permissions**: viewing a plan needs `pos.tables.read` (on Service `pos.orders.read`); saving, restoring and publishing
    need `pos.tables.edit`, and publishing new tables also `pos.tables.create`, at the area's location.
 9. **Audit**: `pos.floor_plan.saved`, `pos.floor_plan.restored`, `pos.floor_plan.published`, with the area, the version
@@ -80,8 +95,55 @@ plain grid on Service; `dining_tables.floor_x` / `floor_y` are read by the table
       come from `GET /reservations/floor/plans` on `reservations.bookings.read`, through pos's read port
       (`PosFloorReader.livePlans`): layout only, never order data. pos still knows nothing of bookings.
 
+12. **Tables are set up in the plan (D1, amended 2026-12-11, layout schema version 3).** The designer becomes the main
+    place to set up tables ([ADR 0103](0103-product-principle-dynamic-by-default.md): edit in place, presets that can be
+    adjusted, duplicated and bulk-edited). The Tables page keeps working and links to each area's plan.
+    - **Where each field lives:** position, size, angle and **seats per side** are plan data, versioned with the plan.
+      Name, shape and seats live on the table (`dining_tables`, pos); the covers range (min, max) and the booking mode
+      (online and staff, staff only, walk-ins only) live on the table's booking rule (`reservation_table_rules`,
+      reservations). A draft changes none of them: a plan table may carry `update` (the changed fields, with the values
+      the draft started from) next to `create`, and publishing applies both in one transaction.
+    - **Seats per side** (`seatSides`): absent means Auto; otherwise a count for top, right, bottom and left, in the
+      table's own frame (they turn with it). Round tables have none. **One capacity rule:** with fixed sides the seats
+      are the sum of the side counts, which the designer keeps in sync and the api checks where the layout carries both.
+      The covers' max defaults to the seats; a max above the seats is allowed, with a warning.
+    - **Schema version 3:** `seatSides`, `update` and the booking fields of `create` need `schemaVersion: 3`. Versions 1
+      and 2 still load as before. Layouts are still stored and served as sent.
+    - **Smart chairs (drawing only):** in Auto, the long sides take seats first (for 2 seats, one each on opposite long
+      sides; a square's long sides are top and bottom) at a comfortable spacing, then the ends, then tighter spacing.
+      A side gets no chairs where its chair strip, plus an 8-unit gap, meets another table, a wall or bar piece, or the
+      room's edge, tested at the items' angles. In Auto the seats move to the free sides; with fixed counts those
+      chairs are not drawn and the designer says so. Round tables lose the chairs facing a blocked side. Chairs are
+      lighter (thin outline, muted fill), and compact detail still shows only the number and seats.
+    - **Release order (reader first, as C0):** production and open tablets would refuse version 3, so:
+      1. **D1-0, reader and smart chairs:** every parser accepts version 3; chairs follow `seatSides` and hide on
+         touching sides; host party fit uses the covers range. Nothing writes version 3. **C and D1-0 go `development`
+         → `main` together** once D1-0 is checked on dev; a rollback lands on C0, and no version 3 plan exists yet.
+      2. **D1, the writer** (table panel, presets, bulk tools, archiving at publish) follows about a day later.
+    - **Publishing (D1):** pos calls the hooks other modules register on its public `TableHooks` port (reservations
+      registers its own; pos imports nothing of theirs), inside the publish transaction:
+      - booking rules are applied by reservations, which checks `reservations.setup.edit` and audits them;
+      - tables taken off the plan may be archived (never deleted). Publishing locks those tables' rows (`FOR UPDATE`);
+        a booking takes a shared lock on its tables through pos's read port (`FOR KEY SHARE`, active tables only) before
+        it checks availability. So a booking being made either commits first and blocks the archive, or waits and then
+        finds the table archived and refuses it. Blocked, with `409 pos.table_in_use` naming the table and the reason, by an open order (pos) or a future
+        booking (reservations). A combination that includes an archived table is listed in the publish dialog and
+        archived in the same transaction: no live combination points at an archived table;
+      - renaming a table with an open order or a booking today is allowed; the dialog warns;
+      - when a field the draft changed was also changed elsewhere (the Tables page) since the draft started, the dialog
+        shows both values and the user chooses; nothing is overwritten silently. Swapped names are renamed through
+        temporary names, as names are unique among a location's active tables.
+    - **Party fit (host, D1-0):** a table fits a party when min ≤ party ≤ max (max absent: the seats), it is not
+      walk-ins only, and it is free for the turn; the best are those with the smallest such capacity. The availability
+      engine already reads the rule this way.
+    - **Presets** (2-top, square 4-top, long 4-top, 6-top, round 8, booth, high-top) are code defaults in
+      `packages/shared`; a restaurant adjusts the tables they create. Editable presets would be a location setting
+      (ADR 0010), added when restaurants ask.
+    - **Next (D2):** pick combinations (min and max party) on the plan and use them in host party fit; then server
+      sections.
+
 ## Consequences
 
 - Expand-only migration: two new tables. A rollback needs nothing.
 - The tables page's "All" tab is a grid once its location has a live plan (several rooms can't share one canvas).
-- Not in version one: rotation, multi-floor plans, live multi-user editing, 3D, background images, the host screen.
+- Not in version one: multi-floor plans, live multi-user editing, 3D, background images, the host screen.

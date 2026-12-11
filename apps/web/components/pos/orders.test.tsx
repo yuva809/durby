@@ -1407,6 +1407,8 @@ describe('with reservations', () => {
     state: 'free',
     overrun: false,
     walkInOnly: false,
+    minParty: 1,
+    maxParty: null,
     current: null,
     next: null,
     occupied: false,

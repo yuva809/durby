@@ -8,6 +8,7 @@ import { useCallback, useId, useMemo, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { loadFloor } from '../../lib/pos/api';
+import { seatingOf } from '../../lib/pos/chairs';
 import { loadLivePlans } from '../../lib/pos/floor-plan-api';
 import { durationLabel, minutesSince } from '../../lib/pos/format';
 import { loadFloor as loadReservationsFloor } from '../../lib/reservations/host';
@@ -370,6 +371,16 @@ function AreaPlan({
                 shape={table.shape}
                 color={table.color}
                 className={order ? 'border-4 border-primary! bg-primary/15!' : undefined}
+                look={{
+                  width: item.width,
+                  height: item.height,
+                  rotation: item.rotation,
+                  seats: table.seats,
+                  // Small on screen (a phone at fit): no chairs, the plan stays clean.
+                  chairs: full,
+                  seating: seatingOf(plan.layout).get(item.key),
+                  chairTone: order ? 'text-primary/50' : 'text-muted-foreground/40',
+                }}
               >
                 <span className={cn('font-semibold', full ? 'text-sm' : 'text-xs')}>
                   {table.name}

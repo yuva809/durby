@@ -10,7 +10,9 @@ import {
   intoRoom,
   type NewFloorTable,
   overlap,
+  rotationOf,
   snap,
+  snapItem,
 } from '@durby/shared';
 
 /** The floor plan designer's state (ADR 0073): one pure reducer, so every step can be undone and tested. */
@@ -33,6 +35,8 @@ export type EditorAction =
   | { type: 'dragCancel' }
   /** A new place or size, snapped and kept in the room. */
   | { type: 'place'; key: string; box: Partial<FloorPlanBox>; exact?: boolean }
+  /** A new angle in degrees (any number: kept in 0–359, whole); moved back into the room if it pokes out. */
+  | { type: 'rotate'; key: string; rotation: number }
   | { type: 'addPiece'; kind: FloorPlanPieceKind }
   | { type: 'addTable'; tableId: string; seats: number }
   | { type: 'rename'; key: string; create: Partial<NewFloorTable> }
@@ -66,7 +70,7 @@ export const PIECE_SIZES: Record<FloorPlanPieceKind, { width: number; height: nu
   decor: { width: 60, height: 60 },
 };
 
-type Item = FloorPlanBox & { key: string };
+type Item = FloorPlanBox & { key: string; rotation?: number };
 
 function freeKey(layout: FloorPlanLayout, prefix: string): string {
   const used = new Set([...layout.tables, ...layout.pieces].map((i) => i.key));
@@ -99,8 +103,15 @@ function change(state: EditorState, layout: FloorPlanLayout): EditorState {
   };
 }
 
-const same = (a: FloorPlanBox, b: FloorPlanBox) =>
-  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+const same = (a: Item, b: Item) =>
+  a.x === b.x &&
+  a.y === b.y &&
+  a.width === b.width &&
+  a.height === b.height &&
+  rotationOf(a) === rotationOf(b);
+
+/** Whole degrees 0–359. */
+export const normalDegrees = (degrees: number): number => ((Math.round(degrees) % 360) + 360) % 360;
 
 function updateItem(
   layout: FloorPlanLayout,
@@ -144,13 +155,35 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         state,
         updateItem(layout, action.key, (item, min) => {
           const next = { ...item };
-          for (const side of ['x', 'y', 'width', 'height'] as const) {
+          for (const side of ['width', 'height'] as const) {
             const value = action.box[side];
             if (value !== undefined && Number.isFinite(value)) next[side] = step(value);
+          }
+          const moved = { ...next };
+          for (const side of ['x', 'y'] as const) {
+            const value = action.box[side];
+            if (value !== undefined && Number.isFinite(value)) moved[side] = Math.round(value);
+          }
+          // On the grid: the corner upright, the centre at an angle; only along the axes that were given.
+          const snapped = action.exact ? moved : snapItem(moved);
+          for (const side of ['x', 'y'] as const) {
+            if (action.box[side] !== undefined && Number.isFinite(action.box[side])) {
+              next[side] = snapped[side];
+            }
           }
           return intoRoom(next, layout.room, min);
         }),
       );
+    }
+    case 'rotate': {
+      const rotation = normalDegrees(action.rotation);
+      const next = updateItem(layout, action.key, (item, min) =>
+        intoRoom({ ...item, rotation: rotation === 0 ? undefined : rotation }, layout.room, min),
+      );
+      // A plan with an angle is layout version 2 at least (ADR 0073 amendment 2026-12-09); a version 3 plan stays 3.
+      return next === layout
+        ? state
+        : change(state, { ...next, schemaVersion: layout.schemaVersion === 3 ? 3 : 2 });
     }
     case 'addPiece': {
       if (layout.pieces.length >= FLOOR_PLAN_MAX_PIECES) return state;

@@ -1,6 +1,11 @@
 'use client';
 
-import type { FloorPlanBox, FloorPlanLayout, FloorPlanTable } from '@durby/shared';
+import {
+  type FloorPlanBox,
+  type FloorPlanLayout,
+  type FloorPlanTable,
+  rotatedBounds,
+} from '@durby/shared';
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useMemo } from 'react';
 import { useT } from '../../../app/labels-provider';
@@ -9,8 +14,8 @@ import {
   PLAN_TAP_MIN,
   pixelsPerUnit,
   type TableDetail,
+  rotatedTapTargets,
   tableDetail,
-  tapTargets,
 } from '../../../lib/pos/pan-zoom';
 import { PLAN_TARGET_ATTRIBUTE, usePanZoom } from '../../../lib/pos/use-pan-zoom';
 import { cn } from '../../../lib/utils';
@@ -65,7 +70,8 @@ export function ZoomablePlan({
   const minimum = pixels ? PLAN_TAP_MIN / pixels : 0;
   // Drawn tables only. `drawn` should be stable between renders (useCallback), or this runs on every render.
   const shown = useMemo(() => layout.tables.filter(drawn), [layout.tables, drawn]);
-  const targets = useMemo(() => tapTargets(shown, minimum), [shown, minimum]);
+  // At an angle, a table is hit and revealed by the box around it as drawn (Feature C).
+  const targets = useMemo(() => rotatedTapTargets(shown, minimum), [shown, minimum]);
   const room = layout.room;
 
   const layer: CSSProperties = frame
@@ -93,7 +99,7 @@ export function ZoomablePlan({
             .closest(`[${PLAN_TARGET_ATTRIBUTE}]`)
             ?.getAttribute(PLAN_TARGET_ATTRIBUTE);
           const table = shown.find((x) => x.key === key);
-          if (table) show(table);
+          if (table) show(rotatedBounds(table));
         }}
       >
         <PlanSurface

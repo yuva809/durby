@@ -116,6 +116,7 @@ export class FloorPlansService {
     return this.db.$transaction(async (tx) => {
       await this.lock(tx, area);
       await this.assertNewest(tx, areaId, body.baseVersion);
+      assertNoTableChanges(body.layout);
       await assertTables(tx, area, body.layout);
       const row = await this.write(tx, area, body.layout, 'pos.floor_plan.saved');
       const response = versionResponse(row);
@@ -156,6 +157,7 @@ export class FloorPlansService {
         await this.lock(tx, area);
         let row = await this.require(asTenantDb(tx), areaId, version);
         const layout = layoutOf(row);
+        assertNoTableChanges(layout);
         const created: PublishFloorPlanResponse['created'] = [];
         const fresh = layout.tables.filter((t) => t.create !== null);
         if (fresh.length > 0) {
@@ -331,4 +333,21 @@ function planSnapshot(area: Area, row: VersionRow) {
     tableCount: layout.tables.length,
     pieceCount: layout.pieces.length,
   });
+}
+
+/**
+ * Version 3 plans may carry changes to tables and their booking rules (`update`, booking fields of `create`), which
+ * only the D1 release applies (ADR 0073 amendment 2026-12-11). This release reads them but refuses to save or publish
+ * them, so a rollback never drops them silently. Seats per side are drawing only and pass.
+ */
+function assertNoTableChanges(layout: FloorPlanLayout): void {
+  const changes = layout.tables.some(
+    (t) =>
+      t.update !== undefined ||
+      (t.create !== null &&
+        (t.create.bookingMode !== undefined ||
+          t.create.minParty !== undefined ||
+          t.create.maxParty !== undefined)),
+  );
+  if (changes) throw posErrors.floorPlanNewer();
 }

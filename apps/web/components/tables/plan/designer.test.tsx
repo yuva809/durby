@@ -521,4 +521,122 @@ describe('floor plan designer', () => {
       tables: [{ key: 't-1', rotation: 45 }],
     });
   });
+
+  describe('rotation (Feature C)', () => {
+    const rotation = (key: string) => Number(item(key).dataset.rotation);
+    /** t-1's centre: 140 units = 70 px (1000 units are 500 px). */
+    const turnTo = (x: number, y: number, extra: object = {}) => {
+      const handle = screen.getByTestId('plan-rotate');
+      fireEvent.pointerDown(handle, {
+        pointerId: 3,
+        button: 0,
+        clientX: 70,
+        clientY: 20,
+        ...extra,
+      });
+      fireEvent.pointerMove(item('t-1'), { pointerId: 3, clientX: x, clientY: y, ...extra });
+      fireEvent.pointerUp(item('t-1'), { pointerId: 3, clientX: x, clientY: y, ...extra });
+    };
+
+    it('turns at the handle, snapping to 15° (Shift: freely), each turn one undo step', async () => {
+      signedIn();
+      await open();
+      focus('t-1');
+      // Right of the centre: 90°.
+      turnTo(120, 70);
+      expect(rotation('t-1')).toBe(90);
+      expect(item('t-1').style.transform).toBe('rotate(90deg)');
+      // 37° from up snaps to 30°; with Shift it stays 37°.
+      const at37 = [
+        70 + 50 * Math.sin((37 * Math.PI) / 180),
+        70 - 50 * Math.cos((37 * Math.PI) / 180),
+      ] as const;
+      turnTo(...at37);
+      expect(rotation('t-1')).toBe(30);
+      turnTo(...at37, { shiftKey: true });
+      expect(rotation('t-1')).toBe(37);
+      await userEvent.click(button('Undo'));
+      expect(rotation('t-1')).toBe(30);
+      await userEvent.click(button('Undo'));
+      expect(rotation('t-1')).toBe(90);
+      await userEvent.click(button('Undo'));
+      expect(rotation('t-1')).toBe(0);
+      expect(item('t-1').style.transform).toBe('');
+      await userEvent.click(button('Redo'));
+      expect(rotation('t-1')).toBe(90);
+    });
+
+    it('turns by touch: a 44 px handle that never pans or scrolls the page', async () => {
+      signedIn();
+      await open();
+      focus('t-1');
+      const handle = screen.getByTestId('plan-rotate');
+      // size-11 is 44 px; touch-none keeps the browser from panning or scrolling under the finger.
+      expect(handle.className).toContain('size-11');
+      expect(handle.className).toContain('touch-none');
+      const down = fireEvent.pointerDown(handle, {
+        pointerId: 9,
+        pointerType: 'touch',
+        button: 0,
+        clientX: 70,
+        clientY: 20,
+      });
+      expect(down).toBe(true);
+      fireEvent.pointerMove(item('t-1'), {
+        pointerId: 9,
+        pointerType: 'touch',
+        clientX: 70,
+        clientY: 120,
+      });
+      fireEvent.pointerUp(item('t-1'), {
+        pointerId: 9,
+        pointerType: 'touch',
+        clientX: 70,
+        clientY: 120,
+      });
+      // Straight down: 180°, and the table did not move.
+      expect(rotation('t-1')).toBe(180);
+      expect(left('t-1')).toBe('10%');
+    });
+
+    it('turns with [ and ] and by the number field, and keeps the label upright', async () => {
+      signedIn();
+      await open();
+      focus('t-1');
+      fireEvent.keyDown(item('t-1'), { key: ']' });
+      fireEvent.keyDown(item('t-1'), { key: ']' });
+      expect(rotation('t-1')).toBe(30);
+      fireEvent.keyDown(item('t-1'), { key: '[' });
+      fireEvent.keyDown(item('t-1'), { key: '[' });
+      fireEvent.keyDown(item('t-1'), { key: '[' });
+      expect(rotation('t-1')).toBe(345);
+      const field = screen.getByLabelText('Rotation (°)');
+      await userEvent.clear(field);
+      await userEvent.type(field, '90{Enter}');
+      expect(rotation('t-1')).toBe(90);
+      // The item turns; its label is turned back.
+      expect(within(item('t-1')).getByTestId('table-label').style.transform).toBe('rotate(-90deg)');
+      await userEvent.clear(field);
+      await userEvent.type(field, '7.5{Enter}');
+      expect(rotation('t-1')).toBe(90);
+    });
+
+    it('hints softly when chairs of two tables touch, and still saves', async () => {
+      signedIn();
+      await open();
+      await userEvent.click(button('Put T2 on the plan'));
+      const x = screen.getByLabelText('From the left');
+      await userEvent.clear(x);
+      // Below T1, 23 units apart: each side's chairs stand 13 out, so they meet; the sides are not blocked (21).
+      await userEvent.type(x, '100{Enter}');
+      const y = screen.getByLabelText('From the top');
+      await userEvent.clear(y);
+      await userEvent.type(y, '203{Enter}');
+      expect(screen.queryByTestId('plan-overlaps')).toBeNull();
+      expect(screen.getByTestId('plan-crowded').textContent).toBe(
+        'Chairs are tight at: T1, T2. You can still save.',
+      );
+      expect(asButton(button('Save')).disabled).toBe(false);
+    });
+  });
 });

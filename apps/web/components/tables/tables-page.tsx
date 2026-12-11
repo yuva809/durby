@@ -30,6 +30,7 @@ import {
   updateArea,
   updateTable,
 } from '../../lib/pos/api';
+import { seatingOf } from '../../lib/pos/chairs';
 import { loadAreaPlan } from '../../lib/pos/floor-plan-api';
 import { durationLabel, minutesSince } from '../../lib/pos/format';
 import { useNow } from '../../lib/pos/use-now';
@@ -439,6 +440,15 @@ function AreaPlan({
                   shape={table.shape}
                   color={table.color}
                   className={open ? 'ring-2 ring-primary' : undefined}
+                  look={{
+                    width: item.width,
+                    height: item.height,
+                    rotation: item.rotation,
+                    seats: table.seats,
+                    chairs: true,
+                    seating: seatingOf(live.layout).get(item.key),
+                    chairTone: open ? 'text-primary/50' : 'text-muted-foreground/40',
+                  }}
                 >
                   <span className="text-sm font-semibold">{table.name}</span>
                   <span className="text-xs text-muted-foreground">
