@@ -1,6 +1,7 @@
 import type {
   AuditErrorCode,
   AuthErrorCode,
+  BillingErrorCode,
   CatalogErrorCode,
   StockRequestErrorCode,
   DataImportErrorCode,
@@ -29,6 +30,7 @@ import type { LabelKey } from '@durby/i18n';
 /** Every stable error code the api returns to the web app. */
 export type ApiErrorCode =
   | AuthErrorCode
+  | BillingErrorCode
   | RbacErrorCode
   | InvitationErrorCode
   | IdempotencyErrorCode
@@ -158,6 +160,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'inventory.stock_count_closed': 'inventory.errors.stockCountClosed',
   'inventory.stock_count_line_not_found': 'inventory.errors.stockCountLineNotFound',
   'inventory.stock_count_empty': 'inventory.errors.stockCountEmpty',
+  'billing.customer_not_found': 'billing.errors.customerNotFound',
   'orders.customer_not_found': 'orders.errors.customerNotFound',
   'orders.customer_code_taken': 'orders.errors.customerCodeTaken',
   'orders.order_not_found': 'orders.errors.orderNotFound',

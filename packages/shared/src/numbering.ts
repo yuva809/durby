@@ -141,6 +141,14 @@ export const NUMBER_SERIES = {
     pattern: '{prefix}-{YYYY}-{seq:6}',
     resetPolicy: 'yearly',
   },
+  'billing.customer': {
+    label: 'platform.numbering.series.billingCustomer.name',
+    description: 'platform.numbering.series.billingCustomer.description',
+    feature: 'billing',
+    prefix: 'C',
+    pattern: '{prefix}-{seq:6}',
+    resetPolicy: 'never',
+  },
   'billing.invoice': {
     label: 'platform.numbering.series.billingInvoice.name',
     description: 'platform.numbering.series.billingInvoice.description',

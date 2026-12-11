@@ -89,6 +89,9 @@ describe('system roles', () => {
     expect(systemRolePermissions('admin').has('platform.roles.edit')).toBe(true);
     expect(systemRolePermissions('admin').has('catalog.products.edit')).toBe(true);
     expect([...systemRolePermissions('manager')].sort()).toEqual([
+      'billing.customers.create',
+      'billing.customers.edit',
+      'billing.customers.read',
       'catalog.availability.edit',
       'catalog.products.read',
       'inventory.costs.read',
@@ -119,6 +122,7 @@ describe('system roles', () => {
       'orders.requests.create',
       'orders.requests.read',
       'orders.requests.receive',
+      'platform.businessProfile.read',
       'platform.devices.read',
       'platform.feedback.send',
       'platform.org.read',

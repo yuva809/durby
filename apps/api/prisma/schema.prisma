@@ -148,6 +148,8 @@ model Organization {
   priceRules                   PriceRule[]
   soldOutMarks                 SoldOutMark[]
   devices                      Device[]
+  businessProfile              BusinessProfile?
+  billingCustomers             BillingCustomer[]
   posPrinterCommands           PosPrinterCommand[]
   posPrinters                  PosPrinter[]
   posPrintJobs                 PosPrintJob[]
@@ -2568,6 +2570,62 @@ model OrderCustomer {
 
   @@unique([tenantId, id])
   @@map("order_customers")
+}
+
+/// What invoices say about the organization (ADR 0101): one row, or none yet.
+model BusinessProfile {
+  id            String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId      String       @unique @map("tenant_id") @db.Uuid
+  legalName     String?      @map("legal_name")
+  street        String?
+  postalCode    String?      @map("postal_code")
+  city          String?
+  country       String       @default("DE")
+  vatId         String?      @map("vat_id")
+  taxNumber     String?      @map("tax_number")
+  register      String?
+  directors     String?
+  email         String?
+  phone         String?
+  bankHolder    String?      @map("bank_holder")
+  iban          String?
+  bic           String?
+  /// §19 UStG.
+  smallBusiness Boolean      @default(false) @map("small_business")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization  Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("business_profiles")
+}
+
+/// A business invoices go to (ADR 0101). Archived, never deleted.
+model BillingCustomer {
+  id             String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  /// Series billing.customer.
+  number         String
+  name           String
+  contact        String?
+  street         String
+  postalCode     String       @map("postal_code")
+  city           String
+  country        String
+  vatId          String?      @map("vat_id")
+  email          String?
+  phone          String?
+  buyerReference String?      @map("buyer_reference")
+  paymentDays    Int          @map("payment_days")
+  note           String?
+  archivedAt     DateTime?    @map("archived_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@map("billing_customers")
 }
 
 /// A sales order: stock items for a customer, leaving from one warehouse (ADR 0044). Numbered (SO-…, ADR 0012).

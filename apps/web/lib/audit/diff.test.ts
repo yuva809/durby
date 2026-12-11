@@ -30,6 +30,10 @@ const ctx: FormatContext = {
 };
 
 describe('audit diff', () => {
+  it('names changed fields', () => {
+    expect(formatValue('changedFields', 'iban, paymentDays', ctx)).toBe('IBAN, Days to pay');
+  });
+
   it('lists changed and unchanged fields of an update, without the id', () => {
     const rows = diffRows({
       entityType: 'setting_value',

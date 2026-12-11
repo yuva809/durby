@@ -41,6 +41,7 @@ describe('number series registry', () => {
       'orders.stockRequest',
       'orders.stockTransfer',
       'orders.salesOrder',
+      'billing.customer',
       'billing.invoice',
       'pos.order',
       'pos.guestCheck',

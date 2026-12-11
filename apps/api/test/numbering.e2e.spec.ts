@@ -105,6 +105,7 @@ describe('/api/v1/number-series', () => {
         'orders.stockRequest',
         'orders.stockTransfer',
         'orders.salesOrder',
+        'billing.customer',
         'billing.invoice',
         'pos.order',
         'pos.guestCheck',
