@@ -1,4 +1,4 @@
-import type { FloorPlanBox } from '@durby/shared';
+import { type FloorPlanBox, rotatedBounds } from '@durby/shared';
 import { describe, expect, it } from 'vitest';
 import {
   clampView,
@@ -16,6 +16,7 @@ import {
   planFrame,
   refit,
   reveal,
+  rotatedTapTargets,
   tableDetail,
   tapTargets,
   zoomAt,
@@ -289,5 +290,55 @@ describe('tap targets', () => {
     const targets = tapTargets([t('a', 100, 100), t('b', 110, 110)], 44);
     expect(targets.get('a')).toEqual({ x: 100, y: 100, width: 20, height: 20 });
     expect(targets.get('b')).toEqual({ x: 110, y: 110, width: 20, height: 20 });
+  });
+});
+
+describe('at an angle (Feature C)', () => {
+  const t = (key: string, x: number, y: number, width: number, height: number, rotation = 0) => ({
+    key,
+    x,
+    y,
+    width,
+    height,
+    rotation,
+  });
+  const inside = (box: FloorPlanBox, outer: FloorPlanBox) =>
+    box.x >= outer.x - 1e-9 &&
+    box.y >= outer.y - 1e-9 &&
+    box.x + box.width <= outer.x + outer.width + 1e-9 &&
+    box.y + box.height <= outer.y + outer.height + 1e-9;
+
+  it('is the same as upright at 0°', () => {
+    const tables = [t('a', 100, 100, 20, 20), t('b', 125, 100, 20, 20)];
+    expect(rotatedTapTargets(tables, 44)).toEqual(tapTargets(tables, 44));
+  });
+
+  it('covers the whole turned table and keeps 44 px', () => {
+    const long = t('a', 100, 100, 100, 20, 45);
+    const target = rotatedTapTargets([long], 44).get('a')!;
+    expect(inside(rotatedBounds(long), target)).toBe(true);
+    expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+    // A small table at 30° still gets 44 × 44.
+    const small = rotatedTapTargets([t('s', 300, 300, 20, 20, 30)], 44).get('s')!;
+    expect([small.width, small.height]).toEqual([44, 44]);
+  });
+
+  it('never lets two neighbours at an angle share a target', () => {
+    const targets = rotatedTapTargets(
+      [t('a', 100, 100, 20, 20, 45), t('b', 135, 100, 20, 20, 45)],
+      44,
+    );
+    const a = targets.get('a')!;
+    const b = targets.get('b')!;
+    expect(a.x + a.width).toBeLessThanOrEqual(b.x + 1e-9);
+  });
+
+  it('keyboard focus brings a turned table whole into view: its corners, not just its box', () => {
+    const f = frame(400, 300);
+    const zoomed: PlanView = { scale: 3, x: -80, y: 0 };
+    // Upright the narrow table is on screen; turned 45° its corner pokes out at the left, so the view moves left.
+    const table = t('a', 90, 50, 20, 60, 45);
+    expect(reveal(zoomed, f, table, 6)).toBe(zoomed);
+    expect(reveal(zoomed, f, rotatedBounds(table), 6).x).toBeGreaterThan(zoomed.x);
   });
 });

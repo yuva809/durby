@@ -496,7 +496,9 @@ existing one (`tableId`) or a new one (`create`: name, seats, shape). Seats, sha
 table's own. **Schema version 2** (ADR 0073 amendment 2026-12-09): `schemaVersion: 2` lets items carry `rotation` (whole
 degrees 0–359 clockwise around the centre; 360 is stored as 0). The box stays unrotated; the rotated item must lie
 inside the room. A layout without `schemaVersion` is version 1 and may not carry `rotation`. Layouts are stored and
-served as sent, never rewritten; readers take `rotation ?? 0`.
+served as sent, never rewritten; readers take `rotation ?? 0`. The designer sets version 2 when an angle is first set.
+Chairs are drawn from each table's seats and shape, never stored (`apps/web/lib/pos/chairs.ts`); the designer hints at
+tables whose chairs touch another table or a wall, without blocking.
 
 **Generator** (`generateFloorPlan`): room in metres (2–60), tables in all, seats and shape of new tables. Even rows with at least 1.2 m
 between tables and 0.6 m to the walls; existing tables first, in their order; new names go on with the area's numbering.

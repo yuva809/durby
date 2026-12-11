@@ -7,7 +7,7 @@ import { defineConfig, devices } from '@playwright/test';
  * loopback.
  */
 const ci = Boolean(process.env.CI);
-const BOOKS_NOW = /(host-map|realtime|reservations)\.spec\.ts/;
+const BOOKS_NOW = /(host-map|realtime|reservations|service-plan|designer-rotate)\.spec\.ts/;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -27,8 +27,9 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', testIgnore: [/api-restart\.spec\.ts/, BOOKS_NOW] },
-    // These book "a party of 2, now" at the same location and let the system pick the table: in parallel they race
-    // for it ("already booked"), so they run one at a time, next to the rest.
+    // These share Demo Bistro's dining room: some book "a party of 2, now" and let the system pick the table, others
+    // publish or turn its plan. In parallel they race ("already booked", a stale plan), so they run one at a time,
+    // next to the rest.
     { name: 'books-now', testMatch: BOOKS_NOW, workers: 1 },
     // Restarts the api: alone, after everything else (docs/platform/realtime.md → Tests).
     {

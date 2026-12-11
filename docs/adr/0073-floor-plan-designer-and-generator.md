@@ -52,6 +52,21 @@ plain grid on Service; `dining_tables.floor_x` / `floor_y` are read by the table
      2. **C, the writer** (rotate in the designer, rotated drawing, chairs) is merged into `development` only once C0 has
         been in production for about a day, so no running image or open bundle is older than C0. A rollback of C then
         lands on C0, which still reads every saved plan.
+   - **Designer (C):** a rotate handle above the selected item (a 44 px target that never pans or scrolls under a finger)
+     snaps to 15°, Shift turns freely; `[` and `]` turn by 15°; a Rotation field takes whole degrees; each turn (a whole
+     handle drag included) is one undo step. Walls, doors, bars and decor turn too. An item turned against a wall moves
+     back inside. On the grid the corner snaps upright, the centre at an angle. A layout gets `schemaVersion: 2` when an
+     angle is first set; a plan never turned stays version 1.
+   - **Geometry (C):** overlaps are tested at the items' angles (separating axes); the room check, tap targets (44 px
+     around the turned table's bounds), the zoom's fit and keyboard focus panning use the rotated bounds.
+   - **Drawing (C):** the table and its chairs turn; name, seats and state icons stay upright, sized from the turned
+     table's bounds. Chairs are spread evenly by shape (round: around the circle from the top; square: the four sides,
+     opposite ones first; long: both long sides first, the ends once those are full), one per seat while they fit at the
+     least spacing. They hide at compact detail (under 56 px), as the rest of the detail does. On Service and Host they
+     take the state's colour, softly; Host fills as many as a seated party. Service knows no party size for a till order,
+     so it fills none.
+   - **Hint (C):** the designer names tables whose chairs touch another table or its chairs, or cross a wall. It is
+     soft: it never blocks saving or publishing.
 8. **Permissions**: viewing a plan needs `pos.tables.read` (on Service `pos.orders.read`); saving, restoring and publishing
    need `pos.tables.edit`, and publishing new tables also `pos.tables.create`, at the area's location.
 9. **Audit**: `pos.floor_plan.saved`, `pos.floor_plan.restored`, `pos.floor_plan.published`, with the area, the version
@@ -84,4 +99,4 @@ plain grid on Service; `dining_tables.floor_x` / `floor_y` are read by the table
 
 - Expand-only migration: two new tables. A rollback needs nothing.
 - The tables page's "All" tab is a grid once its location has a live plan (several rooms can't share one canvas).
-- Not in version one: rotation, multi-floor plans, live multi-user editing, 3D, background images, the host screen.
+- Not in version one: multi-floor plans, live multi-user editing, 3D, background images, the host screen.
