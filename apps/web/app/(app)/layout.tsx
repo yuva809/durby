@@ -10,6 +10,8 @@ import { loginPath } from '../../lib/auth/next-path';
 import { loadDeviceSettings } from '../../lib/print/device-settings';
 import { nativePrinter } from '../../lib/print/native';
 import { useSendWaiting } from '../../lib/offline/use-order-queue';
+import { NoConnection } from '../../components/shell/no-connection';
+import { useOffline } from '../../lib/offline/connection';
 import { useAuth } from '../providers';
 
 /**
@@ -22,16 +24,19 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   useSendWaiting();
   const router = useRouter();
   const pathname = usePathname();
+  // Opened without a connection and with nobody to let in: the sign-in page can't load either (ADR 0099).
+  const offline = useOffline();
 
   useEffect(() => {
-    if (status === 'anonymous') router.replace(loginPath(pathname));
-  }, [status, router, pathname]);
+    if (status === 'anonymous' && !offline) router.replace(loginPath(pathname));
+  }, [status, offline, router, pathname]);
 
   // Inside the Android app: this device's settings (prints, till location, receipt printers), once per page.
   useEffect(() => {
     if (nativePrinter()) void loadDeviceSettings();
   }, []);
 
+  if (status === 'anonymous' && offline) return <NoConnection />;
   if (status !== 'authenticated') {
     return (
       <div

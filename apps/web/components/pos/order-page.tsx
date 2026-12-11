@@ -55,6 +55,7 @@ import { errorLabel } from '../../lib/auth/errors';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import { useOffline } from '../../lib/offline/connection';
 import { keepLast, lastGood } from '../../lib/offline/last-good';
+import type { TillTable } from '../../lib/offline/till-store';
 import { deliver, orderQueue, ownerOf } from '../../lib/offline/queue';
 import type { QueuedOrder } from '../../lib/offline/queue-db';
 import { useOrderQueue, useOwnerKey } from '../../lib/offline/use-order-queue';
@@ -286,7 +287,7 @@ async function tableOrder(
 ): Promise<Result<TableOrderResponse & { partial?: boolean }>> {
   const result = await keepLast(owner, `table|${tableId}`, () => loadTableOrder(store, tableId));
   if (result.ok || !result.unreachable) return result;
-  const known = lastGood<FloorTable>(owner, `floor-table|${tableId}`);
+  const known = lastGood<TillTable>(owner, `floor-table|${tableId}`);
   if (!known) return result;
   return {
     ok: true,
@@ -295,7 +296,7 @@ async function tableOrder(
       order: null,
       processing: { kitchen: true, bar: true },
       payAtTable: false,
-      partial: known.order !== null,
+      partial: known.order !== null || known.unknown === true,
     },
   };
 }
@@ -725,6 +726,7 @@ function TableOrder({
         return (
           <div className={cn('flex flex-col gap-5', barAction && 'pb-24 lg:pb-0')}>
             <OrderHeader
+              partial={partial === true}
               table={table}
               order={order}
               now={now}
@@ -1096,11 +1098,14 @@ function PayAtTable({
 function OrderHeader({
   table,
   order,
+  partial,
   now,
   actions,
 }: {
   table: Omit<FloorTable, 'order' | 'seatedAt' | 'lastOrderAt'>;
   order: Order | null;
+  /** It may have an order that can't be shown (ADR 0098). */
+  partial: boolean;
   now: number;
   actions: ReactNode;
 }) {
@@ -1136,7 +1141,7 @@ function OrderHeader({
               order ? 'bg-primary/15 text-primary-text' : 'bg-muted text-muted-foreground',
             )}
           >
-            {t(order ? 'pos.floor.open' : 'pos.floor.free')}
+            {t(order ? 'pos.floor.open' : partial ? 'pos.offline.stateUnknown' : 'pos.floor.free')}
           </span>
         </h1>
         <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">

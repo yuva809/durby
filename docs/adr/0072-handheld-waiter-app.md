@@ -1,6 +1,7 @@
 # ADR 0072: Handheld waiter app (installable web app)
 
-- Status: accepted (amended 2026-11-24 when merged with ADR 0083: decisions 1 and 2; decision 6 replaced for orders by ADR 0098)
+- Status: accepted (amended 2026-11-24 when merged with ADR 0083: decisions 1 and 2; decision 6 replaced for orders by ADR 0098; decision 3
+  by ADR 0099 for the empty Service page)
 - Date: 2026-11-20
 - Step: order taking, second row of the tracker group "L3 FOH Service & POS → Order taking" ("Handheld waiter app").
   Builds on [ADR 0015](0015-admin-web-shell.md) (themed per partner) and [ADR 0047](0047-notifications-and-accounts.md) (the push

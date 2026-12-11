@@ -12,6 +12,7 @@ import {
   ownerOf,
   type QueueSnapshot,
 } from './queue';
+import { ownerKey } from './till-store';
 
 /** How often a waiting order is tried again. */
 export const RETRY_MS = 15_000;
@@ -33,7 +34,7 @@ export function useQueueOwner(): Owner | null {
 /** One person's key for lib/offline/last-good. */
 export function useOwnerKey(): string {
   const owner = useQueueOwner();
-  return owner ? `${owner.userId}|${owner.organizationId}` : '';
+  return owner ? ownerKey(owner.userId, owner.organizationId) : '';
 }
 
 /** What waits on this device: this person's orders, how many are someone else's, and what just arrived. */

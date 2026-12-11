@@ -1,6 +1,6 @@
 'use client';
 
-import type { FloorPlanTable, FloorTable, LivePlan, LocationSummary } from '@durby/shared';
+import type { FloorPlanTable, LivePlan, LocationSummary } from '@durby/shared';
 import { BellRing, CalendarClock, Clock, CloudOff, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -9,6 +9,7 @@ import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { keepLast, rememberGood } from '../../lib/offline/last-good';
 import { orderQueue } from '../../lib/offline/queue';
+import type { TillTable } from '../../lib/offline/till-store';
 import { useOrderQueue, useOwnerKey } from '../../lib/offline/use-order-queue';
 import { loadFloor } from '../../lib/pos/api';
 import { loadTillMenu, loadTillPrices } from '../../lib/pos/till-menu';
@@ -87,7 +88,7 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
   const [locationId, setLocationId] = useState(locations[0]!.id);
   const [filter, setFilter] = useState<Filter>('all');
   const owner = useOwnerKey();
-  const [tables, reloadTables] = useResource(locationId, async () => {
+  const [tables, reloadTables] = useResource<TillTable[]>(locationId, async () => {
     const floor = await keepLast(owner, `floor|${locationId}`, () => loadFloor(store, locationId));
     // A table never opened on this device can then still be opened without a connection (ADR 0098).
     if (floor.ok) for (const x of floor.data) rememberGood(owner, `floor-table|${x.id}`, x);
@@ -169,7 +170,7 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold">{t('pos.nav.service')}</h1>
-          {tables.status === 'ready' && (
+          {tables.status === 'ready' && !tables.data.some((x) => x.unknown) && (
             <p className="text-sm text-muted-foreground" data-testid="floor-summary">
               {t('pos.floor.summary', {
                 open: String(tables.data.filter((x) => x.order).length),
@@ -252,6 +253,10 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
   );
 }
 
+/** Open or free; not known when the till was opened without a connection (ADR 0099). */
+const tableState = (table: TillTable) =>
+  table.unknown ? 'pos.offline.stateUnknown' : table.order ? 'pos.floor.open' : 'pos.floor.free';
+
 function FloorGrid({
   tables,
   filter,
@@ -259,7 +264,7 @@ function FloorGrid({
   badges,
   plans,
 }: {
-  tables: FloorTable[];
+  tables: TillTable[];
   filter: Filter;
   now: number;
   badges: ReadonlyMap<string, ServiceBadge> | null;
@@ -268,13 +273,13 @@ function FloorGrid({
 }) {
   const t = useT();
   if (tables.length === 0) return <p className="text-muted-foreground">{t('pos.floor.empty')}</p>;
-  const matches = (x: FloorTable) =>
-    filter === 'all' || (filter === 'open' ? x.order !== null : x.order === null);
+  const matches = (x: TillTable) =>
+    filter === 'all' || x.unknown || (filter === 'open' ? x.order !== null : x.order === null);
   if (!tables.some(matches))
     return <p className="text-muted-foreground">{t('pos.floor.noneMatch')}</p>;
 
   // Areas in the order their first table appears; tables without one form the main room.
-  const areas = new Map<string, FloorTable[]>();
+  const areas = new Map<string, TillTable[]>();
   for (const table of tables) {
     const area = table.area ?? '';
     areas.set(area, [...(areas.get(area) ?? []), table]);
@@ -324,8 +329,8 @@ function AreaPlan({
   badges,
 }: {
   plan: LivePlan;
-  tables: FloorTable[];
-  matches: (table: FloorTable) => boolean;
+  tables: TillTable[];
+  matches: (table: TillTable) => boolean;
   now: number;
   badges: ReadonlyMap<string, ServiceBadge> | null;
 }) {
@@ -357,7 +362,7 @@ function AreaPlan({
         const ready = order?.readyCount ?? 0;
         const unsent = waiting.get(table.id) ?? 0;
         const facts = [
-          t(order ? 'pos.floor.open' : 'pos.floor.free'),
+          t(tableState(table)),
           ...(order && time ? [money(order.gross), t('pos.floor.seated', { time })] : []),
           ...(order ? [] : [t('pos.floor.seats', { count: String(table.seats) })]),
           ...(ready > 0 ? [t('pos.floor.ready', { count: String(ready) })] : []),
@@ -384,7 +389,7 @@ function AreaPlan({
             title={name}
             data-testid="floor-plan-table"
             data-name={table.name}
-            data-state={order ? 'open' : 'free'}
+            data-state={table.unknown ? 'unknown' : order ? 'open' : 'free'}
             data-detail={detail}
             draggable={false}
             className={cn(
@@ -468,15 +473,7 @@ function useWaitingTables(): ReadonlyMap<string, number> {
   }, [own]);
 }
 
-function TableTile({
-  table,
-  now,
-  badge,
-}: {
-  table: FloorTable;
-  now: number;
-  badge?: ServiceBadge;
-}) {
+function TableTile({ table, now, badge }: { table: TillTable; now: number; badge?: ServiceBadge }) {
   const t = useT();
   const money = useMoney();
   const order = table.order;
@@ -505,7 +502,11 @@ function TableTile({
     </span>
   );
   return (
-    <li data-testid="floor-table" data-name={table.name} data-state={order ? 'open' : 'free'}>
+    <li
+      data-testid="floor-table"
+      data-name={table.name}
+      data-state={table.unknown ? 'unknown' : order ? 'open' : 'free'}
+    >
       <Link
         href={`/service/${table.id}`}
         onClick={stayWithin(`/service/${table.id}`)}
@@ -516,7 +517,7 @@ function TableTile({
             : 'border-border bg-card hover:bg-muted',
         )}
       >
-        <span className="flex items-start justify-between gap-2">
+        <span className="flex flex-wrap items-start justify-between gap-2">
           <span className="flex items-center gap-2">
             <TableIcon shape={table.shape} color={table.color} className="size-9" />
             <span className="text-2xl font-semibold leading-none">{table.name}</span>
@@ -527,7 +528,7 @@ function TableTile({
               order ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
             )}
           >
-            {t(order ? 'pos.floor.open' : 'pos.floor.free')}
+            {t(tableState(table))}
           </span>
         </span>
         {order ? (

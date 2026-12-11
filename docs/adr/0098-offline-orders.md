@@ -1,6 +1,6 @@
 # ADR 0098: Orders survive a lost connection
 
-- Status: accepted (2026-12-11)
+- Status: accepted (2026-12-11); decision 8 amended by [ADR 0099](0099-open-till-offline.md)
 - Builds on: [ADR 0072](0072-handheld-waiter-app.md) (replaces its decision 6 for sending orders)
 
 ## Context
@@ -31,7 +31,7 @@ could send the same order twice. The guests keep ordering; waiters need to keep 
 ## Consequences
 
 - **The kitchen gets nothing until the connection is back.** The till says so; staff tell the kitchen in person.
-- Opening or reloading the till without a connection doesn't work yet; saved orders are kept and sent later.
+- Opening or reloading the till without a connection: ADR 0099.
 - Orders wait in the browser: clearing its data or losing the device loses them.
 - Anyone with access to the unlocked device's browser storage can read waiting orders.
 - Tickets that went out in the background aren't printed by the waiter's browser; where no printer takes them over, the

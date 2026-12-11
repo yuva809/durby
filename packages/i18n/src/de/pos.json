@@ -688,5 +688,9 @@
   "pos.offline.signOutTitle": "Noch nicht gesendete Bestellungen: {count}",
   "pos.offline.signOutDescription": "Sie bleiben auf diesem Gerät und werden erst gesendet, wenn du dich hier wieder anmeldest.",
   "pos.offline.signOutAnyway": "Trotzdem abmelden",
-  "pos.offline.stay": "Angemeldet bleiben"
+  "pos.offline.stay": "Angemeldet bleiben",
+  "pos.offline.noConnectionTitle": "Keine Verbindung",
+  "pos.offline.noConnection": "Ohne Verbindung öffnet sich der Service hier nur für Personen, die in den letzten 12 Stunden auf diesem Gerät angemeldet waren und bestellen dürfen. Auf diesem Gerät gespeicherte Bestellungen bleiben erhalten.",
+  "pos.offline.tryAgain": "Erneut versuchen",
+  "pos.offline.stateUnknown": "Unbekannt"
 }

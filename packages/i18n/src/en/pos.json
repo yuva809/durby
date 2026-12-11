@@ -688,5 +688,9 @@
   "pos.offline.signOutTitle": "Orders not sent yet: {count}",
   "pos.offline.signOutDescription": "They stay on this device and are sent only when you sign in here again.",
   "pos.offline.signOutAnyway": "Sign out anyway",
-  "pos.offline.stay": "Stay signed in"
+  "pos.offline.stay": "Stay signed in",
+  "pos.offline.noConnectionTitle": "No connection",
+  "pos.offline.noConnection": "Service opens here without a connection only for someone who was signed in on this device and took orders in the last 12 hours. Orders saved on this device are kept.",
+  "pos.offline.tryAgain": "Try again",
+  "pos.offline.stateUnknown": "Unknown"
 }

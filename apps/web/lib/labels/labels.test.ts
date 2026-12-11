@@ -10,6 +10,7 @@ function storeWith(apiFetch: SessionStore['apiFetch']): SessionStore {
     get: () => null,
     subscribe: () => () => undefined,
     login: vi.fn(),
+    openOffline: vi.fn(),
     refresh: vi.fn(),
     logout: vi.fn(),
     switchOrganization: vi.fn(),

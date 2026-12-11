@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { FloorPage } from './floor-page';
+import { keepTillShell } from '../../lib/offline/till-shell';
 import { OfflineBar } from './offline-bar';
 import { OrderPage } from './order-page';
 
@@ -11,6 +13,10 @@ import { OrderPage } from './order-page';
  */
 export function ServicePage() {
   const tableId = /^\/service\/([^/]+)/.exec(usePathname())?.[1];
+  // So the till opens without a connection next time (ADR 0099).
+  useEffect(() => {
+    void keepTillShell().catch(() => undefined);
+  }, []);
   return (
     <>
       <OfflineBar />
