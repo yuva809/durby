@@ -89,6 +89,7 @@ describe('system roles', () => {
     expect(systemRolePermissions('admin').has('platform.roles.edit')).toBe(true);
     expect(systemRolePermissions('admin').has('catalog.products.edit')).toBe(true);
     expect([...systemRolePermissions('manager')].sort()).toEqual([
+      'catalog.availability.edit',
       'catalog.products.read',
       'inventory.costs.read',
       'inventory.invoices.approve',
@@ -214,6 +215,7 @@ describe('system roles', () => {
   // docs/modules/pos.md → Step 3: voids are for managers; the counter reads and closes.
   it('lets waiters take orders and, like cashiers, print bills and close them', () => {
     expect([...systemRolePermissions('waiter')].sort()).toEqual([
+      'catalog.availability.edit',
       'catalog.products.read',
       'platform.feedback.send',
       'platform.org.read',
@@ -232,6 +234,7 @@ describe('system roles', () => {
       'reservations.waitlist.edit',
     ]);
     expect([...systemRolePermissions('cashier')].sort()).toEqual([
+      'catalog.availability.edit',
       'catalog.products.read',
       'platform.feedback.send',
       'platform.org.read',
@@ -290,9 +293,10 @@ describe('system roles', () => {
   });
 
   // ADR 0026: a station's screen only; no prices, orders or menu editing.
-  it('gives Kitchen and Bar their screen, the settings and their stores, nothing else', () => {
+  it('gives Kitchen and Bar their screen, sold-out marks, the settings and their stores, nothing else', () => {
     // Inventory (docs/modules/inventory.md): their stores' stock, deliveries, waste and production (ADR 0038).
     const store = [
+      'catalog.availability.edit',
       'inventory.prices.read',
       'inventory.stock.adjust',
       'inventory.stock.produce',

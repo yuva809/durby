@@ -200,13 +200,14 @@ Products must exist, not be archived, and not be in an archived category; the ta
 
 ### Errors
 
-| Code                      | Status | When                                                              |
-| ------------------------- | ------ | ----------------------------------------------------------------- |
-| `pos.order_not_found`     | 404    | unknown id, another tenant's, or a location the caller can't read |
-| `pos.order_closed`        | 409    | a void on a closed order                                          |
-| `pos.product_unavailable` | 409    | unknown or archived product (or category); `details.productIds`   |
-| `pos.line_not_found`      | 404    | void of a line that isn't a sent item of this order               |
-| `pos.void_exceeds`        | 409    | voiding more than is left of a line                               |
+| Code                      | Status | When                                                                     |
+| ------------------------- | ------ | ------------------------------------------------------------------------ |
+| `pos.order_not_found`     | 404    | unknown id, another tenant's, or a location the caller can't read        |
+| `pos.order_closed`        | 409    | a void on a closed order                                                 |
+| `pos.product_unavailable` | 409    | unknown or archived product (or category); `details.productIds`          |
+| `pos.product_sold_out`    | 409    | marked sold out at the location today (catalog.md); `details.productIds` |
+| `pos.line_not_found`      | 404    | void of a line that isn't a sent item of this order                      |
+| `pos.void_exceeds`        | 409    | voiding more than is left of a line                                      |
 
 ### Audit
 

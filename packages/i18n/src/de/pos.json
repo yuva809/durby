@@ -660,5 +660,8 @@
   "pos.processingSettings.pay": "Am Tisch bezahlen",
   "pos.processingSettings.payOn": "Kellner sehen „Bezahlen“ in der Bestellansicht: abrechnen, bar oder Karte kassieren und den TSE-Beleg drucken, ohne zur Kasse zu gehen.",
   "pos.processingSettings.payOff": "Aus: Bezahlen nur an der Kasse.",
-  "pos.order.payNow": "Bezahlen"
+  "pos.order.payNow": "Bezahlen",
+  "pos.errors.productSoldOut": "Einige Positionen sind ausverkauft. Entferne sie und versuche es erneut.",
+  "pos.order.soldOutNamed": "{name} ist ausverkauft.",
+  "pos.menu.allergenNote": "Bei einer Allergie sprechen Sie bitte vor der Bestellung unser Personal an. Spuren anderer Allergene können nicht ausgeschlossen werden."
 }

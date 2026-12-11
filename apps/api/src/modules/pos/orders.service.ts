@@ -724,11 +724,12 @@ export class OrdersService {
    * charges now (catalog's price rules, ADR 0030), or 409 naming the rest.
    */
   private async availableProducts(tx: TenantTransactionClient, ids: string[], locationId: string) {
-    const { products, missing } = await this.pricing.orderableProducts(tx, ids, {
+    const { products, missing, soldOut } = await this.pricing.orderableProducts(tx, ids, {
       locationId,
       at: this.clock.now(),
     });
     if (missing.length > 0) throw posErrors.productUnavailable(missing);
+    if (soldOut.length > 0) throw posErrors.productSoldOut(soldOut);
     return products;
   }
 

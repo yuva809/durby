@@ -191,6 +191,7 @@ describe('custom-role editor', () => {
       'platform.audit',
       'platform.feedback',
       'catalog.products',
+      'catalog.availability',
       'inventory.stock',
       'inventory.invoices',
       'inventory.warehouses',

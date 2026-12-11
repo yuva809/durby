@@ -5,6 +5,7 @@ import type { PublicMenu } from '@durby/shared';
 import { Search, UtensilsCrossed } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { type ApiErrorCode, errorLabel } from '../../lib/auth/errors';
+import { allergenLines } from '../../lib/catalog/allergen-text';
 import { loadPublicMenu } from '../../lib/pos/public-menu';
 import { cn } from '../../lib/utils';
 import { useBrand } from '../theme-provider';
@@ -147,6 +148,15 @@ function Menu({ menu, productName }: { menu: PublicMenu; productName: string }) 
                     {p.description && (
                       <p className="text-sm text-muted-foreground">{p.description}</p>
                     )}
+                    {allergenLines(t, p).map((line) => (
+                      <p
+                        key={line}
+                        className="mt-1 text-xs text-muted-foreground"
+                        data-testid="menu-allergens"
+                      >
+                        {line}
+                      </p>
+                    ))}
                   </div>
                   <p className="shrink-0 font-semibold tabular-nums" data-testid="menu-price">
                     {money.format(Number(p.price))}
@@ -156,6 +166,7 @@ function Menu({ menu, productName }: { menu: PublicMenu; productName: string }) 
             </ul>
           </section>
         ))}
+        <p className="text-center text-sm text-muted-foreground">{t('pos.menu.allergenNote')}</p>
         <p className="pt-4 text-center text-xs text-muted-foreground">
           {t('pos.bill.poweredBy', { product: productName })}
         </p>

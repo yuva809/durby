@@ -1174,5 +1174,9 @@
   "platform.audit.fields.from": "Von",
   "platform.audit.fields.to": "Bis",
   "platform.settings.posPayAtTable.name": "Am Tisch bezahlen",
-  "platform.settings.posPayAtTable.description": "Kellner kassieren in der Bestellansicht und drucken dort den TSE-Beleg. Aus: Bezahlen nur an der Kasse."
+  "platform.settings.posPayAtTable.description": "Kellner kassieren in der Bestellansicht und drucken dort den TSE-Beleg. Aus: Bezahlen nur an der Kasse.",
+  "platform.audit.fields.allergens": "Allergene",
+  "platform.audit.fields.additives": "Zusatzstoffe",
+  "platform.audit.fields.allergensChecked": "Allergene geprüft",
+  "platform.audit.fields.soldOut": "Ausverkauft"
 }

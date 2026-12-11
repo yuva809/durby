@@ -343,6 +343,9 @@ describe('/api/v1/catalog', () => {
         taxRate: '7.00',
         sortOrder: 0,
         archivedAt: null,
+        allergens: [],
+        additives: [],
+        allergensChecked: false,
       });
       expect(rows[2]).toMatchObject({
         before: { price: '12.50' },

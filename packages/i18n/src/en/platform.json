@@ -1174,5 +1174,9 @@
   "platform.audit.fields.from": "From",
   "platform.audit.fields.to": "To",
   "platform.settings.posPayAtTable.name": "Pay at the table",
-  "platform.settings.posPayAtTable.description": "Waiters take payment on the order screen and print the TSE receipt there. Off: payment only at Checkout."
+  "platform.settings.posPayAtTable.description": "Waiters take payment on the order screen and print the TSE receipt there. Off: payment only at Checkout.",
+  "platform.audit.fields.allergens": "Allergens",
+  "platform.audit.fields.additives": "Additives",
+  "platform.audit.fields.allergensChecked": "Allergens checked",
+  "platform.audit.fields.soldOut": "Sold out"
 }

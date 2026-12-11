@@ -225,6 +225,11 @@ export const AUDIT_ACTIONS = {
     entityType: 'product',
     label: 'catalog.audit.actions.productDeleted',
   },
+  /** Sold out or back at a location (ADR 0097). */
+  'catalog.product.availability_changed': {
+    entityType: 'product',
+    label: 'catalog.audit.actions.productAvailabilityChanged',
+  },
   'catalog.product_category.deleted': {
     entityType: 'product_category',
     label: 'catalog.audit.actions.productCategoryDeleted',
@@ -717,6 +722,13 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'taxRate',
     'sortOrder',
     'archivedAt',
+    /** ADR 0097: keys joined with commas. */
+    'allergens',
+    'additives',
+    'allergensChecked',
+    /** Only in `availability_changed`. */
+    'locationId',
+    'soldOut',
   ],
   /**
    * `floorX`, `floorY`: the table's place on the floor plan (0–1000). They must be listed here: the update compares

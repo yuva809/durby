@@ -97,6 +97,7 @@ import { PrintWarnings } from './print-warnings';
 import { PrinterCommandRunner } from './printer-command-runner';
 import { CheckReceipt } from './check-receipt';
 import { FiscalReceipt } from './fiscal-receipt';
+import { AvailabilityDialog } from '../catalog/availability-dialog';
 import { CheckPayment } from './pay-check';
 import { qrDataUrl } from '../../lib/pos/qr';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
@@ -1469,6 +1470,7 @@ function Menu({
           return price?.timed ? price.ruleName : null;
         };
         const stationOf = new Map(categories.map((c) => [c.id, c.station]));
+        const soldOut = (product: Product) => priceOf.get(product.id)?.soldOut ?? false;
         const addProduct = (product: Product) =>
           onAdd(product, stationOf.get(product.categoryId) ?? 'kitchen');
         const result = searchMenu(products, query, category);
@@ -1506,6 +1508,11 @@ function Menu({
                     e.preventDefault();
                     const target = enterTarget(result);
                     if (!target) return;
+                    if (soldOut(target)) {
+                      // The search stays, so it's clear that nothing was added.
+                      setAdded(t('pos.order.soldOutNamed', { name: target.name }));
+                      return;
+                    }
                     addProduct(target);
                     setAdded(t('pos.order.added', { name: target.name }));
                     setQuery('');
@@ -1516,6 +1523,9 @@ function Menu({
                   {added}
                 </p>
               </div>
+              <div className="self-start empty:hidden">
+                <AvailabilityDialog locationId={locationId} onChanged={reloadPrices} />
+              </div>
               <ProductGrid
                 categories={categories}
                 exact={result.exact}
@@ -1523,6 +1533,7 @@ function Menu({
                 category={category}
                 inCart={inCart}
                 tagOf={tagOf}
+                soldOut={soldOut}
                 onAdd={addProduct}
               />
             </section>
@@ -1587,6 +1598,7 @@ function ProductGrid({
   category,
   inCart,
   tagOf,
+  soldOut,
   onAdd,
 }: {
   categories: ProductCategory[];
@@ -1597,6 +1609,8 @@ function ProductGrid({
   inCart: ReadonlyMap<string, number>;
   /** A time rule's name for a product priced by one (e.g. "Happy hour"). */
   tagOf: (product: Product) => string | null;
+  /** Ran out at this location today (ADR 0097): shown, but not orderable. */
+  soldOut: (product: Product) => boolean;
   onAdd: (product: Product) => void;
 }) {
   const t = useT();
@@ -1622,6 +1636,7 @@ function ProductGrid({
               product={exact}
               count={inCart.get(exact.id) ?? 0}
               tag={tagOf(exact)}
+              soldOut={soldOut(exact)}
               color={colorOf.get(exact.categoryId) ?? TABLE_COLORS[1]}
               onAdd={onAdd}
             />
@@ -1639,6 +1654,7 @@ function ProductGrid({
                 <ProductCard
                   product={product}
                   tag={tagOf(product)}
+                  soldOut={soldOut(product)}
                   count={inCart.get(product.id) ?? 0}
                   color={colorOf.get(product.categoryId) ?? 'neutral'}
                   onAdd={onAdd}
@@ -1657,11 +1673,13 @@ function ProductCard({
   count,
   color,
   tag,
+  soldOut,
   onAdd,
 }: {
   product: Product;
   count: number;
   tag: string | null;
+  soldOut: boolean;
   color: (typeof TABLE_COLORS)[number];
   onAdd: (product: Product) => void;
 }) {
@@ -1672,12 +1690,14 @@ function ProductCard({
     <button
       type="button"
       className={cn(
-        'relative flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2',
+        'relative flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card text-left shadow-sm transition focus-visible:outline-2',
+        soldOut ? 'opacity-60' : 'hover:-translate-y-0.5 hover:shadow-md',
         count > 0 ? 'border-primary ring-1 ring-primary' : 'border-border',
       )}
       data-testid="menu-product"
       data-name={product.name}
       data-number={product.menuNumber ?? undefined}
+      disabled={soldOut}
       onClick={() => onAdd(product)}
     >
       <span
@@ -1693,6 +1713,9 @@ function ProductCard({
         </span>
         <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
           <span data-testid="menu-price">{money(product.price)}</span>
+          {soldOut && (
+            <Badge data-testid="menu-sold-out">{t('catalog.availability.soldOut')}</Badge>
+          )}
           {tag && (
             <Badge className="border-primary text-foreground" data-testid="menu-price-tag">
               {tag}

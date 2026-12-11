@@ -660,5 +660,8 @@
   "pos.processingSettings.pay": "Pay at the table",
   "pos.processingSettings.payOn": "Waiters see Pay on the order screen: bill, take cash or card and print the TSE receipt without going to Checkout.",
   "pos.processingSettings.payOff": "Off: payment only at Checkout.",
-  "pos.order.payNow": "Pay"
+  "pos.order.payNow": "Pay",
+  "pos.errors.productSoldOut": "Some items are sold out. Remove them and try again.",
+  "pos.order.soldOutNamed": "{name} is sold out.",
+  "pos.menu.allergenNote": "If you have an allergy, please tell our staff before you order. Traces of other allergens can't be ruled out."
 }

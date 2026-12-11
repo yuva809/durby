@@ -304,6 +304,7 @@ describe('catalog price rules', () => {
       ruleId: happy.id,
       ruleName: 'Happy hour',
       timed: true,
+      soldOut: false,
     });
     expect(await prices(r.owner, r.harbour)).toMatchObject({
       [r.cola]: '3.04',

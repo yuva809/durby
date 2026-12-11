@@ -78,6 +78,7 @@ describe('roles API', () => {
       'platform.settings.read',
       'platform.feedback.send',
       'catalog.products.read',
+      'catalog.availability.edit',
       'inventory.stock.read',
       'inventory.stock.receive',
       'inventory.stock.adjust',

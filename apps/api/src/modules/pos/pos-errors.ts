@@ -43,6 +43,11 @@ export const posErrors = {
       'Some products are unknown or archived.',
       { productIds },
     ),
+  /** ADR 0049 §4: marked sold out at this location today. */
+  productSoldOut: (productIds: string[]) =>
+    new ApiError(HttpStatus.CONFLICT, 'pos.product_sold_out', 'Some products are sold out.', {
+      productIds,
+    }),
   lineNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'pos.line_not_found', 'Not a sent item of this order.'),
   areaNotFound: () => new ApiError(HttpStatus.NOT_FOUND, 'pos.area_not_found', 'Area not found.'),
