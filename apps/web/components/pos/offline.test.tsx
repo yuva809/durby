@@ -203,9 +203,11 @@ describe('offline orders', () => {
     await screen.findByTestId('menu-product');
     world.online = false;
     await orderSoup();
+    // Three separate updates (the queue's snapshot, the order page's message after sendNow returns, the connection
+    // state), so each is awaited: the waiting order can be on screen a render before the message.
     expect((await screen.findByTestId('waiting-order')).textContent).toContain('Soup');
-    expect(screen.getByText(/Not in the kitchen yet/)).toBeTruthy();
-    expect(screen.getByTestId('offline-bar').textContent).toContain('No connection');
+    expect(await screen.findByText(/Not in the kitchen yet/)).toBeTruthy();
+    expect((await screen.findByTestId('offline-bar')).textContent).toContain('No connection');
     // It was tried, so the api may have it: no delete.
     expect(screen.queryByTestId('waiting-delete')).toBeNull();
     const key = waiting()[0]!.id;
@@ -261,7 +263,7 @@ describe('offline orders', () => {
     open(`/service/${TABLE.id}`);
     await orderSoup();
     expect((await screen.findAllByText(/sold out/)).length).toBeGreaterThan(0);
-    expect(screen.getByTestId('cart-line')).toBeTruthy();
+    expect(await screen.findByTestId('cart-line')).toBeTruthy();
     expect(waiting()).toEqual([]);
   });
 

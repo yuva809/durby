@@ -22,7 +22,10 @@ export default defineConfig({
     viewport: { width: 1280, height: 800 },
     trace: 'retain-on-failure',
     // Optional locally, e.g. PLAYWRIGHT_CHANNEL=chrome to use an installed Chrome instead of
-    // downloading Playwright's Chromium. CI uses Playwright's Chromium.
+    // downloading Playwright's Chromium. CI uses Playwright's Chromium. An installed Chrome newer than
+    // this Playwright supports can leave a new context unanswered when several workers start at once
+    // (the test then times out "setting up context", in whichever spec it hits): prefer
+    // `npx playwright install chromium`.
     ...(process.env.PLAYWRIGHT_CHANNEL && { channel: process.env.PLAYWRIGHT_CHANNEL }),
   },
   projects: [
