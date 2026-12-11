@@ -114,7 +114,19 @@ describe('pos QR menu', () => {
       currency: 'EUR',
       locale: 'en',
       categories: [
-        { name: 'Food', products: [{ name: 'Soup', description: 'Tomato', price: '6.90' }] },
+        {
+          name: 'Food',
+          products: [
+            {
+              name: 'Soup',
+              description: 'Tomato',
+              price: '6.90',
+              allergens: [],
+              additives: [],
+              allergensChecked: false,
+            },
+          ],
+        },
       ],
     });
     const text = JSON.stringify(res.body);

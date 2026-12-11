@@ -146,6 +146,7 @@ model Organization {
   reservationStatusChanges     ReservationStatusChange[]
   productCategoryImages        ProductCategoryImage[]
   priceRules                   PriceRule[]
+  soldOutMarks                 SoldOutMark[]
   posPrinterCommands           PosPrinterCommand[]
   posPrinters                  PosPrinter[]
   posPrintJobs                 PosPrintJob[]
@@ -235,6 +236,7 @@ model Location {
   reservationBookingPages ReservationBookingPage[]
   warehouses              Warehouse[]
   priceRules              PriceRule[]
+  soldOutMarks            SoldOutMark[]
   posPrinterCommands      PosPrinterCommand[]
   posPrinters             PosPrinter[]
   posPrintJobs            PosPrintJob[]
@@ -930,28 +932,52 @@ model ProductCategoryImage {
 
 /// `price` is gross (VAT included); `taxRate` a percentage. Archived, never deleted.
 model Product {
-  id           String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenantId     String          @map("tenant_id") @db.Uuid
-  categoryId   String          @map("category_id") @db.Uuid
-  name         String
+  id               String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId         String          @map("tenant_id") @db.Uuid
+  categoryId       String          @map("category_id") @db.Uuid
+  name             String
   /// ADR 0029; unique per tenant (lower) among non-archived rows: products_active_menu_number_key (SQL only).
-  menuNumber   String?         @map("menu_number")
-  description  String?
-  price        Decimal         @db.Decimal(12, 2)
-  taxRate      Decimal         @map("tax_rate") @db.Decimal(5, 2)
-  sortOrder    Int             @default(0) @map("sort_order")
-  archivedAt   DateTime?       @map("archived_at") @db.Timestamptz(6)
-  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
-  organization Organization    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  category     ProductCategory @relation(fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  orderLines   PosOrderLine[]
-  priceRules   PriceRule[]
-  image        ProductImage?
+  menuNumber       String?         @map("menu_number")
+  description      String?
+  price            Decimal         @db.Decimal(12, 2)
+  taxRate          Decimal         @map("tax_rate") @db.Decimal(5, 2)
+  sortOrder        Int             @default(0) @map("sort_order")
+  archivedAt       DateTime?       @map("archived_at") @db.Timestamptz(6)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization     Organization    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  category         ProductCategory @relation(fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  /// ADR 0097: fixed keys (packages/shared catalog/allergens.ts); empty and checked means none.
+  allergens        String[]        @default([])
+  additives        String[]        @default([])
+  allergensChecked Boolean         @default(false) @map("allergens_checked")
+  orderLines       PosOrderLine[]
+  priceRules       PriceRule[]
+  image            ProductImage?
+  soldOutMarks     SoldOutMark[]
 
   @@unique([tenantId, id])
   @@index([tenantId, categoryId])
   @@map("products")
+}
+
+/// Sold out (86) at a location (ADR 0049 §4): append-only; `cleared_at` set means it is back.
+model SoldOutMark {
+  id              String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId        String       @map("tenant_id") @db.Uuid
+  locationId      String       @map("location_id") @db.Uuid
+  productId       String       @map("product_id") @db.Uuid
+  clearedAt       DateTime?    @map("cleared_at") @db.Timestamptz(6)
+  createdByUserId String       @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization    Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location        Location     @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  product         Product      @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, locationId, createdAt])
+  @@index([tenantId, productId])
+  @@map("sold_out_marks")
 }
 
 /// A product's picture (ADR 0049): resized by the browser to WebP/PNG/JPEG, at most 300 KB. Kept apart so lists stay light.

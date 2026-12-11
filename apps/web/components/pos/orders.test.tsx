@@ -517,6 +517,65 @@ describe('OrderPage (till)', () => {
     expect(screen.getByTestId('cart-total').textContent).toBe('€3.04');
   });
 
+  it('shows a sold-out product but does not let it be ordered, and marks one sold out', async () => {
+    signedInAs('waiter');
+    let soldOut = false;
+    const writes = api({
+      ...withOrder(null),
+      'GET /api/v1/catalog/prices': () =>
+        Response.json({
+          locationId: TABLE.locationId,
+          at: '2026-11-06T17:00:00.000Z',
+          data: [
+            {
+              productId: SOUP.id,
+              price: '6.90',
+              ruleId: null,
+              ruleName: null,
+              timed: false,
+              soldOut,
+            },
+          ],
+        }),
+      'GET /api/v1/catalog/availability': () =>
+        Response.json({
+          data: [
+            {
+              productId: SOUP.id,
+              name: 'Soup',
+              menuNumber: null,
+              categoryName: 'Food',
+              soldOut,
+              allergens: ['milk'],
+              additives: [],
+              allergensChecked: true,
+            },
+          ],
+        }),
+      'POST /api/v1/catalog/availability': () => {
+        soldOut = true;
+        return Response.json({ productId: SOUP.id, soldOut: true });
+      },
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await tile('Soup');
+    await userEvent.click(screen.getByTestId('availability-open'));
+    const row = await screen.findByTestId('availability-item');
+    expect(row.textContent).toContain('Allergens: Milk (including lactose)');
+    await userEvent.click(within(row).getByTestId('availability-toggle'));
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({
+        locationId: TABLE.locationId,
+        productId: SOUP.id,
+        soldOut: true,
+      }),
+    );
+    await waitFor(() => expect(screen.getByTestId('menu-sold-out')).toBeTruthy());
+    await userEvent.keyboard('{Escape}');
+    expect(((await tile('Soup')) as HTMLButtonElement).disabled).toBe(true);
+    expect(((await tile('Cola')) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('prints the kitchen and the bar ticket of one send as two print jobs', async () => {
     signedInAs('waiter');
     const ticket = (n: number, station: 'kitchen' | 'bar', l: ReturnType<typeof line>) => ({

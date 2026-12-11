@@ -259,6 +259,7 @@ describe('route markers', () => {
       'PATCH /api/v1/reservations/waitlist/:id',
       'PATCH /api/v1/roles/:id',
       'PATCH /api/v1/staff/:id',
+      'POST /api/v1/catalog/availability',
       'POST /api/v1/catalog/categories',
       'POST /api/v1/catalog/categories/bulk',
       'POST /api/v1/catalog/categories/import',

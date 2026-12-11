@@ -201,6 +201,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.order_not_same_location': 'pos.errors.orderNotSameLocation',
   'pos.merge_same_order': 'pos.errors.mergeSameOrder',
   'pos.product_unavailable': 'pos.errors.productUnavailable',
+  'pos.product_sold_out': 'pos.errors.productSoldOut',
   'pos.line_not_found': 'pos.errors.lineNotFound',
   'pos.void_exceeds': 'pos.errors.voidExceeds',
   'pos.area_not_found': 'pos.errors.areaNotFound',

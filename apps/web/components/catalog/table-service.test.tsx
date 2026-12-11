@@ -133,6 +133,9 @@ describe('CatalogPage', () => {
           description: '',
           price: '3.20',
           taxRate: '19',
+          allergens: [],
+          additives: [],
+          allergensChecked: false,
         },
       },
     ]);

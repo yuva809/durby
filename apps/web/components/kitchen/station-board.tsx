@@ -21,6 +21,7 @@ import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
 import { cn } from '../../lib/utils';
+import { AvailabilityDialog } from '../catalog/availability-dialog';
 import { NoLocations } from '../settings/locations-page';
 import { Button } from '../ui/button';
 import { Label } from '../ui/label';
@@ -116,6 +117,7 @@ function Board({ station, locations }: { station: PrepStation; locations: Locati
           </h1>
           <p className="text-sm text-muted-foreground">{t('pos.kitchen.updated')}</p>
         </div>
+        <AvailabilityDialog locationId={locationId} />
         {locations.length > 1 && (
           <div className="grid min-w-56 gap-1.5">
             <Label htmlFor={`${id}-location`}>{t('pos.kitchen.location')}</Label>

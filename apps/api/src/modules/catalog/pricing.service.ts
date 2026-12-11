@@ -26,6 +26,7 @@ import {
   type TenantPrismaClient,
   type TenantTransactionClient,
 } from '../../platform/tenancy';
+import { AvailabilityService } from './availability.service';
 import { catalogErrors } from './catalog-errors';
 import { fixed2 } from './decimal-text';
 
@@ -91,6 +92,7 @@ export class PricingService {
     private readonly idempotency: IdempotencyService,
     private readonly settings: SettingsService,
     private readonly clock: Clock,
+    private readonly availability: AvailabilityService,
   ) {}
 
   async listRules(): Promise<PriceRule[]> {
@@ -182,10 +184,15 @@ export class PricingService {
         at,
         timed: query.timed,
       });
+      const soldOut = await this.availability.soldOutIds(tx, query.locationId, at);
       return {
         locationId: query.locationId,
         at: at.toISOString(),
-        data: [...priced.entries()].map(([productId, p]): EffectivePrice => ({ productId, ...p })),
+        data: [...priced.entries()].map(([productId, p]): EffectivePrice => ({
+          productId,
+          ...p,
+          soldOut: soldOut.has(productId),
+        })),
       };
     });
   }
@@ -217,13 +224,14 @@ export class PricingService {
 
   /**
    * For pos (ADR 0030 §4): the products that can be ordered (not archived, category not archived)
-   * with the price the location charges at `at`; `missing` names the rest.
+   * with the price the location charges at `at`; `missing` names the rest, `soldOut` what ran out
+   * there today (ADR 0097).
    */
   async orderableProducts(
     tx: TenantTransactionClient,
     ids: readonly string[],
     options: { locationId: string; at: Date },
-  ): Promise<{ products: Map<string, OrderableProduct>; missing: string[] }> {
+  ): Promise<{ products: Map<string, OrderableProduct>; missing: string[]; soldOut: string[] }> {
     const wanted = [...new Set(ids)];
     const rows = await tx.product.findMany({
       where: { id: { in: wanted }, archivedAt: null, category: { archivedAt: null } },
@@ -249,7 +257,12 @@ export class PricingService {
         },
       ]),
     );
-    return { products, missing: wanted.filter((id) => !products.has(id)) };
+    const soldOut = await this.availability.soldOutIds(tx, options.locationId, options.at);
+    return {
+      products,
+      soldOut: wanted.filter((id) => soldOut.has(id)),
+      missing: wanted.filter((id) => !products.has(id)),
+    };
   }
 
   /** The location's active rules and wall clock at `at`, ready to price products. */

@@ -169,6 +169,34 @@ Labels: `catalog.errors.<camelCase>`.
   `target`, `percent_on_product`, `value`, `hours`, `dates`).
 - Audit: `catalog.price_rule.created|updated|deleted`.
 
+### Sold out (86, ADR 0049 §4, ADR 0097)
+
+- `sold_out_marks` (tenant table, RLS, append-only): `location_id`, `product_id`, `cleared_at` (null = sold out, set =
+  back), `created_by_user_id`, `created_at`. A product is sold out at a location while its latest mark there is not a
+  restore and was made on the location's current business day (`timezone`, `reports.dayStartsAt`), so it ends by itself.
+- `GET /catalog/availability?locationId=` (`catalog.availability.edit` there): every orderable product with
+  `soldOut`, its category and its allergens; no prices, so kitchen and bar may read it.
+- `POST /catalog/availability` `{ locationId, productId, soldOut }` (same key, idempotent in the transaction). Already
+  in that state: nothing is written. Audit: `catalog.product.availability_changed`.
+- Permission `catalog.availability.edit` (location; hidden without `pos`): owner, admin, manager, waiter, cashier,
+  kitchen, bar. Custom roles get it when the owner ticks it.
+- `GET /catalog/prices` carries `soldOut`; the till greys the product out (checked every minute). Sending it answers
+  409 `pos.product_sold_out` (`details.productIds`). The QR menu leaves it out. Orders already sent, moves and voids
+  are unaffected.
+- A product that was ever marked can't be deleted any more, only archived (the bulk delete reports it in `kept`).
+- Web: **Sold out & allergens** on the till's menu and on the kitchen and bar screens.
+
+### Allergens and additives (LMIV, ADR 0097)
+
+- Columns on `products`: `allergens`, `additives` (fixed keys, `packages/shared/src/catalog/allergens.ts`) and
+  `allergens_checked`. The 14 EU allergens, the kind of cereal or nut (`gluten.wheat`, always with `gluten`), and the
+  additives of § 5 LMZDV plus caffeine, quinine and taurine. Create and update take them; unknown keys → 400; stored
+  once each in the fixed order. They are in the product's audit snapshot.
+- **Not recorded is never shown as "none".** Until `allergensChecked`, guests and staff read "please ask our staff";
+  checked and empty reads "no declarable allergens or additives".
+- Web: a section in the product dialog; a badge **Allergens not checked** in the product table (with `pos`, for
+  editors); the QR menu shows them under each dish, with a note about traces; the staff dialog shows them too.
+
 ## Audit
 
 | Action                             | Entity             | Snapshot fields                                                           |

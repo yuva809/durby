@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  ADDITIVES,
+  type Additive,
+  ALLERGEN_KEYS,
+  type AllergenKey,
+  normalAdditives,
+  normalAllergens,
+} from '../catalog/allergens';
 
 /** Request and response bodies of /api/v1/catalog (docs/modules/catalog.md). */
 
@@ -53,6 +61,14 @@ export const productCategorySchema = z.object({
   archivedAt: z.iso.datetime().nullable(),
 });
 
+/** Allergens and additives of a product (ADR 0097): known keys only. */
+export const allergenList = z.array(z.enum(ALLERGEN_KEYS as [AllergenKey, ...AllergenKey[]]));
+export const additiveList = z.array(z.enum(ADDITIVES));
+const allergensInput = allergenList.max(ALLERGEN_KEYS.length).transform(normalAllergens);
+const additivesInput = additiveList
+  .max(ADDITIVES.length)
+  .transform((keys): Additive[] => normalAdditives(keys));
+
 export const productSchema = z.object({
   id: z.uuid(),
   categoryId: z.uuid(),
@@ -68,6 +84,11 @@ export const productSchema = z.object({
   archivedAt: z.iso.datetime().nullable(),
   /** Changes when the picture changes (its url's cache key); null = no picture (ADR 0049). */
   imageVersion: z.string().nullable().default(null),
+  /** ADR 0097; defaults keep the web working against an older api during a deploy. */
+  allergens: allergenList.default([]),
+  additives: additiveList.default([]),
+  /** Someone checked them: empty lists then mean "none", otherwise "not known yet". */
+  allergensChecked: z.boolean().default(false),
 });
 
 const categoryDescription = z.string().trim().max(CATEGORY_DESCRIPTION_MAX_LENGTH);
@@ -122,6 +143,9 @@ export const createProductRequestSchema = z.strictObject({
   price: priceSchema,
   taxRate: taxRateSchema,
   sortOrder: sortOrder.optional(),
+  allergens: allergensInput.optional(),
+  additives: additivesInput.optional(),
+  allergensChecked: z.boolean().optional(),
 });
 
 export const updateProductRequestSchema = z
@@ -134,6 +158,9 @@ export const updateProductRequestSchema = z
     price: priceSchema.optional(),
     taxRate: taxRateSchema.optional(),
     sortOrder: sortOrder.optional(),
+    allergens: allergensInput.optional(),
+    additives: additivesInput.optional(),
+    allergensChecked: z.boolean().optional(),
     archived: z.boolean().optional(),
   })
   .refine((body) => Object.values(body).some((v) => v !== undefined), {
