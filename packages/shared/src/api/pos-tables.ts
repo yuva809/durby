@@ -129,6 +129,7 @@ export const POS_ERROR_CODES = [
   'pos.print_job_not_found',
   'pos.print_job_not_claimed',
   'pos.print_job_not_reprintable',
+  'pos.device_print_invalid',
   'pos.bill_not_found',
   'pos.check_not_found',
   'pos.nothing_to_bill',

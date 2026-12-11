@@ -1,10 +1,15 @@
-import { type SendTicketResponse, sendTicketResponseSchema } from '@durby/shared';
+import {
+  type SendTicketRequest,
+  type SendTicketResponse,
+  sendTicketResponseSchema,
+} from '@durby/shared';
 import type { Api } from '../api-call';
 import { type ApiErrorCode } from '../auth/errors';
 import { errorCode, type Session } from '../auth/session';
 import { withIdempotencyKey } from '../idempotency';
 import { sum } from '../pos/format';
-import { isGatewayDown, reportAnswered, reportUnreachable } from './connection';
+import { isGatewayDown, isOffline, reportAnswered, reportUnreachable } from './connection';
+import { devicePrintsOf, type DevicePrint, isPrinting } from './device-tickets';
 import { browserQueueDb, type QueueDb, type QueuedOrder } from './queue-db';
 
 /**
@@ -46,8 +51,11 @@ export const canDelete = (order: QueuedOrder, now: number): boolean =>
 export type Delivery =
   | { kind: 'sent'; response: SendTicketResponse | null }
   | { kind: 'refused'; code: ApiErrorCode | 'unknown' }
-  /** `down`: nothing else would get through either. */
-  | { kind: 'waiting'; down: boolean };
+  /**
+   * `down`: nothing else would get through either. `unreached`: the api surely didn't get it (the device was already
+   * without a connection, or the gateway said the api is down), so this device may print its tickets (ADR 0104).
+   */
+  | { kind: 'waiting'; down: boolean; unreached?: boolean };
 
 /** An order that went out in the background, for the till to tell. */
 export interface Arrival extends Owner {
@@ -61,8 +69,45 @@ export interface Arrival extends Owner {
   charged: string | null;
 }
 
+/**
+ * What an order sends. After a try that wasn't answered (ADR 0104) also when it was taken and what this device printed;
+ * the first try sends only the order, so an order sent at once looks as it always did.
+ */
+export function bodyOf(order: QueuedOrder): SendTicketRequest {
+  if (!order.waited) return order.body;
+  const devicePrints = devicePrintsOf(order.devicePrint);
+  return {
+    ...order.body,
+    takenAt: new Date(order.savedAt).toISOString(),
+    ...(devicePrints && { devicePrints }),
+  };
+}
+
+const offlineNow = (): boolean =>
+  isOffline() || (typeof navigator !== 'undefined' && navigator.onLine === false);
+
 /** Sends one order with its own key. */
 export async function deliver(store: Api, order: QueuedOrder): Promise<Delivery> {
+  const body = bodyOf(order);
+  const delivery = await deliverBody(store, order, body);
+  // The api has this key with the plain order from a try whose answer was lost: replay that, never a second order.
+  // (Its tickets were queued then, so a till prints them as well as this device: rare, and never lost.)
+  if (
+    delivery.kind === 'refused' &&
+    delivery.code === 'idempotency.key_reused' &&
+    body !== order.body
+  ) {
+    return deliverBody(store, order, order.body);
+  }
+  return delivery;
+}
+
+async function deliverBody(
+  store: Api,
+  order: QueuedOrder,
+  body: SendTicketRequest,
+): Promise<Delivery> {
+  const wasOffline = offlineNow();
   let res: Response;
   try {
     res = await store.apiFetch(
@@ -73,18 +118,23 @@ export async function deliver(store: Api, order: QueuedOrder): Promise<Delivery>
           cache: 'no-store',
           signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(order.body),
+          body: JSON.stringify(body),
         },
         order.id,
       ),
     );
-  } catch {
+  } catch (error) {
+    // Unanswered after waiting: the api may have it. Failing on a device already without a connection (or one the
+    // browser says has none): it never left.
+    const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
+    const unreached = !timedOut && (wasOffline || offlineNow());
     reportUnreachable();
-    return { kind: 'waiting', down: true };
+    return { kind: 'waiting', down: true, unreached };
   }
   if (isGatewayDown(res)) {
     reportUnreachable();
-    return { kind: 'waiting', down: true };
+    // 502, or 503 without Retry-After: the gateway couldn't reach the api. 504: the api may have it.
+    return { kind: 'waiting', down: true, unreached: res.status !== 504 };
   }
   reportAnswered();
   if (res.ok) {
@@ -209,6 +259,23 @@ export class OrderQueue {
     });
   }
 
+  /**
+   * Changes what this device prints for an order (ADR 0104), one change at a time with sending, so a send never goes
+   * out with a printer still printing. False when the order is gone (sent meanwhile).
+   */
+  updateDevicePrint(
+    id: string,
+    change: (print: DevicePrint | null) => DevicePrint | null,
+  ): Promise<boolean> {
+    return this.exclusive(async () => {
+      const order = (await this.db.all()).find((o) => o.id === id);
+      if (!order) return false;
+      await this.db.put({ ...order, devicePrint: change(order.devicePrint ?? null) });
+      await this.changed();
+      return true;
+    });
+  }
+
   dismiss(id: string): void {
     this.emit({ arrivals: this.snapshotNow.arrivals.filter((a) => a.id !== id) });
   }
@@ -223,7 +290,8 @@ export class OrderQueue {
       const held = new Set<string>();
       for (const order of (await this.db.all()).filter((o) => isOwn(o, owner))) {
         if (held.has(order.tableId)) continue;
-        if (needsAttention(order, this.now())) {
+        // Refused or old, or this device is still printing its tickets (it goes once every printer answered).
+        if (needsAttention(order, this.now()) || isPrinting(order.devicePrint)) {
           held.add(order.tableId);
           continue;
         }
@@ -244,7 +312,10 @@ export class OrderQueue {
             // Refused in front of the waiter: the cart still has it.
             if (this.direct.has(order.id)) await this.db.remove(order.id);
             else await this.db.put({ ...order, tried: true, refused: delivery.code });
-          } else if (delivery.down) break;
+          } else {
+            if (!order.waited) await this.db.put({ ...order, tried: true, waited: true });
+            if (delivery.down) break;
+          }
         }
       }
       await this.changed();

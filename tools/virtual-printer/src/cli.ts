@@ -12,6 +12,7 @@ const { values } = parseArgs({
     'paper-dots': { type: 'string', default: '384' },
     out: { type: 'string', default: 'out' },
     'disconnect-after': { type: 'string', default: '512' },
+    'one-at-a-time': { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   },
 });
@@ -24,7 +25,8 @@ if (values.help) {
   --mode <mode>            ${MODES.join(' | ')} (default ok)
   --paper-dots <n>         printable width in dots, 384 for 58 mm, 576 for 80 mm (default 384)
   --out <dir>              where jobs are written (default out/)
-  --disconnect-after <n>   bytes before the drop in disconnect mode (default 512)`);
+  --disconnect-after <n>   bytes before the drop in disconnect mode (default 512)
+  --one-at-a-time          refuse connections while a job is printing, like most receipt printers`);
   process.exit(0);
 }
 
@@ -49,6 +51,7 @@ const printer = await startVirtualPrinter({
   mode,
   paperDots: int('paper-dots', values['paper-dots']),
   disconnectAfterBytes: int('disconnect-after', values['disconnect-after']),
+  oneJobAtATime: values['one-at-a-time'],
   outDir,
   onJob: (job) => {
     const pages = job.result.pages

@@ -567,6 +567,9 @@ importers:
       '@durby/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@durby/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5

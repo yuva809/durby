@@ -34,6 +34,7 @@ export * from './api/pos-discounts';
 export * from './api/pos-printer-commands';
 export * from './api/pos-printers';
 export * from './api/pos-print-jobs';
+export * from './api/pos-ticket-printing';
 export * from './api/pos-floor-plans';
 export * from './api/pos-tables';
 export * from './api/rbac';

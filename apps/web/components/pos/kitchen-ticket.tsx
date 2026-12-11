@@ -3,6 +3,7 @@
 import {
   DEFAULT_TICKET_TEXT,
   type KitchenTicket,
+  type OrderLine,
   printTextScale,
   type TicketText,
 } from '@durby/shared';
@@ -30,6 +31,11 @@ export function PrintRoot({ children }: { children: ReactNode }) {
   return root ? createPortal(children, root) : null;
 }
 
+/** What a ticket shows: a sent one, or one this device prints before the api has the order (ADR 0104). */
+export type PrintableTicket = Pick<KitchenTicket, 'station' | 'kind' | 'createdAt' | 'sequence'> & {
+  lines: Pick<OrderLine, 'id' | 'quantity' | 'productName' | 'note'>[];
+};
+
 /**
  * The kitchen or bar ticket (docs/modules/pos.md → Step 3, Printing, Stations): laid out like a
  * kitchen printer's slip on the 80 mm roll: "Dine in" (a bar ticket: "BAR"), the organization and
@@ -44,9 +50,10 @@ export function KitchenTicketView({
   organizationName,
   text = DEFAULT_TICKET_TEXT,
 }: {
-  ticket: KitchenTicket;
+  ticket: PrintableTicket;
   tableName: string;
-  orderNumber: string;
+  /** Null: printed by the ordering device before the api had the order, so it has no number yet (ADR 0104). */
+  orderNumber: string | null;
   organizationName: string;
   /** Null or absent: the default sizes. */
   text?: TicketText | null;
@@ -76,10 +83,12 @@ export function KitchenTicketView({
         </p>
         {/* Order numbers are long ("ORD-2026-000505"): their own line, so the table stays on one. */}
         <p className="font-semibold">
-          {t('pos.ticket.orderTicket', {
-            number: orderNumber,
-            sequence: String(ticket.sequence),
-          })}
+          {orderNumber === null
+            ? t('pos.ticket.offlineOrder')
+            : t('pos.ticket.orderTicket', {
+                number: orderNumber,
+                sequence: String(ticket.sequence),
+              })}
         </p>
       </header>
       <div className="border-t border-dashed border-border pt-2 text-center">

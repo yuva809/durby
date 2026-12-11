@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   type ClaimPrintJobResponse,
+  type DevicePrints,
   type DuePrintJobsResponse,
   PRINT_JOB_ANSWER_TIMEOUT_MS,
   PRINT_JOB_WAIT_WARNING_MS,
@@ -100,6 +101,14 @@ const fromRaw = (r: RawRow): Row => ({
   completedAt: r.completed_at,
 });
 
+/** What an order that waited on the device tells about one of its tickets (ADR 0104). */
+export interface TicketSync {
+  /** The printers the device printed this ticket on. */
+  printed: DevicePrints[number]['printers'];
+  /** When the waiter saved the order on the device; null: sent at once. */
+  takenAt: Date | null;
+}
+
 /** The permission of a station's screen (its reprints and warnings). */
 const STATION_PERMISSION = { kitchen: 'pos.kitchen.use', bar: 'pos.bar.use' } as const;
 
@@ -140,13 +149,27 @@ export class PrintJobsService {
     return new Date(now.getTime() + (typeof seconds === 'number' ? seconds : 600) * 1000);
   }
 
+  /** `pos.printJobMaxAgeSeconds` at the location. */
+  private async maxAgeMs(tx: TenantTransactionClient, locationId: string): Promise<number> {
+    const resolved = await this.settings.all({ locationId }, tx);
+    const seconds = resolved.get('pos.printJobMaxAgeSeconds')?.value;
+    return (typeof seconds === 'number' ? seconds : 600) * 1000;
+  }
+
   /**
    * Queues a ticket on every printer of the location that is on and prints this station (inside the ticket's own
    * transaction; OrdersService). A station without such a printer prints nothing here.
+   *
+   * An order that waited on the device (ADR 0104) brings `sync`: the printers that device printed this ticket on are
+   * stored as printed (or needs check when it may have printed), claimed by the sender, and get no job, so nothing
+   * prints twice. The station's other printers get a job as usual; when the order was taken longer ago than
+   * `pos.printJobMaxAgeSeconds`, that job is stored as needs check (`print.expired`) instead, so no old ticket prints
+   * by surprise. The caller has checked that every reported printer is one of the location's.
    */
   async queueTicket(
     tx: TenantTransactionClient,
     ticket: { id: string; orderId: string; locationId: string; station: PrepStation },
+    sync?: TicketSync,
   ): Promise<void> {
     const { tenantId, userId } = this.tenantContext.require();
     const printers = await tx.posPrinter.findMany({
@@ -159,20 +182,54 @@ export class PrintJobsService {
       select: { id: true },
       orderBy: { id: 'asc' },
     });
-    if (printers.length === 0) return;
+    const reported = sync?.printed ?? [];
+    if (printers.length === 0 && reported.length === 0) return;
     const now = new Date();
-    const expiresAt = await this.expiryAt(tx, ticket.locationId, now);
-    for (const printer of printers) {
+    const maxAgeMs = await this.maxAgeMs(tx, ticket.locationId);
+    const expiresAt = new Date(now.getTime() + maxAgeMs);
+    const common = {
+      tenantId,
+      locationId: ticket.locationId,
+      kind: 'ticket' as const,
+      orderId: ticket.orderId,
+      ticketId: ticket.id,
+      requestedByUserId: userId,
+      expiresAt,
+    };
+    for (const { printerId, outcome } of reported) {
       const row = await tx.posPrintJob.create({
         data: {
-          tenantId,
-          locationId: ticket.locationId,
+          ...common,
+          printerId,
+          status: outcome === 'sent' ? 'printed' : 'needs_check',
+          attempts: 1,
+          // The device only says whether all bytes left it; "unsure" is a connection lost while sending.
+          lastCode: outcome === 'sent' ? 'print.sent' : 'print.printer_disconnected',
+          claimedByUserId: userId,
+          claimedAt: now,
+          completedAt: now,
+          printedOnDevice: true,
+        },
+        select: SELECT,
+      });
+      await this.audit.record(tx, {
+        action: 'pos.print_job.printed_on_device',
+        actor: auditActor.user(userId),
+        entityId: row.id,
+        after: jobSnapshot(row, true),
+      });
+    }
+    const done = new Set(reported.map((p) => p.printerId));
+    // A device clock ahead of ours counts as now.
+    const tooOld = sync?.takenAt != null && now.getTime() - sync.takenAt.getTime() > maxAgeMs;
+    for (const printer of printers) {
+      if (done.has(printer.id)) continue;
+      const row = await tx.posPrintJob.create({
+        data: {
+          ...common,
           printerId: printer.id,
-          kind: 'ticket',
-          orderId: ticket.orderId,
-          ticketId: ticket.id,
-          requestedByUserId: userId,
-          expiresAt,
+          // Stamped like the sweep's expired jobs: never claimed, shown as "check printer" with Reprint.
+          ...(tooOld && { status: 'needs_check', lastCode: 'print.expired', completedAt: now }),
         },
         select: SELECT,
       });
@@ -635,6 +692,7 @@ function jobSnapshot(
     | 'attempts'
     | 'lastCode'
   >,
+  printedOnDevice = false,
 ) {
   return snapshot('print_job', {
     id: row.id,
@@ -647,5 +705,6 @@ function jobSnapshot(
     status: row.status,
     attempts: row.attempts,
     lastCode: row.lastCode,
+    ...(printedOnDevice && { printedOnDevice: true }),
   });
 }

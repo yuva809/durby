@@ -138,6 +138,12 @@ last has ended, `tillSignedOut`, read through platform auth's `SessionStatus`), 
 reason, and jobs to check (may have printed, couldn't print, too old) with Reprint. Read every 10 s while the page is
 visible.
 
+**Offline: tickets from the ordering device** (ADR 0104, docs/modules/pos.md → Offline orders). While the api can't
+be reached, any device with the app that takes an order prints its kitchen and bar tickets itself through the print
+object, on every printer that serves the station, whatever "This device prints" says. A busy or unreachable printer is
+tried again after 1, 2, 4 and 8 s; with app 1.0 (no `nothingPrinted`) a timeout counts as "may have printed". At sync
+the api is told which printers printed which station and queues no job for them. The app itself is unchanged.
+
 **Sweep**: the worker's hourly retention pass stores pending jobs past `expires_at` as `needs_check` with
 `print.expired` (audited as the system actor `job.print_jobs`, idempotent). The migration
 `pos_print_jobs_expired` lets such a job be needs check without a claim.

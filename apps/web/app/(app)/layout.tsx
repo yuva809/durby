@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect } from 'react';
 import { ChoosePassword } from '../../components/auth/choose-password';
+import { DeviceTicketPrinter } from '../../components/pos/device-ticket-printer';
 import { PrintJobRunner } from '../../components/pos/print-job-runner';
 import { AppShell } from '../../components/shell/app-shell';
 import { Skeleton } from '../../components/ui/skeleton';
@@ -57,6 +58,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       <AppShell>{children}</AppShell>
       {/* Print jobs on the till, on every page, in the Android app only (ADR 0033). */}
       <PrintJobRunner />
+      {/* Tickets of orders waiting on this device, printed from it (ADR 0104); in the Android app only. */}
+      <DeviceTicketPrinter />
     </>
   );
 }

@@ -1,6 +1,7 @@
 # ADR 0098: Orders survive a lost connection
 
-- Status: accepted (2026-12-11); decision 8 amended by [ADR 0099](0099-open-till-offline.md)
+- Status: accepted (2026-12-11); decision 8 amended by [ADR 0099](0099-open-till-offline.md); the first consequence
+  amended by [ADR 0104](0104-tickets-from-the-ordering-device.md) (the app prints tickets from the ordering device)
 - Builds on: [ADR 0072](0072-handheld-waiter-app.md) (replaces its decision 6 for sending orders)
 
 ## Context
