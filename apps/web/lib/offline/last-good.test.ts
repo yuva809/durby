@@ -17,8 +17,9 @@ describe('keepLast', () => {
 
   it('does not wait long for a hanging request', async () => {
     vi.useFakeTimers();
-    await keepLast('anna', 'menu', good('soup'));
-    const pending = keepLast('anna', 'menu', () => new Promise<Result<string>>(() => undefined));
+    // Its own person: the answers are module state, and another test expects none for anna.
+    await keepLast('dana', 'menu', good('soup'));
+    const pending = keepLast('dana', 'menu', () => new Promise<Result<string>>(() => undefined));
     await vi.advanceTimersByTimeAsync(PATIENCE_MS);
     expect(await pending).toEqual({ ok: true, data: 'soup' });
     vi.useRealTimers();
