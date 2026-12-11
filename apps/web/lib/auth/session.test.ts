@@ -211,15 +211,18 @@ describe('session store', () => {
       };
       walk(join(root, 'app'));
       walk(join(root, 'lib'));
-      // The one exception (ADR 0047): which email is signed in in which account slot. Never a token.
+      // Two exceptions. ADR 0098: orders waiting for a connection. ADR 0047: which email is signed in in which account slot. Never a token.
       const accountsList = join(root, 'lib', 'auth', 'accounts.ts');
+      const orderQueue = join(root, 'lib', 'offline', 'queue-db.ts');
       const offenders = files.filter(
         (f) =>
           f !== accountsList &&
+          f !== orderQueue &&
           /localStorage|sessionStorage|indexedDB|document\.cookie/.test(readFileSync(f, 'utf8')),
       );
       expect(offenders).toEqual([]);
-      expect(readFileSync(accountsList, 'utf8')).not.toMatch(/token|accessToken|password/i);
+      for (const file of [accountsList, orderQueue])
+        expect(readFileSync(file, 'utf8')).not.toMatch(/token|accessToken|password/i);
     });
 
     it('sends the account slot on auth calls and switches accounts only on success (ADR 0047)', async () => {

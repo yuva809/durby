@@ -9,6 +9,7 @@ import { Skeleton } from '../../components/ui/skeleton';
 import { loginPath } from '../../lib/auth/next-path';
 import { loadDeviceSettings } from '../../lib/print/device-settings';
 import { nativePrinter } from '../../lib/print/native';
+import { useSendWaiting } from '../../lib/offline/use-order-queue';
 import { useAuth } from '../providers';
 
 /**
@@ -17,6 +18,8 @@ import { useAuth } from '../providers';
  */
 export default function AppLayout({ children }: { children: ReactNode }) {
   const { status, session } = useAuth();
+  // Orders saved on this device go out from any page (ADR 0098).
+  useSendWaiting();
   const router = useRouter();
   const pathname = usePathname();
 

@@ -1,6 +1,7 @@
 import type { ApiErrorCode } from './auth/errors';
 import { errorCode, type SessionStore } from './auth/session';
 import { type ActionKey, sendAction } from './idempotency';
+import { isGatewayDown, reportAnswered, reportUnreachable } from './offline/connection';
 
 /**
  * Typed api calls of the signed-in pages (docs/platform/web-shell.md → Contracts). Every response
@@ -9,7 +10,14 @@ import { type ActionKey, sendAction } from './idempotency';
  * user action).
  */
 
-export type Result<T> = { ok: true; data: T } | { ok: false; code: ApiErrorCode | 'unknown' };
+export type Result<T> =
+  | { ok: true; data: T }
+  | {
+      ok: false;
+      code: ApiErrorCode | 'unknown';
+      /** No answer from the api (no connection, or it is down), so this isn't a refusal (ADR 0098). */
+      unreachable?: true;
+    };
 
 export interface Schema<T> {
   safeParse: (value: unknown) => { success: true; data: T } | { success: false };
@@ -24,6 +32,13 @@ export type Api = Pick<SessionStore, 'apiFetch'>;
  * keeps its Idempotency-Key and a retry replays the stored answer instead of repeating the write.
  */
 export const WRITE_TIMEOUT_MS = 30_000;
+
+const UNREACHABLE = { ok: false, code: 'unknown', unreachable: true } as const;
+
+function unreachable() {
+  reportUnreachable();
+  return UNREACHABLE;
+}
 
 async function parsed<T>(res: Response, schema: Schema<T>): Promise<Result<T>> {
   if (!res.ok) return { ok: false, code: await errorCode(res) };
@@ -62,12 +77,12 @@ export async function retryOnceIfBusy(send: () => Promise<Response>): Promise<Re
 
 export async function read<T>(store: Api, path: string, schema: Schema<T>): Promise<Result<T>> {
   try {
-    return await parsed(
-      await retryOnceIfBusy(() => store.apiFetch(path, { cache: 'no-store' })),
-      schema,
-    );
+    const res = await retryOnceIfBusy(() => store.apiFetch(path, { cache: 'no-store' }));
+    if (isGatewayDown(res)) return unreachable();
+    reportAnswered();
+    return await parsed(res, schema);
   } catch {
-    return { ok: false, code: 'unknown' };
+    return unreachable();
   }
 }
 
@@ -93,11 +108,13 @@ export async function write<T = null>(
           : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
       }),
     );
+    if (isGatewayDown(res)) return unreachable();
+    reportAnswered();
     if (!schema)
       return res.ok ? { ok: true, data: null } : { ok: false, code: await errorCode(res) };
     return await parsed(res, schema);
   } catch {
-    return { ok: false, code: 'unknown' };
+    return unreachable();
   }
 }
 

@@ -3,6 +3,8 @@
 import { createContext, type ReactNode, useContext, useMemo } from 'react';
 import { useAuth } from '../../app/providers';
 import { type MoneyFormat, moneyFormat } from '../../lib/pos/format';
+import { keepLast } from '../../lib/offline/last-good';
+import { useOwnerKey } from '../../lib/offline/use-order-queue';
 import { loadSettings } from '../../lib/settings/api';
 import { useResource } from '../../lib/use-resource';
 
@@ -15,7 +17,10 @@ const MoneyContext = createContext<MoneyFormat>((amount) => amount);
  */
 export function MoneyProvider({ children }: { children: ReactNode }) {
   const { store, session } = useAuth();
-  const [settings] = useResource(session?.activeOrganizationId ?? null, () => loadSettings(store));
+  const owner = useOwnerKey();
+  const [settings] = useResource(session?.activeOrganizationId ?? null, () =>
+    keepLast(owner, 'settings', () => loadSettings(store)),
+  );
   const format = useMemo<MoneyFormat>(() => {
     if (settings.status !== 'ready') return (amount) => amount;
     const value = (key: string) => settings.data.find((s) => s.key === key)?.value;

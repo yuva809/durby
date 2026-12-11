@@ -18,6 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
+import { useSignOutGuard } from './sign-out-guard';
 
 /** "anna.weber@…" → "AW"; one letter for a single word. */
 export function initialsOf(email: string): string {
@@ -38,6 +39,7 @@ export function AccountCard() {
   const router = useRouter();
   const { store, session } = useAuth();
   const accounts = useAccounts();
+  const { guard, dialog } = useSignOutGuard();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!session) return null;
@@ -165,18 +167,22 @@ export function AccountCard() {
             <Settings2 aria-hidden />
             {t('platform.account.menu')}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void signOut()} data-testid="sign-out">
+          <DropdownMenuItem onSelect={() => guard(() => void signOut())} data-testid="sign-out">
             <LogOut aria-hidden />
             {t('auth.logout.action')}
           </DropdownMenuItem>
           {others.length > 0 && (
-            <DropdownMenuItem onSelect={() => void signOutAll()} data-testid="sign-out-all">
+            <DropdownMenuItem
+              onSelect={() => guard(() => void signOutAll())}
+              data-testid="sign-out-all"
+            >
               <LogOut aria-hidden />
               {t('platform.shell.signOutAll')}
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {dialog}
       {error && (
         <p role="alert" className="px-1 text-sm text-destructive">
           {error}
