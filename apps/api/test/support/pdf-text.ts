@@ -15,3 +15,15 @@ export async function pdfText(data: Uint8Array): Promise<string[]> {
   }
   return pages;
 }
+
+/** The files a PDF carries, by name (ZUGFeRD: factur-x.xml). pdfjs 6 lists them, and gives each content apart. */
+export async function pdfAttachments(data: Uint8Array): Promise<Record<string, string>> {
+  const pdf = await getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise;
+  const files = ((await pdf.getAttachments()) ?? new Map()) as Map<string, { filename: string }>;
+  const result: Record<string, string> = {};
+  for (const [id, { filename }] of files) {
+    const content = (await pdf.getAttachmentContent(id)) as Uint8Array;
+    result[filename] = Buffer.from(content).toString('utf8');
+  }
+  return result;
+}

@@ -39,7 +39,7 @@ function Editor({
   organizationId: string | null;
   id: string | null;
 }) {
-  const { store } = useAuth();
+  const { store, session } = useAuth();
   const router = useRouter();
   const [invoice, reload] = useResource(
     organizationId === null ? null : `${organizationId}:${id}`,
@@ -70,6 +70,7 @@ function Editor({
                 customers={list}
                 profile={profile.status === 'ready' ? profile.data : null}
                 canEdit={canEdit}
+                einvoice={session?.activeFeatures.includes('billing.einvoice') ?? false}
                 onSaved={(saved) => {
                   if (data === null) router.replace(`/billing/invoices/${saved.id}`);
                   else reload();

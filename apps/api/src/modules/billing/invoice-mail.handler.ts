@@ -6,9 +6,9 @@ import { MAILER, type Mailer } from '../../platform/mail';
 import { OnEvent, type OutboxEvent } from '../../platform/outbox';
 import type { TenantTransactionClient } from '../../platform/tenancy';
 import type { InvoiceSeller } from './invoice-pdf';
-import { pdfName } from './invoices.service';
+import { pdfName, xmlName } from './invoices.service';
 
-/** Sends an invoice or credit note by email with its PDF (docs/modules/billing.md → Email). A failure is retried. */
+/** Sends an invoice or credit note by email with its PDF (and XRechnung) (docs/modules/billing.md → Email). A failure is retried. */
 @Injectable()
 export class InvoiceMailHandler {
   private readonly logger = new Logger(InvoiceMailHandler.name);
@@ -32,7 +32,7 @@ export class InvoiceMailHandler {
             number: true,
             language: true,
             seller: true,
-            file: { select: { data: true } },
+            file: { select: { data: true, xml: true } },
           },
         },
       },
@@ -54,6 +54,16 @@ export class InvoiceMailHandler {
           content: Buffer.from(file.data),
           contentType: 'application/pdf',
         },
+        // The XRechnung, for public bodies.
+        ...(file.xml
+          ? [
+              {
+                filename: xmlName(number),
+                content: Buffer.from(file.xml),
+                contentType: 'application/xml',
+              },
+            ]
+          : []),
       ],
     });
     await tx.billingInvoiceSend.update({ where: { id: sendId }, data: { sentAt: new Date() } });

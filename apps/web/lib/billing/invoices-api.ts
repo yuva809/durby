@@ -62,12 +62,17 @@ export const creditInvoice = (
 export const sendInvoice = (store: Api, action: ActionKey, id: string, email: string) =>
   write(store, action, `${INVOICES}/${id}/send`, 'POST', { email }, invoiceSchema);
 
-/** Hands the viewer the PDF; false when it can't be loaded. */
-export async function downloadInvoice(store: Api, id: string, number: string): Promise<boolean> {
+/** Hands the viewer the PDF or the XRechnung; false when it can't be loaded. */
+export async function downloadInvoice(
+  store: Api,
+  id: string,
+  number: string,
+  file: 'pdf' | 'xml' = 'pdf',
+): Promise<boolean> {
   try {
-    const res = await store.apiFetch(`${INVOICES}/${id}/pdf`, { cache: 'no-store' });
+    const res = await store.apiFetch(`${INVOICES}/${id}/${file}`, { cache: 'no-store' });
     if (!res.ok) return false;
-    saveBlob(`${number}.pdf`, await res.blob());
+    saveBlob(`${number}.${file}`, await res.blob());
     return true;
   } catch {
     return false;

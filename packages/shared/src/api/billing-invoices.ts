@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EINVOICE_MISSING } from '../einvoice';
 
 /** /api/v1/billing/invoices (docs/modules/billing.md → Invoices, ADR 0102). Amounts are net decimal strings. */
 
@@ -124,6 +125,8 @@ export const invoiceSchema = invoiceSummarySchema.extend({
   /** On a credit note: the reason. */
   note: z.string().nullable(),
   smallBusiness: z.boolean(),
+  /** An XRechnung file exists (`:id/xml`). */
+  xml: z.boolean(),
   net: z.string(),
   vat: z.string(),
   byRate: z.array(invoiceVatSchema),
@@ -142,7 +145,12 @@ export const invoiceListResponseSchema = z.object({
 });
 
 /** Why an invoice can't be issued yet (`billing.invoice_incomplete`, details.missing). */
-export const INVOICE_MISSING = ['businessDetails', 'serviceDate', 'lines'] as const;
+export const INVOICE_MISSING = [
+  'businessDetails',
+  'serviceDate',
+  'lines',
+  ...EINVOICE_MISSING,
+] as const;
 
 export type InvoiceLineInput = z.infer<typeof invoiceLineInputSchema>;
 export type SaveInvoiceRequest = z.infer<typeof saveInvoiceRequestSchema>;

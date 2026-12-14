@@ -7,6 +7,7 @@ import {
   BUSINESS_TEXT_MAX_LENGTH,
   COUNTRY_CODES,
   createBillingCustomerRequestSchema,
+  EINVOICE_FORMATS,
 } from '@durby/shared';
 import { useId, useState } from 'react';
 import { useT } from '../../app/labels-provider';
@@ -16,6 +17,7 @@ import { useActionKey } from '../../lib/use-action-key';
 import { CountrySelect } from '../country-select';
 import { Field, FormDialog } from '../form-dialog';
 import { Input } from '../ui/input';
+import { Select } from '../ui/select';
 
 const REQUIRED = ['name', 'street', 'postalCode', 'city'] as const;
 const OPTIONAL = ['contact', 'vatId', 'email', 'phone', 'buyerReference', 'note'] as const;
@@ -31,6 +33,7 @@ const FIELDS = [
   'phone',
   'buyerReference',
   'paymentDays',
+  'einvoiceFormat',
   'note',
 ] as const;
 type Key = (typeof FIELDS)[number];
@@ -40,6 +43,7 @@ const formOf = (customer: BillingCustomer | undefined): Form => {
   const form = {
     country: customer?.country ?? 'DE',
     paymentDays: String(customer?.paymentDays ?? BILLING_PAYMENT_DAYS_DEFAULT),
+    einvoiceFormat: customer?.einvoiceFormat ?? 'zugferd',
   } as Form;
   for (const key of [...REQUIRED, ...OPTIONAL]) form[key] = customer?.[key] ?? '';
   return form;
@@ -49,6 +53,7 @@ const formOf = (customer: BillingCustomer | undefined): Form => {
 function parse(form: Form) {
   const body: Record<string, unknown> = {
     country: form.country,
+    einvoiceFormat: form.einvoiceFormat,
     // '' would become 0.
     paymentDays: form.paymentDays.trim() === '' ? NaN : Number(form.paymentDays),
   };
@@ -120,6 +125,19 @@ export function CustomerDialog({
                 codes={COUNTRY_CODES}
                 onChange={(code) => set('country', code)}
               />
+            ) : key === 'einvoiceFormat' ? (
+              <Select
+                id={`${id}-einvoiceFormat`}
+                value={form.einvoiceFormat}
+                onChange={(e) => set('einvoiceFormat', e.target.value)}
+                data-testid="customer-einvoiceFormat"
+              >
+                {EINVOICE_FORMATS.map((format) => (
+                  <option key={format} value={format}>
+                    {t(`billing.customers.einvoiceFormats.${format}`)}
+                  </option>
+                ))}
+              </Select>
             ) : (
               <Input
                 id={`${id}-${key}`}

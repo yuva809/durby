@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BUSINESS_TEXT_MAX_LENGTH, businessCountrySchema, vatIdSchema } from '../business-ids';
+import { EINVOICE_FORMATS } from '../einvoice';
 
 /** /api/v1/billing (docs/modules/billing.md, ADR 0101): the businesses an organization writes invoices to. */
 
@@ -38,6 +39,7 @@ export const billingCustomerSchema = z.object({
   buyerReference: z.string().nullable(),
   paymentDays: z.number(),
   note: z.string().nullable(),
+  einvoiceFormat: z.enum(EINVOICE_FORMATS),
   archivedAt: z.iso.datetime().nullable(),
 });
 
@@ -46,6 +48,7 @@ export const createBillingCustomerRequestSchema = z.strictObject({
   ...z.object(optional).partial().shape,
   country: businessCountrySchema.default('DE'),
   paymentDays: paymentDays.default(BILLING_PAYMENT_DAYS_DEFAULT),
+  einvoiceFormat: z.enum(EINVOICE_FORMATS).default('zugferd'),
 });
 
 export const updateBillingCustomerRequestSchema = z
@@ -54,6 +57,7 @@ export const updateBillingCustomerRequestSchema = z
     ...optional,
     country: businessCountrySchema,
     paymentDays,
+    einvoiceFormat: z.enum(EINVOICE_FORMATS),
     /** Archive or restore; also needs `billing.customers.delete`. */
     archived: z.boolean(),
   })

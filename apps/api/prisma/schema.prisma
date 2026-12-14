@@ -2624,6 +2624,8 @@ model BillingCustomer {
   buyerReference String?          @map("buyer_reference")
   paymentDays    Int              @map("payment_days")
   note           String?
+  /// zugferd | xrechnung (ADR 0103).
+  einvoiceFormat String           @default("zugferd") @map("einvoice_format")
   archivedAt     DateTime?        @map("archived_at") @db.Timestamptz(6)
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2726,6 +2728,8 @@ model BillingInvoiceFile {
   tenantId     String         @map("tenant_id") @db.Uuid
   invoiceId    String         @map("invoice_id") @db.Uuid
   data         Bytes
+  /// The XRechnung, when the customer wants one (ADR 0103).
+  xml          Bytes?
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   organization Organization   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   invoice      BillingInvoice @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)

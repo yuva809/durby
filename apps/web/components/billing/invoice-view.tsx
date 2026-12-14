@@ -81,6 +81,19 @@ export function InvoiceView({
             >
               {t('billing.invoices.pdf')}
             </Button>
+            {invoice.xml && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  void downloadInvoice(store, invoice.id, invoice.number!, 'xml').then((ok) =>
+                    setFailed(!ok),
+                  )
+                }
+                data-testid="invoice-xml"
+              >
+                {t('billing.invoices.xml')}
+              </Button>
+            )}
             {canSend && <SendDialog invoice={invoice} onDone={onChanged} />}
             {canCredit && !credit && invoice.state === 'issued' && (
               <CreditDialog invoice={invoice} onDone={onChanged} />
