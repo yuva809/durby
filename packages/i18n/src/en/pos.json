@@ -21,7 +21,7 @@
   "pos.errors.billNotFound": "This bill no longer exists.",
   "pos.errors.checkNotFound": "This check no longer exists.",
   "pos.errors.nothingToBill": "Everything on this table is billed already.",
-  "pos.errors.lineBilled": "Some of these items are on a bill already. Cancel that bill first.",
+  "pos.errors.lineBilled": "Some of these items are on a bill already. Cancel that bill first, under Bills.",
   "pos.errors.ordersNotSameLocation": "These tables are at different locations.",
   "pos.errors.discountNotFound": "This discount no longer exists.",
   "pos.errors.discountInvalid": "The discount doesn't fit the items still to bill.",

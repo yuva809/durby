@@ -21,7 +21,7 @@
   "pos.errors.billNotFound": "Diese Rechnung gibt es nicht mehr.",
   "pos.errors.checkNotFound": "Diesen Beleg gibt es nicht mehr.",
   "pos.errors.nothingToBill": "An diesem Tisch ist bereits alles abgerechnet.",
-  "pos.errors.lineBilled": "Einige dieser Positionen stehen schon auf einer Rechnung. Stornieren Sie diese zuerst.",
+  "pos.errors.lineBilled": "Einige dieser Positionen stehen schon auf einer Rechnung. Stornieren Sie diese zuerst unter „Rechnungen“.",
   "pos.errors.ordersNotSameLocation": "Diese Tische gehören zu verschiedenen Standorten.",
   "pos.errors.discountNotFound": "Diesen Rabatt gibt es nicht mehr.",
   "pos.errors.discountInvalid": "Der Rabatt passt nicht zu den offenen Positionen.",

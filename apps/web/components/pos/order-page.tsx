@@ -117,6 +117,7 @@ import { tableColors } from './table-icon';
 import { DiscountDialog, DiscountList } from './discount-dialog';
 import { MergeDialog, MoveDialog } from './move-dialog';
 import { TransferDialog } from './transfer-dialog';
+import { CancelBill } from './cancel-bill';
 import { SplitDialog } from './split-dialog';
 import { VoidDialog } from './void-dialog';
 import { WaitingOrders } from './waiting-orders';
@@ -129,6 +130,8 @@ interface OrderAccess {
   canPrintBill: boolean;
   /** pos.orders.discount: discounts and comps (ADR 0036 §5). */
   canDiscount: boolean;
+  /** pos.bills.cancel: cancel an unpaid bill here, so its items can be changed. */
+  canCancelBill: boolean;
 }
 
 /** /service/[tableId]: the till for one table (docs/modules/pos.md → Web). */
@@ -150,6 +153,7 @@ export function OrderPage({ tableId }: { tableId: string }) {
           canClose: permissions.has('pos.orders.close'),
           canPrintBill: permissions.has('pos.bills.print'),
           canDiscount: permissions.has('pos.orders.discount'),
+          canCancelBill: permissions.has('pos.bills.cancel'),
         }}
       />
     </MoneyProvider>
@@ -859,6 +863,8 @@ function TableOrder({
                       onReprint={(id) => void printCheck(id)}
                       onPay={setPayingCheckId}
                       canPay={payAtTable}
+                      canCancel={access.canCancelBill}
+                      onCancelled={reload}
                     />
                   )}
                   {order && order.tickets.length > 0 && (
@@ -1016,12 +1022,17 @@ function OrderBills({
   onReprint,
   onPay,
   canPay,
+  canCancel,
+  onCancelled,
 }: {
   order: Order;
   onReprint: (checkId: string) => void;
   onPay: (checkId: string) => void;
   /** pos.payAtTable: Pay per check; off, only a paid check's Receipt. */
   canPay: boolean;
+  /** pos.bills.cancel: an unpaid bill can be cancelled, on its first check's row. */
+  canCancel: boolean;
+  onCancelled: () => void;
 }) {
   const t = useT();
   const money = useMoney();
@@ -1038,7 +1049,7 @@ function OrderBills({
       </div>
       <ul className="flex flex-col gap-1">
         {order.bills.flatMap((bill) =>
-          bill.checks.map((check) => (
+          bill.checks.map((check, i) => (
             <li
               key={check.id}
               className="flex items-center justify-between gap-2 text-sm"
@@ -1069,6 +1080,18 @@ function OrderBills({
                 >
                   {t('pos.order.reprint')}
                 </Button>
+                {canCancel &&
+                  i === 0 &&
+                  !bill.cancelled &&
+                  !bill.checks.some((c) => c.receiptId) && (
+                    <CancelBill
+                      billId={bill.id}
+                      number={check.number}
+                      onCancelled={onCancelled}
+                      testId="cancel-bill-at-table"
+                      compact
+                    />
+                  )}
               </span>
             </li>
           )),

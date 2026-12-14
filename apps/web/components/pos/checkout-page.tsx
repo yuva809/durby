@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  BILL_CANCEL_REASON_MAX_LENGTH,
   type CheckSummary,
   type GuestCheck,
   type LocationSummary,
@@ -13,14 +12,12 @@ import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
 import { loadBillLayout, loadFloor } from '../../lib/pos/api';
-import { cancelBill, loadCheck, loadChecks } from '../../lib/pos/bills';
+import { loadCheck, loadChecks } from '../../lib/pos/bills';
 import { printAs } from '../../lib/pos/print';
 import { qrDataUrl } from '../../lib/pos/qr';
-import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
 import { Notice } from '../../app/auth-layout';
-import { Field, FormDialog } from '../form-dialog';
 import { NoLocations } from '../settings/locations-page';
 import { useBrand } from '../theme-provider';
 import { Badge } from '../ui/badge';
@@ -32,6 +29,7 @@ import { Label } from '../ui/label';
 import { Select } from '../ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { Loaded, NoAccess } from '../users/common';
+import { CancelBill } from './cancel-bill';
 import { CheckReceipt } from './check-receipt';
 import { FiscalReceipt } from './fiscal-receipt';
 import { PrintRoot } from './kitchen-ticket';
@@ -419,7 +417,9 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
                 />
               </div>
               <div className="flex flex-wrap justify-end gap-2">
-                {canCancel && !data.cancelled && <CancelBill check={data} onCancelled={reload} />}
+                {canCancel && !data.cancelled && (
+                  <CancelBill billId={data.billId} number={data.number} onCancelled={reload} />
+                )}
                 {/* Paid: the signed receipt below is what prints, not the interim bill. */}
                 {!data.receiptId && (
                   <Button
@@ -458,46 +458,6 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
         )}
       </DialogContent>
     </Dialog>
-  );
-}
-
-function CancelBill({ check, onCancelled }: { check: GuestCheck; onCancelled: () => void }) {
-  const t = useT();
-  const { store } = useAuth();
-  const action = useActionKey();
-  const id = useId();
-  const [reason, setReason] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  return (
-    <FormDialog
-      trigger={t('pos.checkout.cancelBill')}
-      triggerVariant="outline"
-      testId="checkout-cancel-bill"
-      title={t('pos.checkout.cancelTitle', { number: check.number })}
-      onOpen={() => {
-        setReason('');
-        setProblem(null);
-      }}
-      submit={() => {
-        if (!reason.trim()) {
-          setProblem(t('pos.checkout.reasonRequired'));
-          return null;
-        }
-        return cancelBill(store, action, check.billId, { reason: reason.trim() });
-      }}
-      onDone={onCancelled}
-    >
-      <p className="text-sm text-muted-foreground">{t('pos.checkout.cancelDescription')}</p>
-      <Field id={`${id}-reason`} label={t('pos.checkout.cancelReason')} problem={problem}>
-        <Input
-          id={`${id}-reason`}
-          value={reason}
-          maxLength={BILL_CANCEL_REASON_MAX_LENGTH}
-          onChange={(e) => setReason(e.target.value)}
-          data-testid="checkout-cancel-reason"
-        />
-      </Field>
-    </FormDialog>
   );
 }
 

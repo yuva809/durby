@@ -986,6 +986,71 @@ describe('OrderPage (till)', () => {
     expect(within(printed).getByTestId('bill-number').textContent).toBe('Bill no. CHK-2026-000001');
   });
 
+  it('cancels an unpaid bill at the table, so its items can be changed; not a paid one, not as a waiter', async () => {
+    const bill = (receiptId?: string): Order => ({
+      ...ORDER,
+      unbilled: '0.00',
+      bills: [
+        {
+          id: id(71),
+          kind: 'single',
+          shareCount: null,
+          createdAt: '2026-10-27T12:30:00.000Z',
+          cancelled: false,
+          checks: [
+            {
+              id: CHECK_ID,
+              number: 'CHK-2026-000001',
+              shareIndex: null,
+              gross: '13.80',
+              receiptId,
+            },
+          ],
+        },
+      ],
+    });
+    signedInAs('manager');
+    const writes = api({
+      ...withOrder(bill()),
+      [`POST /api/v1/pos/bills/${id(71)}/cancel`]: () =>
+        Response.json(
+          {
+            ...bill().bills[0],
+            cancelled: true,
+            locationId: ORDER.locationId,
+            orderIds: [ORDER.id],
+            gross: '13.80',
+          },
+          { status: 201 },
+        ),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('cancel-bill-at-table'));
+    expect((await screen.findByRole('dialog')).textContent).toContain('CHK-2026-000001');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(writes.filter((w) => w.path.endsWith('/cancel'))).toEqual([]);
+    await userEvent.type(screen.getByTestId('checkout-cancel-reason'), 'Biryani nicht bestellt');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(writes.filter((w) => w.path.endsWith('/cancel')).map((w) => w.body)).toEqual([
+        { reason: 'Biryani nicht bestellt' },
+      ]),
+    );
+    cleanup();
+
+    api(withOrder(bill(id(90))));
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await screen.findByTestId('check-paid');
+    expect(screen.queryByTestId('cancel-bill-at-table')).toBeNull();
+    cleanup();
+
+    signedInAs('waiter');
+    api(withOrder(bill()));
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await screen.findByTestId('order-check');
+    expect(screen.queryByTestId('cancel-bill-at-table')).toBeNull();
+  });
+
   it('pays a check at the table and prints the TSE receipt, no trip to the counter', async () => {
     signedInAs('cashier');
     const billed: Order = {
