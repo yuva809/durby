@@ -584,6 +584,7 @@
   "platform.audit.fields.sequence": "Ticket number",
   "platform.audit.fields.kind": "Kind",
   "platform.audit.fields.lineCount": "Items",
+  "platform.audit.fields.paidGross": "Paid",
   "platform.audit.fields.station": "Station",
   "platform.audit.fields.direct": "Straight to the bill",
   "platform.numbering.series.posOrder.name": "Table orders",

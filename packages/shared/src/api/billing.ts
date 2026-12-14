@@ -79,6 +79,10 @@ export const BILLING_ERROR_CODES = [
   'billing.invoice_not_issued',
   'billing.invoice_incomplete',
   'billing.credit_exceeds',
+  'billing.invoice_not_payable',
+  'billing.payment_too_large',
+  'billing.payment_not_found',
+  'billing.payment_reversed',
 ] as const;
 
 export type BillingErrorCode = (typeof BILLING_ERROR_CODES)[number];

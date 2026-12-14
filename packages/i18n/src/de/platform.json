@@ -584,6 +584,7 @@
   "platform.audit.fields.sequence": "Bonnummer",
   "platform.audit.fields.kind": "Art",
   "platform.audit.fields.lineCount": "Positionen",
+  "platform.audit.fields.paidGross": "Bezahlt",
   "platform.audit.fields.station": "Station",
   "platform.audit.fields.direct": "Direkt auf die Rechnung",
   "platform.numbering.series.posOrder.name": "Tischbestellungen",

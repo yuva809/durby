@@ -403,6 +403,14 @@ export const AUDIT_ACTIONS = {
     entityType: 'billing_invoice',
     label: 'billing.audit.actions.creditNoteIssued',
   },
+  'billing.invoice.payment_recorded': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.paymentRecorded',
+  },
+  'billing.invoice.payment_reversed': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.paymentReversed',
+  },
   /** Customers and sales orders (ADR 0044). */
   'orders.customer.created': {
     entityType: 'customer',
@@ -1005,5 +1013,14 @@ export const AUDIT_SNAPSHOT_FIELDS = {
   business_profile: ['id', 'changedFields'],
   /** Never the details (personal data). */
   billing_customer: ['id', 'number', 'archivedAt', 'changedFields'],
-  billing_invoice: ['id', 'number', 'kind', 'status', 'customerId', 'lineCount', 'gross'],
+  billing_invoice: [
+    'id',
+    'number',
+    'kind',
+    'status',
+    'customerId',
+    'lineCount',
+    'gross',
+    'paidGross',
+  ],
 } as const satisfies Record<AuditEntityType, readonly string[]>;

@@ -2,6 +2,8 @@
 
 import {
   INVOICE_STATES,
+  PAYMENT_STATES,
+  type PaymentState,
   type InvoiceListResponse,
   type InvoiceState,
   type InvoiceSummary,
@@ -54,6 +56,7 @@ function Invoices({
   const t = useT();
   const { store } = useAuth();
   const [state, setState] = useState<InvoiceState | ''>('');
+  const [payment, setPayment] = useState<PaymentState | ''>('');
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -61,7 +64,11 @@ function Invoices({
     return () => clearTimeout(timer);
   }, [typed]);
 
-  const filter: InvoiceFilter = { ...(state && { state }), ...(search && { search }) };
+  const filter: InvoiceFilter = {
+    ...(state && { state }),
+    ...(payment && { payment }),
+    ...(search && { search }),
+  };
   const key = `${organizationId}:${JSON.stringify(filter)}`;
   const [first, reload] = useResource(organizationId === null ? null : key, () =>
     loadInvoices(store, filter),
@@ -109,6 +116,20 @@ function Invoices({
             </option>
           ))}
         </Select>
+        <Select
+          className="w-auto"
+          aria-label={t('billing.invoices.paymentFilter')}
+          value={payment}
+          onChange={(e) => setPayment(e.target.value as PaymentState | '')}
+          data-testid="invoice-payment-filter"
+        >
+          <option value="">{`${t('billing.invoices.paymentFilter')}: ${t('billing.invoices.paymentAll')}`}</option>
+          {PAYMENT_STATES.map((s) => (
+            <option key={s} value={s}>
+              {t(`billing.invoices.payment.${s}`)}
+            </option>
+          ))}
+        </Select>
       </div>
       <Loaded resource={first} reload={reload}>
         {(page) => (
@@ -142,7 +163,11 @@ function InvoiceTable({ first, filter }: { first: InvoiceListResponse; filter: I
       >
         <Receipt aria-hidden className="size-8 text-muted-foreground" />
         <p className="text-muted-foreground">
-          {t(filter.state || filter.search ? 'billing.invoices.noMatch' : 'billing.invoices.empty')}
+          {t(
+            filter.state || filter.payment || filter.search
+              ? 'billing.invoices.noMatch'
+              : 'billing.invoices.empty',
+          )}
         </p>
       </Card>
     );
@@ -166,6 +191,7 @@ function InvoiceTable({ first, filter }: { first: InvoiceListResponse; filter: I
               <th className="px-4 py-2 font-medium">{t('billing.invoices.date')}</th>
               <th className="px-4 py-2 font-medium">{t('billing.invoices.due')}</th>
               <th className="px-4 py-2 text-right font-medium">{t('billing.invoices.total')}</th>
+              <th className="px-4 py-2 text-right font-medium">{t('billing.invoices.owed')}</th>
               <th className="px-4 py-2 font-medium">{t('billing.invoices.state')}</th>
             </tr>
           </thead>
@@ -215,12 +241,31 @@ function InvoiceRow({ invoice }: { invoice: InvoiceSummary }) {
       <td className="px-4 py-2 text-right tabular-nums">
         {money(credit ? `-${invoice.gross}` : invoice.gross)}
       </td>
+      <td className="px-4 py-2 text-right tabular-nums">
+        {invoice.paymentState === null ? '' : money(invoice.owed)}
+      </td>
       <td className="px-4 py-2">
-        <Badge>
-          {t(credit ? 'billing.invoices.creditNote' : `billing.invoices.states.${invoice.state}`)}
-        </Badge>
+        <span className="flex flex-wrap gap-1">
+          <Badge>
+            {t(credit ? 'billing.invoices.creditNote' : `billing.invoices.states.${invoice.state}`)}
+          </Badge>
+          {invoice.paymentState && <PaymentBadge state={invoice.paymentState} />}
+        </span>
       </td>
     </tr>
+  );
+}
+
+/** The payment state; overdue stands out, and always says so in words. */
+export function PaymentBadge({ state }: { state: PaymentState }) {
+  const t = useT();
+  return (
+    <Badge
+      className={state === 'overdue' ? 'border-destructive text-destructive' : undefined}
+      data-testid="invoice-payment-state"
+    >
+      {t(`billing.invoices.payment.${state}`)}
+    </Badge>
   );
 }
 

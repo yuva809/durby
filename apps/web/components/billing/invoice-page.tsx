@@ -85,6 +85,7 @@ function Editor({
               invoice={data}
               canSend={canEdit}
               canCredit={can('billing.invoices.delete')}
+              canPay={canEdit}
               onChanged={reload}
             />
           )

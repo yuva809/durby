@@ -3,7 +3,8 @@
 - Code: `apps/api/src/modules/billing/`, `apps/api/src/platform/organization/business-profile.service.ts`,
   `packages/shared/src/api/billing.ts`, `apps/web/components/billing/`
 - Decisions: [ADR 0101](../adr/0101-business-details-and-billing-customers.md),
-  [ADR 0102](../adr/0102-invoices-and-credit-notes.md), [ADR 0103](../adr/0103-e-invoices.md)
+  [ADR 0102](../adr/0102-invoices-and-credit-notes.md), [ADR 0103](../adr/0103-e-invoices.md),
+  [ADR 0105](../adr/0105-invoice-payments.md)
 - Features: `billing`; `billing.einvoice` for e-invoices
 
 Invoices to other businesses, for example for catering and events.
@@ -13,7 +14,7 @@ Invoices to other businesses, for example for catering and events.
 | 1    | Business details and customers                         | built |
 | 2    | Invoices and credit notes: numbered, VAT per rate, PDF | built |
 | 3    | E-invoices: XRechnung and ZUGFeRD                      | built |
-| 4    | Payments: open, partly paid, paid, overdue             | later |
+| 4    | Payments: open, partly paid, paid, overdue             | built |
 | 5    | Automatic reminders                                    | later |
 
 ## Business details
@@ -54,7 +55,7 @@ no number, can be changed (the whole draft is sent each time) and deleted. **Iss
 - its PDF, stored in `billing_invoice_files` and never made again.
 
 From then on triggers refuse any change to the invoice, its lines and its PDF, whoever asks. Only `credited_gross` may
-still grow. Issuing is refused (`billing.invoice_incomplete`, `details.missing`) without complete business details, a
+still grow, and `paid_gross` change (see Payments). Issuing is refused (`billing.invoice_incomplete`, `details.missing`) without complete business details, a
 service date or lines.
 
 A **credit note** (German: Rechnungskorrektur) corrects an issued invoice: everything left, or some quantities of some
@@ -113,6 +114,34 @@ and `sellerIban` and the customer's `customerEmail` and `buyerReference`. Withou
 Invoices issued before stay as they were. Checked against the KoSIT validator (XRechnung configuration 2026-08-31),
 Mustang and veraPDF; see ADR 0103.
 
+### Payments
+
+Payments are entered by hand on an issued invoice (not on credit notes or drafts): amount, day paid, an optional note.
+`billing_invoice_payments` (RLS) is append-only: no change, no delete. A payment entered by mistake is reversed by a
+second row with the negative amount, the reason and `reverses_id` naming it; a unique index allows one reversal each.
+`billing_invoices.paid_gross` is the sum of the payments not
+reversed, kept in the same transaction with the invoice row locked; `owed_gross` is a generated column,
+`max(gross − credited − paid, 0)`.
+
+A payment may not be more than is owed (`billing.payment_too_large`). The payment state of an issued invoice that is
+not cancelled, computed by `paymentState()` in `packages/shared/src/invoice-payments.ts`:
+
+| State     | When                                                         |
+| --------- | ------------------------------------------------------------ |
+| `paid`    | nothing owed                                                 |
+| `overdue` | something owed and the due date is before today (local time) |
+| `partial` | something paid, something owed, not overdue                  |
+| `open`    | nothing paid, not overdue                                    |
+
+| Route                                                    | Key                     | Notes                      |
+| -------------------------------------------------------- | ----------------------- | -------------------------- |
+| `POST /billing/invoices/:id/payments`                    | `billing.invoices.edit` | `amount`, `paidOn`, `note` |
+| `POST /billing/invoices/:id/payments/:paymentId/reverse` | `billing.invoices.edit` | `reason`                   |
+
+The list takes `?payment=open|partial|paid|overdue` and shows `owed`; the detail also the payments. Errors:
+`billing.invoice_not_payable`, `billing.payment_too_large`, `billing.payment_not_found`, `billing.payment_reversed`.
+The amount is not written into the e-invoice: issued files never change.
+
 ### Email
 
 `billing.invoice.send_requested` (the id of a `billing_invoice_sends` row) is written with the request; the worker
@@ -130,10 +159,11 @@ and the names of the changed fields, never the values.
 
 `billing.invoice.created|updated|deleted|issued|sent`, `billing.credit_note.issued`: number, kind, status, customer id,
 number of lines and gross.
+`billing.invoice.payment_recorded|payment_reversed`: the same, and the paid sum.
 
 ## Tests
 
 `apps/api/test/billing-customers.e2e.spec.ts`, `apps/api/test/billing-invoices.e2e.spec.ts`,
 `packages/shared/src/invoice-math.test.ts`, `packages/shared/src/business-ids.test.ts`,
-`packages/shared/src/einvoice.test.ts`, `apps/api/src/modules/billing/einvoice-xml.spec.ts`,
+`packages/shared/src/einvoice.test.ts`, `packages/shared/src/invoice-payments.test.ts`, `apps/api/src/modules/billing/einvoice-xml.spec.ts`,
 `apps/web/components/billing/billing.test.tsx`.

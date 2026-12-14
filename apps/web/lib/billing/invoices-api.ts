@@ -5,6 +5,8 @@ import {
   invoiceListResponseSchema,
   invoiceSchema,
   type InvoiceState,
+  type PaymentState,
+  type RecordPaymentRequest,
   type SaveInvoiceRequest,
 } from '@durby/shared';
 import { type Api, read, type Result, write } from '../api-call';
@@ -17,6 +19,7 @@ const INVOICES = '/api/v1/billing/invoices';
 
 export interface InvoiceFilter {
   state?: InvoiceState;
+  payment?: PaymentState;
   search?: string;
 }
 
@@ -27,6 +30,7 @@ export function loadInvoices(
 ): Promise<Result<InvoiceListResponse>> {
   const query = new URLSearchParams();
   if (filter.state) query.set('state', filter.state);
+  if (filter.payment) query.set('payment', filter.payment);
   if (filter.search) query.set('search', filter.search);
   if (cursor) query.set('cursor', cursor);
   return read(store, query.size ? `${INVOICES}?${query}` : INVOICES, invoiceListResponseSchema);
@@ -58,6 +62,29 @@ export const creditInvoice = (
   id: string,
   body: CreateCreditNoteRequest,
 ) => write(store, action, `${INVOICES}/${id}/credit-notes`, 'POST', body, invoiceSchema);
+
+export const recordPayment = (
+  store: Api,
+  action: ActionKey,
+  id: string,
+  body: RecordPaymentRequest,
+) => write(store, action, `${INVOICES}/${id}/payments`, 'POST', body, invoiceSchema);
+
+export const reversePayment = (
+  store: Api,
+  action: ActionKey,
+  id: string,
+  paymentId: string,
+  reason: string,
+) =>
+  write(
+    store,
+    action,
+    `${INVOICES}/${id}/payments/${paymentId}/reverse`,
+    'POST',
+    { reason },
+    invoiceSchema,
+  );
 
 export const sendInvoice = (store: Api, action: ActionKey, id: string, email: string) =>
   write(store, action, `${INVOICES}/${id}/send`, 'POST', { email }, invoiceSchema);

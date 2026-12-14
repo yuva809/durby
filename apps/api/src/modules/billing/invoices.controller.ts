@@ -20,6 +20,10 @@ import {
   type InvoiceListResponse,
   type ListInvoicesQuery,
   listInvoicesQuerySchema,
+  type RecordPaymentRequest,
+  recordPaymentRequestSchema,
+  type ReversePaymentRequest,
+  reversePaymentRequestSchema,
   type SaveInvoiceRequest,
   saveInvoiceRequestSchema,
   type SendInvoiceRequest,
@@ -129,5 +133,29 @@ export class InvoicesController {
     @Body(new ZodBody(sendInvoiceRequestSchema)) body: SendInvoiceRequest,
   ): Promise<Invoice> {
     return this.invoices.send(id, body.email);
+  }
+
+  @RequirePermission('billing.invoices.edit')
+  @Idempotent({ completion: 'transaction' })
+  @Post(':id/payments')
+  @HttpCode(HttpStatus.OK)
+  recordPayment(
+    @Id() id: string,
+    @Body(new ZodBody(recordPaymentRequestSchema)) body: RecordPaymentRequest,
+  ): Promise<Invoice> {
+    return this.invoices.recordPayment(id, body);
+  }
+
+  @RequirePermission('billing.invoices.edit')
+  @Idempotent({ completion: 'transaction' })
+  @Post(':id/payments/:paymentId/reverse')
+  @HttpCode(HttpStatus.OK)
+  reversePayment(
+    @Id() id: string,
+    @Param('paymentId', new ParseUUIDPipe({ exceptionFactory: billingErrors.paymentNotFound }))
+    paymentId: string,
+    @Body(new ZodBody(reversePaymentRequestSchema)) body: ReversePaymentRequest,
+  ): Promise<Invoice> {
+    return this.invoices.reversePayment(id, paymentId, body);
   }
 }

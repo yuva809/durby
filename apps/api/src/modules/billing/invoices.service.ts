@@ -15,6 +15,10 @@ import {
   type ListInvoicesQuery,
   missingBusinessDetails,
   missingEinvoiceDetails,
+  owedOf,
+  paymentState,
+  type RecordPaymentRequest,
+  type ReversePaymentRequest,
   type SaveInvoiceRequest,
   sumCredit,
   sumInvoice,
@@ -54,6 +58,8 @@ const SUMMARY = {
   currency: true,
   gross: true,
   creditedGross: true,
+  paidGross: true,
+  owedGross: true,
   buyer: true,
   customer: { select: { id: true, name: true, email: true } },
 } as const;
@@ -90,6 +96,18 @@ const DETAIL = {
     select: { id: true, number: true, issueDate: true, gross: true, vatBreakdown: true },
   },
   sends: { orderBy: { id: 'asc' }, select: { email: true, createdAt: true, sentAt: true } },
+  payments: {
+    where: { reversesId: null },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      amount: true,
+      paidOn: true,
+      note: true,
+      createdAt: true,
+      reversedBy: { select: { createdAt: true, note: true } },
+    },
+  },
 } as const;
 
 type Row = NonNullable<Awaited<ReturnType<typeof find>>>;
@@ -134,10 +152,26 @@ export class InvoicesService {
           : query.state === 'cancelled'
             ? cancelled
             : { status: 'issued' as const, NOT: cancelled };
+    const today = await this.today();
+    const owed = { owedGross: { gt: 0 } };
+    const notDue = { OR: [{ dueDate: null }, { dueDate: { gte: dateOf(today) } }] };
+    const payment =
+      query.payment === undefined
+        ? {}
+        : {
+            kind: 'invoice' as const,
+            status: 'issued' as const,
+            NOT: cancelled,
+            ...(query.payment === 'paid'
+              ? { owedGross: 0 }
+              : query.payment === 'overdue'
+                ? { ...owed, dueDate: { lt: dateOf(today) } }
+                : { ...owed, ...notDue, paidGross: query.payment === 'open' ? 0 : { gt: 0 } }),
+          };
     const contains = { contains: query.search, mode: 'insensitive' as const };
     const rows = await this.db.billingInvoice.findMany({
       where: {
-        ...state,
+        AND: [state, payment],
         ...(query.search && { OR: [{ number: contains }, { customer: { name: contains } }] }),
       },
       select: SUMMARY,
@@ -147,13 +181,13 @@ export class InvoicesService {
     });
     const page = rows.slice(0, query.limit);
     return {
-      data: page.map(summary),
+      data: page.map((row) => summary(row, today)),
       nextCursor: rows.length > page.length ? page[page.length - 1]!.id : null,
     };
   }
 
   get(id: string): Promise<Invoice> {
-    return this.db.$transaction(async (tx) => detail(await required(tx, id)));
+    return this.db.$transaction(async (tx) => this.view(tx, await required(tx, id)));
   }
 
   async pdf(id: string): Promise<{ name: string; data: Uint8Array }> {
@@ -190,7 +224,7 @@ export class InvoicesService {
       await this.writeLines(tx, id, body);
       const row = await required(tx, id);
       await this.record(tx, 'billing.invoice.created', row);
-      const response = detail(row);
+      const response = await this.view(tx, row);
       await this.idempotency.completeInTransaction(tx, response);
       return response;
     });
@@ -204,7 +238,7 @@ export class InvoicesService {
       await this.writeLines(tx, id, body);
       const row = await required(tx, id);
       await this.record(tx, 'billing.invoice.updated', row, before);
-      return detail(row);
+      return this.view(tx, row);
     });
   }
 
@@ -291,7 +325,7 @@ export class InvoicesService {
       const row = await required(tx, id);
       await this.writePdf(tx, tenantId, row, null, translators);
       await this.record(tx, 'billing.invoice.issued', row, before);
-      const response = detail(row);
+      const response = await this.view(tx, row);
       await this.idempotency.completeInTransaction(tx, response);
       return response;
     });
@@ -380,7 +414,7 @@ export class InvoicesService {
       const row = await required(tx, noteId);
       await this.writePdf(tx, tenantId, row, invoice, translators);
       await this.record(tx, 'billing.credit_note.issued', row);
-      const response = detail(row);
+      const response = await this.view(tx, row);
       await this.idempotency.completeInTransaction(tx, response);
       return response;
     });
@@ -398,10 +432,79 @@ export class InvoicesService {
       });
       await this.outbox.add(tx, { type: 'billing.invoice.send_requested', payload: { sendId } });
       await this.record(tx, 'billing.invoice.sent', invoice);
-      const response = detail(await required(tx, id));
+      const response = await this.view(tx, await required(tx, id));
       await this.idempotency.completeInTransaction(tx, response);
       return response;
     });
+  }
+
+  /** Money received for an issued invoice; never more than is owed. */
+  recordPayment(id: string, body: RecordPaymentRequest): Promise<Invoice> {
+    const { tenantId, userId } = this.tenantContext.require();
+    return this.db.$transaction(async (tx) => {
+      const before = await locked(tx, id);
+      if (before.kind !== 'invoice' || before.status !== 'issued')
+        throw billingErrors.invoiceNotPayable();
+      const amount = new Decimal(body.amount);
+      if (amount.gt(owedOf(before.gross, before.creditedGross, before.paidGross)))
+        throw billingErrors.paymentTooLarge();
+      await tx.billingInvoicePayment.create({
+        data: {
+          tenantId,
+          invoiceId: id,
+          amount: amount.toFixed(2),
+          paidOn: dateOf(body.paidOn),
+          note: body.note,
+          createdByUserId: userId,
+        },
+      });
+      await tx.billingInvoice.update({
+        where: { id },
+        data: { paidGross: before.paidGross.plus(amount).toFixed(2) },
+      });
+      const row = await required(tx, id);
+      await this.record(tx, 'billing.invoice.payment_recorded', row, before);
+      const response = await this.view(tx, row);
+      await this.idempotency.completeInTransaction(tx, response);
+      return response;
+    });
+  }
+
+  /** Undoes a payment entered by mistake with a reversing entry; both stay. */
+  reversePayment(id: string, paymentId: string, body: ReversePaymentRequest): Promise<Invoice> {
+    const { tenantId, userId } = this.tenantContext.require();
+    return this.db.$transaction(async (tx) => {
+      const before = await locked(tx, id);
+      const payment = before.payments.find((p) => p.id === paymentId);
+      if (!payment) throw billingErrors.paymentNotFound();
+      if (payment.reversedBy.length > 0) throw billingErrors.paymentReversed();
+      // The unique (tenant_id, reverses_id) index is the backstop against a second reversal.
+      await tx.billingInvoicePayment.create({
+        data: {
+          tenantId,
+          invoiceId: id,
+          amount: payment.amount.negated().toFixed(2),
+          paidOn: dateOf(await this.today(tx)),
+          note: body.reason,
+          reversesId: paymentId,
+          createdByUserId: userId,
+        },
+      });
+      await tx.billingInvoice.update({
+        where: { id },
+        data: { paidGross: before.paidGross.minus(payment.amount).toFixed(2) },
+      });
+      const row = await required(tx, id);
+      await this.record(tx, 'billing.invoice.payment_reversed', row, before);
+      const response = await this.view(tx, row);
+      await this.idempotency.completeInTransaction(tx, response);
+      return response;
+    });
+  }
+
+  /** What the routes answer, with the payment state as of today. */
+  private async view(tx: Tx, row: Row): Promise<Invoice> {
+    return detail(row, await this.today(tx));
   }
 
   /** A draft's columns; an archived customer is only kept, not newly chosen. */
@@ -512,7 +615,7 @@ export class InvoicesService {
   }
 
   /** Today on the organization's calendar. */
-  private async today(tx: Tx): Promise<string> {
+  private async today(tx?: Tx): Promise<string> {
     return zonedParts(this.clock.now(), await this.settings.get('timezone', {}, tx)).date;
   }
 
@@ -524,7 +627,9 @@ export class InvoicesService {
       | 'billing.invoice.deleted'
       | 'billing.invoice.issued'
       | 'billing.invoice.sent'
-      | 'billing.credit_note.issued',
+      | 'billing.credit_note.issued'
+      | 'billing.invoice.payment_recorded'
+      | 'billing.invoice.payment_reversed',
     after: Row | null,
     before: Row | null = null,
   ): Promise<void> {
@@ -557,6 +662,7 @@ const auditFields = (row: Row) =>
     customerId: row.customerId,
     lineCount: row.lines.length,
     gross: row.gross.toFixed(2),
+    paidGross: row.paidGross.toFixed(2),
   });
 
 async function required(tx: Tx, id: string): Promise<Row> {
@@ -601,25 +707,31 @@ function stateOf(row: SummaryRow): InvoiceState {
     : 'issued';
 }
 
-function summary(row: SummaryRow): InvoiceSummary {
+function summary(row: SummaryRow, today: string): InvoiceSummary {
   // Once issued, the name it was issued to.
   const buyer = row.buyer as unknown as InvoiceBuyer | null;
-  return {
-    id: row.id,
+  const base = {
     kind: row.kind,
     state: stateOf(row),
+    dueDate: dayOf(row.dueDate),
+    paidGross: row.paidGross.toFixed(2),
+    owed: row.kind === 'invoice' && row.status === 'issued' ? row.owedGross.toFixed(2) : '0.00',
+  };
+  return {
+    ...base,
+    paymentState: paymentState(base, today),
+    id: row.id,
     number: row.number,
     customer: { id: row.customer.id, name: buyer?.name ?? row.customer.name },
     issueDate: dayOf(row.issueDate),
-    dueDate: dayOf(row.dueDate),
     currency: row.currency,
     gross: row.gross.toFixed(2),
     creditedGross: row.creditedGross.toFixed(2),
   };
 }
 
-function detail(row: Row): Invoice {
-  const base = summary(row);
+function detail(row: Row, today: string): Invoice {
+  const base = summary(row, today);
   return {
     ...base,
     customer: { ...base.customer, email: row.customer.email },
@@ -653,6 +765,15 @@ function detail(row: Row): Invoice {
       email: send.email,
       requestedAt: send.createdAt.toISOString(),
       sentAt: send.sentAt?.toISOString() ?? null,
+    })),
+    payments: row.payments.map((p) => ({
+      id: p.id,
+      amount: p.amount.toFixed(2),
+      paidOn: dayOf(p.paidOn)!,
+      note: p.note,
+      createdAt: p.createdAt.toISOString(),
+      reversedAt: p.reversedBy[0]?.createdAt.toISOString() ?? null,
+      reversalReason: p.reversedBy[0]?.note ?? null,
     })),
   };
 }

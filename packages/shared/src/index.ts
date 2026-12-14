@@ -4,6 +4,7 @@ export * from './api/billing';
 export * from './api/billing-invoices';
 export * from './invoice-math';
 export * from './einvoice';
+export * from './invoice-payments';
 export * from './api/business-profile';
 export * from './api/devices';
 export * from './business-ids';

@@ -268,6 +268,8 @@ describe('route markers', () => {
       'POST /api/v1/billing/invoices',
       'POST /api/v1/billing/invoices/:id/credit-notes',
       'POST /api/v1/billing/invoices/:id/issue',
+      'POST /api/v1/billing/invoices/:id/payments',
+      'POST /api/v1/billing/invoices/:id/payments/:paymentId/reverse',
       'POST /api/v1/billing/invoices/:id/send',
       'POST /api/v1/catalog/availability',
       'POST /api/v1/catalog/categories',

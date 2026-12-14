@@ -86,6 +86,7 @@ describe('TENANT_MODELS', () => {
       'BillingInvoice',
       'BillingInvoiceFile',
       'BillingInvoiceLine',
+      'BillingInvoicePayment',
       'BillingInvoiceSend',
       'Bom',
       'BomLine',

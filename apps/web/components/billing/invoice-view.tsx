@@ -1,12 +1,24 @@
 'use client';
 
-import { type Invoice, INVOICE_NOTE_MAX_LENGTH, sendInvoiceRequestSchema } from '@durby/shared';
+import {
+  type Invoice,
+  INVOICE_NOTE_MAX_LENGTH,
+  INVOICE_TEXT_MAX_LENGTH,
+  recordPaymentRequestSchema,
+  sendInvoiceRequestSchema,
+} from '@durby/shared';
 import Link from 'next/link';
 import { useId, useState } from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
-import { creditInvoice, downloadInvoice, sendInvoice } from '../../lib/billing/invoices-api';
+import {
+  creditInvoice,
+  downloadInvoice,
+  recordPayment,
+  reversePayment,
+  sendInvoice,
+} from '../../lib/billing/invoices-api';
 import { rate } from '../../lib/pos/format';
 import { useActionKey } from '../../lib/use-action-key';
 import { Field, FormDialog } from '../form-dialog';
@@ -16,18 +28,20 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 import { InvoiceTotals } from './invoice-totals';
-import { formatDay } from './invoices-page';
+import { formatDay, PaymentBadge } from './invoices-page';
 
 /** An issued invoice or credit note, or somebody else's draft (docs/modules/billing.md → Web). */
 export function InvoiceView({
   invoice,
   canSend,
   canCredit,
+  canPay,
   onChanged,
 }: {
   invoice: Invoice;
   canSend: boolean;
   canCredit: boolean;
+  canPay: boolean;
   onChanged: () => void;
 }) {
   const t = useT();
@@ -49,6 +63,8 @@ export function InvoiceView({
         .join(' – '),
     ],
     [t('billing.invoices.due'), formatDay(invoice.dueDate)],
+    [t('billing.invoices.paid'), invoice.paymentState ? money(invoice.paidGross) : ''],
+    [t('billing.invoices.owed'), invoice.paymentState ? money(invoice.owed) : ''],
     [t('billing.invoices.reason'), credit ? (invoice.note ?? '') : ''],
   ];
 
@@ -64,7 +80,8 @@ export function InvoiceView({
             <span>
               <Badge data-testid="invoice-state">
                 {t(`billing.invoices.states.${invoice.state}`)}
-              </Badge>
+              </Badge>{' '}
+              {invoice.paymentState && <PaymentBadge state={invoice.paymentState} />}
             </span>
           )}
         </div>
@@ -93,6 +110,9 @@ export function InvoiceView({
               >
                 {t('billing.invoices.xml')}
               </Button>
+            )}
+            {canPay && invoice.paymentState !== null && invoice.paymentState !== 'paid' && (
+              <PaymentDialog invoice={invoice} onDone={onChanged} />
             )}
             {canSend && <SendDialog invoice={invoice} onDone={onChanged} />}
             {canCredit && !credit && invoice.state === 'issued' && (
@@ -183,6 +203,39 @@ export function InvoiceView({
               ))}
             </section>
           )}
+          {invoice.payments.length > 0 && (
+            <section className="flex flex-col gap-1">
+              <h2 className="font-medium">{t('billing.invoices.payments')}</h2>
+              {invoice.payments.map((payment) => (
+                <div
+                  key={payment.id}
+                  className="flex flex-wrap items-center gap-2"
+                  data-testid="invoice-payment"
+                >
+                  <span className={payment.reversedAt ? 'line-through' : undefined}>
+                    {t('billing.invoices.paymentLine', {
+                      amount: money(payment.amount),
+                      date: formatDay(payment.paidOn),
+                    })}
+                    {payment.note && ` · ${payment.note}`}
+                  </span>
+                  {payment.reversedAt ? (
+                    <span className="text-muted-foreground">
+                      {t('billing.invoices.reversed', { reason: payment.reversalReason ?? '' })}
+                    </span>
+                  ) : (
+                    canPay && (
+                      <ReverseDialog
+                        invoiceId={invoice.id}
+                        paymentId={payment.id}
+                        onDone={onChanged}
+                      />
+                    )
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
           {invoice.sends.length > 0 && (
             <section className="flex flex-col gap-1">
               <h2 className="font-medium">{t('billing.invoices.sends')}</h2>
@@ -202,6 +255,142 @@ export function InvoiceView({
         <InvoiceTotals sums={invoice} smallBusiness={invoice.smallBusiness} sign={sign} />
       </div>
     </div>
+  );
+}
+
+/** Today on the viewer's calendar, as YYYY-MM-DD. */
+function localToday(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function PaymentDialog({ invoice, onDone }: { invoice: Invoice; onDone: () => void }) {
+  const t = useT();
+  const { store } = useAuth();
+  const action = useActionKey();
+  const id = useId();
+  const [amount, setAmount] = useState('');
+  const [paidOn, setPaidOn] = useState('');
+  const [note, setNote] = useState('');
+  const [checked, setChecked] = useState(false);
+  const value = amount.trim().replace(',', '.');
+  const parsed = recordPaymentRequestSchema.safeParse({
+    amount: value,
+    paidOn,
+    note: note.trim() || null,
+  });
+  const amountBad =
+    !/^\d{1,7}(\.\d{1,2})?$/.test(value) ||
+    Number(value) <= 0 ||
+    Number(value) > Number(invoice.owed);
+  return (
+    <FormDialog
+      trigger={t('billing.invoices.recordPayment')}
+      triggerVariant="outline"
+      testId="invoice-pay"
+      title={t('billing.invoices.recordPayment')}
+      submitLabel={t('billing.invoices.recordPaymentAction')}
+      onOpen={() => {
+        setAmount(invoice.owed);
+        setPaidOn(localToday());
+        setNote('');
+        setChecked(false);
+      }}
+      submit={() => {
+        setChecked(true);
+        if (amountBad || !parsed.success) return null;
+        return recordPayment(store, action, invoice.id, parsed.data);
+      }}
+      onDone={onDone}
+    >
+      <Field
+        id={`${id}-amount`}
+        label={t('billing.invoices.paymentAmount')}
+        problem={checked && amountBad ? t('billing.invoices.amountInvalid') : null}
+      >
+        <Input
+          id={`${id}-amount`}
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          data-testid="payment-amount"
+        />
+      </Field>
+      <Field
+        id={`${id}-date`}
+        label={t('billing.invoices.paymentDate')}
+        problem={checked && paidOn === '' ? t('billing.invoices.dateInvalid') : null}
+      >
+        <Input
+          id={`${id}-date`}
+          type="date"
+          value={paidOn}
+          onChange={(e) => setPaidOn(e.target.value)}
+          data-testid="payment-date"
+        />
+      </Field>
+      <Field id={`${id}-note`} label={t('billing.invoices.paymentNote')} problem={null}>
+        <Input
+          id={`${id}-note`}
+          value={note}
+          maxLength={INVOICE_TEXT_MAX_LENGTH}
+          onChange={(e) => setNote(e.target.value)}
+          data-testid="payment-note"
+        />
+      </Field>
+    </FormDialog>
+  );
+}
+
+function ReverseDialog({
+  invoiceId,
+  paymentId,
+  onDone,
+}: {
+  invoiceId: string;
+  paymentId: string;
+  onDone: () => void;
+}) {
+  const t = useT();
+  const { store } = useAuth();
+  const action = useActionKey();
+  const id = useId();
+  const [reason, setReason] = useState('');
+  const [checked, setChecked] = useState(false);
+  return (
+    <FormDialog
+      trigger={t('billing.invoices.reversePayment')}
+      triggerVariant="ghost"
+      testId="payment-reverse"
+      title={t('billing.invoices.reverseTitle')}
+      submitLabel={t('billing.invoices.reversePayment')}
+      onOpen={() => {
+        setReason('');
+        setChecked(false);
+      }}
+      submit={() => {
+        setChecked(true);
+        if (reason.trim() === '') return null;
+        return reversePayment(store, action, invoiceId, paymentId, reason.trim());
+      }}
+      onDone={onDone}
+    >
+      <p className="text-sm text-muted-foreground">{t('billing.invoices.reverseDescription')}</p>
+      <Field
+        id={id}
+        label={t('billing.invoices.reverseReason')}
+        problem={checked && reason.trim() === '' ? t('billing.invoices.required') : null}
+      >
+        <Input
+          id={id}
+          value={reason}
+          maxLength={INVOICE_TEXT_MAX_LENGTH}
+          onChange={(e) => setReason(e.target.value)}
+          data-testid="reverse-reason"
+        />
+      </Field>
+    </FormDialog>
   );
 }
 

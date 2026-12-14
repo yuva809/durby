@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EINVOICE_MISSING } from '../einvoice';
+import { PAYMENT_STATES } from '../invoice-payments';
 
 /** /api/v1/billing/invoices (docs/modules/billing.md → Invoices, ADR 0102). Amounts are net decimal strings. */
 
@@ -75,8 +76,27 @@ export const createCreditNoteRequestSchema = z.strictObject({
 
 export const sendInvoiceRequestSchema = z.strictObject({ email: z.email().max(254) });
 
+/** Up to 9,999,999.99, not 0. */
+export const paymentAmountSchema = z
+  .string()
+  .regex(/^\d{1,7}(\.\d{1,2})?$/)
+  .refine((value) => Number(value) > 0);
+
+export const recordPaymentRequestSchema = z.strictObject({
+  amount: paymentAmountSchema,
+  /** The day the money came. */
+  paidOn: day,
+  note: z.string().trim().min(1).max(INVOICE_TEXT_MAX_LENGTH).nullable(),
+});
+
+export const reversePaymentRequestSchema = z.strictObject({
+  reason: z.string().trim().min(1).max(INVOICE_TEXT_MAX_LENGTH),
+});
+
 export const listInvoicesQuerySchema = z.object({
   state: z.enum(INVOICE_STATES).optional(),
+  /** Issued invoices that are not cancelled, by payment state. */
+  payment: z.enum(PAYMENT_STATES).optional(),
   /** In the number or the customer's name. */
   search: z.string().trim().max(100).optional(),
   cursor: z.uuid().optional(),
@@ -103,6 +123,22 @@ export const invoiceSummarySchema = z.object({
   currency: z.string(),
   gross: z.string(),
   creditedGross: z.string(),
+  paidGross: z.string(),
+  /** Gross less credit notes and payments, not below 0. */
+  owed: z.string(),
+  /** null: a draft, credit note or cancelled invoice. */
+  paymentState: z.enum(PAYMENT_STATES).nullable(),
+});
+
+export const invoicePaymentSchema = z.object({
+  id: z.uuid(),
+  amount: z.string(),
+  paidOn: z.string(),
+  note: z.string().nullable(),
+  createdAt: z.string(),
+  /** null: still counts. */
+  reversedAt: z.string().nullable(),
+  reversalReason: z.string().nullable(),
 });
 
 export const invoiceLineSchema = z.object({
@@ -137,6 +173,8 @@ export const invoiceSchema = invoiceSummarySchema.extend({
   sends: z.array(
     z.object({ email: z.string(), requestedAt: z.string(), sentAt: z.string().nullable() }),
   ),
+  /** Oldest first. */
+  payments: z.array(invoicePaymentSchema),
 });
 
 export const invoiceListResponseSchema = z.object({
@@ -160,4 +198,7 @@ export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;
 export type InvoiceSummary = z.infer<typeof invoiceSummarySchema>;
 export type InvoiceLine = z.infer<typeof invoiceLineSchema>;
 export type Invoice = z.infer<typeof invoiceSchema>;
+export type InvoicePayment = z.infer<typeof invoicePaymentSchema>;
+export type RecordPaymentRequest = z.infer<typeof recordPaymentRequestSchema>;
+export type ReversePaymentRequest = z.infer<typeof reversePaymentRequestSchema>;
 export type InvoiceListResponse = z.infer<typeof invoiceListResponseSchema>;

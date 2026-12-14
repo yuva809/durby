@@ -57,6 +57,9 @@ const DRAFT: Invoice = {
   currency: 'EUR',
   gross: '23.80',
   creditedGross: '0.00',
+  paidGross: '0.00',
+  owed: '0.00',
+  paymentState: null,
   language: 'de',
   serviceFrom: '2026-12-01',
   serviceTo: null,
@@ -70,6 +73,7 @@ const DRAFT: Invoice = {
   corrects: null,
   creditNotes: [],
   sends: [],
+  payments: [],
 };
 const ISSUED: Invoice = {
   ...DRAFT,
@@ -77,7 +81,18 @@ const ISSUED: Invoice = {
   number: 'INV-2026-000001',
   issueDate: '2026-12-11',
   dueDate: '2026-12-25',
+  owed: '23.80',
+  paymentState: 'open',
   lines: [line(5, '2'), line(6, '3', '1'), line(7, '1', '1')],
+};
+const PAYMENT = {
+  id: uuid(8),
+  amount: '10.00',
+  paidOn: '2026-12-12',
+  note: 'Bank',
+  createdAt: '2026-12-12T10:00:00.000Z',
+  reversedAt: null,
+  reversalReason: null,
 };
 
 let invoice: Invoice;
@@ -148,6 +163,87 @@ describe('invoices', () => {
       expect(mockState.store.apiFetch.mock.calls.map(([path]) => path)).toContain(
         '/api/v1/billing/invoices?state=issued&search=acme',
       ),
+    );
+    await userEvent.selectOptions(screen.getByTestId('invoice-payment-filter'), 'overdue');
+    await waitFor(() =>
+      expect(mockState.store.apiFetch.mock.calls.map(([path]) => path)).toContain(
+        '/api/v1/billing/invoices?state=issued&payment=overdue&search=acme',
+      ),
+    );
+  });
+
+  it('shows what is owed and marks overdue invoices in words', async () => {
+    mockState.store.apiFetch.mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          data: [{ ...ISSUED, paymentState: 'overdue', paidGross: '10.00', owed: '13.80' }, DRAFT],
+          nextCursor: null,
+        }),
+      ),
+    );
+    signInAs('owner');
+    render(<InvoicesPage />);
+    const [row, draftRow] = await screen.findAllByTestId('invoice-row');
+    expect(within(row!).getByTestId('invoice-payment-state').textContent).toBe('Overdue');
+    expect(row!.textContent).toContain('13.80');
+    expect(within(draftRow!).queryByTestId('invoice-payment-state')).toBeNull();
+  });
+
+  it('records a payment, owed amount first; refuses more than is owed', async () => {
+    invoice = ISSUED;
+    signInAs('manager');
+    render(<InvoicePage id={ISSUED.id} />);
+    expect((await screen.findByTestId('invoice-payment-state')).textContent).toBe('Open');
+    await userEvent.click(screen.getByTestId('invoice-pay'));
+    const amount = screen.getByTestId<HTMLInputElement>('payment-amount');
+    expect(amount.value).toBe('23.80');
+    await type(amount, '30');
+    await userEvent.click(screen.getByTestId('form-save'));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(writes()).toEqual([]);
+    await type(amount, '10,5');
+    await type(screen.getByTestId('payment-date'), '2026-12-12');
+    await type(screen.getByTestId('payment-note'), 'Bank');
+    await userEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() =>
+      expect(writes()).toEqual([
+        {
+          call: `POST /api/v1/billing/invoices/${ISSUED.id}/payments`,
+          body: { amount: '10.5', paidOn: '2026-12-12', note: 'Bank' },
+        },
+      ]),
+    );
+  });
+
+  it('reverses a payment after a reason; a reversed one says so; paid takes no more', async () => {
+    invoice = {
+      ...ISSUED,
+      paymentState: 'paid',
+      paidGross: '23.80',
+      owed: '0.00',
+      payments: [
+        PAYMENT,
+        { ...PAYMENT, id: uuid(9), reversedAt: '2026-12-13T10:00:00.000Z', reversalReason: 'Typo' },
+      ],
+    };
+    signInAs('owner');
+    render(<InvoicePage id={ISSUED.id} />);
+    const rows = await screen.findAllByTestId('invoice-payment');
+    expect(rows[1]!.textContent).toContain('Typo');
+    expect(screen.queryByTestId('invoice-pay')).toBeNull();
+    expect(screen.getAllByTestId('payment-reverse')).toHaveLength(1);
+    await userEvent.click(screen.getByTestId('payment-reverse'));
+    await userEvent.click(screen.getByTestId('form-save'));
+    expect(writes()).toEqual([]);
+    await type(screen.getByTestId('reverse-reason'), 'Wrong invoice');
+    await userEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() =>
+      expect(writes()).toEqual([
+        {
+          call: `POST /api/v1/billing/invoices/${ISSUED.id}/payments/${PAYMENT.id}/reverse`,
+          body: { reason: 'Wrong invoice' },
+        },
+      ]),
     );
   });
 
