@@ -151,6 +151,18 @@ export function FiscalReceipt({
           <span className="tabular-nums">{money(p.amount)}</span>
         </div>
       ))}
+      {receipt.cashGiven !== null && receipt.change !== null && (
+        <div data-testid="fiscal-receipt-change">
+          <div className="flex justify-between">
+            <span>{t('fiscal.receipt.given')}</span>
+            <span className="tabular-nums">{money(receipt.cashGiven)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span>{t('fiscal.receipt.change')}</span>
+            <span className="tabular-nums">{money(receipt.change)}</span>
+          </div>
+        </div>
+      )}
       {(tse || receipt.tseFailed) && <hr className="my-2 border-dashed border-foreground" />}
       {tse ? (
         <div className="break-all" data-testid="fiscal-receipt-tse">

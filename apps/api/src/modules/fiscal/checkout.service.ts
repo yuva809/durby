@@ -44,6 +44,12 @@ export const checkoutErrors = {
       'The payments must add up to the check total.',
       { expected },
     ),
+  cashGivenTooLow: () =>
+    new ApiError(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'fiscal.cash_given_too_low',
+      'The cash given must be at least the cash payment.',
+    ),
   receiptNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'fiscal.receipt_not_found', 'Receipt not found.'),
   receiptCancelled: () =>
@@ -136,6 +142,12 @@ export class CheckoutService {
     if (!paid.plus(voucher).equals(gross.plus(tip)) || paid.lt(tip))
       throw checkoutErrors.paymentMismatch(gross.plus(tip).toFixed(2));
     const payments = body.payments.filter((p) => !new Decimal(p.amount).isZero());
+    // What the guest handed over (ADR 0106): only for the change on the receipt; the cash payment stays as booked.
+    const cash = payments
+      .filter((p) => p.method === 'cash')
+      .reduce((sum, p) => sum.plus(p.amount), new Decimal(0));
+    const cashGiven = body.cashGiven === undefined ? null : new Decimal(body.cashGiven);
+    if (cashGiven && (cash.isZero() || cashGiven.lt(cash))) throw checkoutErrors.cashGivenTooLow();
 
     const perRate =
       check.shares.length > 0
@@ -182,6 +194,7 @@ export class CheckoutService {
           training,
           tip: tip.toFixed(2),
           voucher: voucher.toFixed(2),
+          cashGiven: cashGiven?.toFixed(2) ?? null,
           createdByUserId: userId,
         },
       });
@@ -207,6 +220,7 @@ export class CheckoutService {
           training,
           tip: tip.toFixed(2),
           voucher: voucher.toFixed(2),
+          ...(cashGiven && { cashGiven: cashGiven.toFixed(2) }),
         }),
       });
       if (!fiscal) return null;
@@ -499,6 +513,7 @@ export class CheckoutService {
         refunds: { select: { number: true } },
         refundedBy: { select: { number: true }, orderBy: { id: 'asc' } },
         tip: true,
+        cashGiven: true,
         soldVoucher: { select: { code: true, expiresAt: true } },
         voucherEntries: {
           select: { id: true, voucherId: true, amount: true, voucher: { select: { code: true } } },
@@ -582,6 +597,13 @@ export class CheckoutService {
         total: i.unitPrice.times(sign * i.quantity).toFixed(2),
       })),
       payments: r.payments.map((p) => ({ method: p.method, amount: p.amount.toFixed(2) })),
+      cashGiven: r.cashGiven?.toFixed(2) ?? null,
+      change:
+        r.cashGiven &&
+        r.payments
+          .filter((p) => p.method === 'cash')
+          .reduce((left, p) => left.minus(p.amount.toString()), new Decimal(r.cashGiven.toString()))
+          .toFixed(2),
       tse:
         t?.state === 'signed'
           ? {

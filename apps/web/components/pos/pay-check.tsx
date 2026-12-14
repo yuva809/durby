@@ -43,6 +43,8 @@ export function PayCheck({
   const [card, setCard] = useState('0.00');
   // A tip on top (ADR 0093): the payments then add up to total plus tip.
   const [tip, setTip] = useState('0.00');
+  // What the guest handed over (ADR 0106): only for the change; empty when not needed.
+  const [given, setGiven] = useState('');
   // A training booking (ADR 0091): signed as TRAINING, printed as such.
   const [training, setTraining] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,6 +67,12 @@ export function PayCheck({
     cardCents !== null &&
     tipCents !== null &&
     cashCents + cardCents === moneyDueCents;
+  const givenCents = given.trim() === '' ? null : cents(given);
+  const givenBad =
+    given.trim() !== '' &&
+    (givenCents === null || cashCents === null || cashCents === 0 || givenCents < cashCents);
+  const changeCents =
+    !givenBad && givenCents !== null && cashCents !== null ? givenCents - cashCents : null;
 
   async function applyVoucher() {
     setVoucherProblem(null);
@@ -97,7 +105,7 @@ export function PayCheck({
   }, [receipt, onPrint]);
 
   async function pay() {
-    if (!matches) return;
+    if (!matches || givenBad) return;
     setBusy(true);
     setFailure(null);
     const payments = [
@@ -110,6 +118,7 @@ export function PayCheck({
       ...(training ? { training: true } : {}),
       ...(tipCents ? { tip: amount(tipCents) } : {}),
       ...(voucher ? { vouchers: [{ code: voucher.code, amount: amount(voucher.cents) }] } : {}),
+      ...(givenCents !== null ? { cashGiven: amount(givenCents) } : {}),
     });
     setBusy(false);
     if (r.ok && r.data) setReceipt(r.data);
@@ -142,6 +151,25 @@ export function PayCheck({
           />
         </Field>
       </div>
+      <Field
+        id={`${id}-given`}
+        label={t('fiscal.pay.cashGiven')}
+        problem={givenBad ? t('fiscal.errors.cashGivenTooLow') : null}
+      >
+        <Input
+          id={`${id}-given`}
+          inputMode="decimal"
+          autoComplete="off"
+          value={given}
+          onChange={(e) => setGiven(e.target.value)}
+          data-testid="pay-given"
+        />
+      </Field>
+      {changeCents !== null && (
+        <p className="text-2xl font-semibold tabular-nums" data-testid="pay-change">
+          {t('fiscal.pay.changeDue', { amount: amount(changeCents) })}
+        </p>
+      )}
       <Field id={`${id}-tip`} label={t('fiscal.pay.tip')} problem={null}>
         <Input
           id={`${id}-tip`}
@@ -215,7 +243,11 @@ export function PayCheck({
         {t('fiscal.pay.training')}
       </label>
       <Notice text={failure} tone="error" />
-      <Button onClick={() => void pay()} disabled={busy || !matches} data-testid="pay-submit">
+      <Button
+        onClick={() => void pay()}
+        disabled={busy || !matches || givenBad}
+        data-testid="pay-submit"
+      >
         {t('fiscal.pay.submit', { total: amount(moneyDueCents) })}
       </Button>
     </div>
@@ -235,6 +267,11 @@ function ReceiptView({
   const t = useT();
   return (
     <div className="flex flex-col gap-3" data-testid={testId}>
+      {receipt.change !== null && (
+        <p className="text-2xl font-semibold tabular-nums" data-testid="pay-done-change">
+          {t('fiscal.pay.changeDue', { amount: receipt.change })}
+        </p>
+      )}
       <div className="rounded-md border border-border bg-background p-3">
         <FiscalReceipt receipt={receipt} />
       </div>

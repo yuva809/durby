@@ -38,6 +38,8 @@ const VOUCHER_SALE: Receipt = {
   refundedBy: [],
   tip: '0.00',
   voucherSale: { code: 'GS-ABCD-EFGH', expiresAt: '2030-01-01T00:00:00.000Z' },
+  cashGiven: null,
+  change: null,
   vouchers: [],
   locationId: LOCATION,
   operatorName: 'Bistro GmbH',

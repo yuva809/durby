@@ -923,6 +923,7 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'voucher',
     'reason',
     'expiresAt',
+    'cashGiven',
   ],
   pos_cash_movement: ['id', 'locationId', 'direction', 'amount', 'reason'],
   fiscal_closing: ['id', 'locationId', 'number', 'businessDate', 'gross', 'receiptCount'],

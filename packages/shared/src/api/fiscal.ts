@@ -30,6 +30,8 @@ export const checkoutRequestSchema = z
     tip: money.optional(),
     /** Multi-purpose vouchers spent on this check (ADR 0095). */
     vouchers: z.array(voucherUseSchema).max(3).optional(),
+    /** Cash the guest handed over, at least the cash payment (ADR 0106): printed with the change, not booked. */
+    cashGiven: money.refine((v) => Number(v) > 0, 'Invalid amount').optional(),
   })
   .refine((v) => v.payments.length + (v.vouchers?.length ?? 0) > 0, {
     message: 'No payment',
@@ -196,6 +198,9 @@ export const receiptSchema = z.object({
     z.object({ name: z.string(), quantity: z.int(), unitPrice: z.string(), total: z.string() }),
   ),
   payments: z.array(z.object({ method: z.enum(POS_PAYMENT_METHODS), amount: z.string() })),
+  /** Cash handed over and the change given back (ADR 0106); null when not entered. Not booked. */
+  cashGiven: z.string().nullable(),
+  change: z.string().nullable(),
   /** The §6 KassenSichV fields; null while the TSE has not signed (then `tseFailed`), and on a plain
    * bill of a location without a TSE (ADR 0096). */
   tse: z
@@ -307,6 +312,7 @@ export const FISCAL_ERROR_CODES = [
   'fiscal.check_paid',
   'fiscal.check_cancelled',
   'fiscal.payment_mismatch',
+  'fiscal.cash_given_too_low',
   'fiscal.receipt_not_found',
   'fiscal.receipt_cancelled',
   'fiscal.cannot_cancel',

@@ -56,6 +56,8 @@ const RECEIPT: Receipt = {
   refundedBy: [],
   tip: '0.00',
   voucherSale: null,
+  cashGiven: null,
+  change: null,
   vouchers: [],
   locationId: CHECK.locationId,
   operatorName: 'Bistro GmbH',
@@ -113,6 +115,39 @@ describe('PayCheck (ADR 0090)', () => {
     });
     expect(await screen.findByTestId('pay-done')).toBeTruthy();
     expect(onPrint).toHaveBeenCalledWith(RECEIPT);
+  });
+
+  it('works out the change from the cash given, refuses too little, and prints both (ADR 0106)', async () => {
+    const writes: unknown[] = [];
+    const paid = {
+      ...RECEIPT,
+      payments: [{ method: 'cash' as const, amount: '17.60' }],
+      cashGiven: '50.00',
+      change: '32.40',
+    };
+    mockState.store.apiFetch.mockImplementation((_input: string, init?: RequestInit) => {
+      writes.push(JSON.parse(init!.body as string));
+      return Promise.resolve(Response.json(paid, { status: 201 }));
+    });
+    render(<PayCheck check={CHECK} onPrint={vi.fn()} />);
+    expect(screen.queryByTestId('pay-change')).toBeNull();
+    await userEvent.type(screen.getByTestId('pay-given'), '10');
+    expect(screen.getByTestId<HTMLButtonElement>('pay-submit').disabled).toBe(true);
+    expect(screen.queryByTestId('pay-change')).toBeNull();
+    await userEvent.clear(screen.getByTestId('pay-given'));
+    await userEvent.type(screen.getByTestId('pay-given'), '50');
+    expect(screen.getByTestId('pay-change').textContent).toBe('Change: 32.40');
+    await userEvent.click(screen.getByTestId('pay-submit'));
+    expect(writes[0]).toEqual({
+      guestCheckId: CHECK.id,
+      payments: [{ method: 'cash', amount: '17.60' }],
+      cashGiven: '50.00',
+    });
+    expect((await screen.findByTestId('pay-done-change')).textContent).toBe('Change: 32.40');
+    const lines = screen.getByTestId('fiscal-receipt-change').textContent;
+    expect(lines).toContain('Given');
+    expect(lines).toContain('50.00');
+    expect(lines).toContain('32.40');
   });
 
   it('shows why a payment was refused', async () => {

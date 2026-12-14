@@ -267,6 +267,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'fiscal.check_paid': 'fiscal.errors.checkPaid',
   'fiscal.check_cancelled': 'fiscal.errors.checkCancelled',
   'fiscal.payment_mismatch': 'fiscal.errors.paymentMismatch',
+  'fiscal.cash_given_too_low': 'fiscal.errors.cashGivenTooLow',
   'fiscal.receipt_not_found': 'fiscal.errors.receiptNotFound',
   'fiscal.receipt_cancelled': 'fiscal.errors.receiptCancelled',
   'fiscal.cannot_cancel': 'fiscal.errors.cannotCancel',
