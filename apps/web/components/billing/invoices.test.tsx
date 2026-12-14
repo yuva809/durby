@@ -33,6 +33,7 @@ const CUSTOMER = {
   buyerReference: null,
   paymentDays: 14,
   note: null,
+  einvoiceFormat: 'zugferd' as const,
   archivedAt: null,
 };
 const line = (n: number, quantity: string, creditedQuantity = '0') => ({
@@ -61,6 +62,7 @@ const DRAFT: Invoice = {
   serviceTo: null,
   note: null,
   smallBusiness: false,
+  xml: false,
   net: '20.00',
   vat: '3.80',
   byRate: [{ taxRate: '19.00', net: '20.00', vat: '3.80' }],
@@ -80,6 +82,8 @@ const ISSUED: Invoice = {
 
 let invoice: Invoice;
 let profile: typeof EMPTY_BUSINESS_PROFILE;
+let customer:
+  typeof CUSTOMER | (Omit<typeof CUSTOMER, 'einvoiceFormat'> & { einvoiceFormat: 'xrechnung' });
 
 const signInAs = (role: SystemRole, activeFeatures = ['billing']) => {
   mockState.session = sessionFixture({
@@ -99,6 +103,7 @@ const writes = () =>
 beforeEach(() => {
   resetMocks();
   invoice = DRAFT;
+  customer = CUSTOMER;
   const x = 'x';
   profile = {
     ...EMPTY_BUSINESS_PROFILE,
@@ -113,7 +118,7 @@ beforeEach(() => {
       path.includes('business-profile')
         ? Response.json(profile)
         : path.includes('/billing/customers')
-          ? Response.json({ data: [CUSTOMER] })
+          ? Response.json({ data: [customer] })
           : path.includes('/billing/invoices/') || init?.method === 'POST'
             ? Response.json(invoice)
             : path.includes('/billing/invoices')
@@ -207,6 +212,33 @@ describe('invoices', () => {
     render(<InvoicePage id={DRAFT.id} />);
     expect((await screen.findByTestId('invoice-blocker')).textContent).toContain('date');
     expect(screen.queryByTestId('invoice-issue')).toBeNull();
+  });
+
+  it('names what an XRechnung still needs, and offers its file once issued', async () => {
+    customer = { ...CUSTOMER, einvoiceFormat: 'xrechnung' };
+    signInAs('owner', ['billing', 'billing.einvoice']);
+    const { unmount } = render(<InvoicePage id={DRAFT.id} />);
+    expect((await screen.findByTestId('invoice-blocker')).textContent).toBe(
+      "The e-invoice still needs: your email (business details), your phone number (business details), your IBAN (business details), the customer's buyer reference or Leitweg-ID. ",
+    );
+    expect(screen.queryByTestId('invoice-issue')).toBeNull();
+    unmount();
+
+    // Without the feature the PDF is plain and nothing more is asked.
+    signInAs('owner', ['billing']);
+    const plain = render(<InvoicePage id={DRAFT.id} />);
+    await screen.findByTestId('invoice-issue');
+    expect(screen.queryByTestId('invoice-blocker')).toBeNull();
+    plain.unmount();
+
+    invoice = { ...ISSUED, xml: true };
+    render(<InvoicePage id={ISSUED.id} />);
+    await userEvent.click(await screen.findByTestId('invoice-xml'));
+    await waitFor(() =>
+      expect(mockState.store.apiFetch.mock.calls.map(([path]) => path)).toContain(
+        `/api/v1/billing/invoices/${ISSUED.id}/xml`,
+      ),
+    );
   });
 
   it('small businesses see no VAT', async () => {

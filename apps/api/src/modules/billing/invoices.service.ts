@@ -4,6 +4,7 @@ import {
   addDays,
   type CreateCreditNoteRequest,
   type CreditableLine,
+  type EinvoiceFormat,
   type Invoice,
   type InvoiceLanguage,
   type InvoiceListResponse,
@@ -13,6 +14,7 @@ import {
   type InvoiceVat,
   type ListInvoicesQuery,
   missingBusinessDetails,
+  missingEinvoiceDetails,
   type SaveInvoiceRequest,
   sumCredit,
   sumInvoice,
@@ -20,6 +22,7 @@ import {
 } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { Clock } from '../../platform/auth';
+import { EntitlementService } from '../../platform/config/entitlements';
 import { SettingsService } from '../../platform/config/settings';
 import { IdempotencyService } from '../../platform/idempotency';
 import { LabelService } from '../../platform/labels';
@@ -33,6 +36,7 @@ import {
   type TenantTransactionClient as Tx,
 } from '../../platform/tenancy';
 import { billingErrors } from './billing-errors';
+import { einvoiceXml } from './einvoice-xml';
 import {
   type InvoiceBuyer,
   type InvoiceDocument,
@@ -112,6 +116,7 @@ export class InvoicesService {
     private readonly profiles: BusinessProfileService,
     private readonly outbox: OutboxService,
     private readonly clock: Clock,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   /** Newest first. */
@@ -158,6 +163,16 @@ export class InvoicesService {
     });
     if (!file) throw billingErrors.invoiceNotFound();
     return { name: pdfName(file.invoice.number!), data: file.data };
+  }
+
+  /** The XRechnung; only of invoices made for a customer who wants one. */
+  async xml(id: string): Promise<{ name: string; data: Uint8Array }> {
+    const file = await this.db.billingInvoiceFile.findFirst({
+      where: { invoiceId: id, xml: { not: null } },
+      select: { xml: true, invoice: { select: { number: true } } },
+    });
+    if (!file) throw billingErrors.invoiceNotFound();
+    return { name: xmlName(file.invoice.number!), data: file.xml! };
   }
 
   create(body: SaveInvoiceRequest): Promise<Invoice> {
@@ -208,10 +223,25 @@ export class InvoicesService {
     return this.db.$transaction(async (tx) => {
       const before = await lockedDraft(tx, id);
       const profile = await this.profiles.get(tx);
+      const customer = await tx.billingCustomer.findUniqueOrThrow({
+        where: { id: before.customerId },
+      });
+      const einvoice = await this.entitlements.isEnabled('billing.einvoice', tx);
+      const format = customer.einvoiceFormat as EinvoiceFormat;
       const missing = [
         ...(missingBusinessDetails(profile).length > 0 ? ['businessDetails'] : []),
         ...(before.serviceFrom === null ? ['serviceDate'] : []),
         ...(before.lines.length === 0 ? ['lines'] : []),
+        ...(einvoice
+          ? missingEinvoiceDetails({
+              format,
+              smallBusiness: profile.smallBusiness,
+              seller: profile,
+              customer,
+              taxRates: before.lines.map((line) => line.taxRate.toFixed(2)),
+              note: before.note,
+            })
+          : []),
       ];
       if (missing.length > 0) throw billingErrors.invoiceIncomplete(missing);
 
@@ -226,9 +256,6 @@ export class InvoicesService {
           taxRate: smallBusiness ? '0.00' : line.taxRate.toFixed(2),
         })),
       );
-      const customer = await tx.billingCustomer.findUniqueOrThrow({
-        where: { id: before.customerId },
-      });
       const buyer: InvoiceBuyer = {
         number: customer.number,
         name: customer.name,
@@ -239,6 +266,9 @@ export class InvoicesService {
         country: customer.country,
         vatId: customer.vatId,
         buyerReference: customer.buyerReference,
+        email: customer.email,
+        // Only when it is an e-invoice: what was made, for good.
+        ...(einvoice && { einvoiceFormat: format }),
       };
       const today = await this.today(tx);
       const { number } = await this.numbering.next('billing.invoice', tx);
@@ -273,6 +303,7 @@ export class InvoicesService {
     const { tenantId, userId } = this.tenantContext.require();
     return this.db.$transaction(async (tx) => {
       const invoice = await locked(tx, id);
+      const einvoice = await this.entitlements.isEnabled('billing.einvoice', tx);
       if (invoice.kind !== 'invoice' || invoice.status !== 'issued')
         throw billingErrors.invoiceNotIssued();
       const creditedVat = new Map<string, string>();
@@ -341,9 +372,9 @@ export class InvoicesService {
           status: 'issued',
           number,
           issueDate: dateOf(today),
-          // Both sides as on the invoice it corrects.
+          // Both sides as on the invoice it corrects; an e-invoice in its format when it is one now.
           seller: json(invoice.seller),
-          buyer: json(invoice.buyer),
+          buyer: json(creditBuyer(invoice.buyer as unknown as InvoiceBuyer, einvoice)),
         },
       });
       const row = await required(tx, noteId);
@@ -451,8 +482,24 @@ export class InvoicesService {
       vat: row.vat.toFixed(2),
       gross: row.gross.toFixed(2),
     };
-    const data = new Uint8Array(await invoicePdf(document, translators[language]));
-    await tx.billingInvoiceFile.create({ data: { tenantId, invoiceId: row.id, data } });
+    const t = translators[language];
+    // An e-invoice when the buyer snapshot says in which format (ADR 0103).
+    const format = document.buyer.einvoiceFormat;
+    const texts = {
+      exempt: t('billing.einvoice.exempt'),
+      smallBusiness: t('billing.pdf.smallBusiness'),
+    };
+    const facturX = format && einvoiceXml(document, 'en16931', texts);
+    const xml = format === 'xrechnung' ? einvoiceXml(document, 'xrechnung', texts) : null;
+    const data = new Uint8Array(await invoicePdf(document, t, facturX));
+    await tx.billingInvoiceFile.create({
+      data: {
+        tenantId,
+        invoiceId: row.id,
+        data,
+        xml: xml === null ? null : new Uint8Array(Buffer.from(xml, 'utf8')),
+      },
+    });
   }
 
   /** Read before the transaction: labels use a connection of their own. */
@@ -491,7 +538,15 @@ export class InvoicesService {
   }
 }
 
-export const pdfName = (number: string) => `${number.replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
+const fileName = (number: string) => number.replace(/[^A-Za-z0-9._-]/g, '_');
+export const pdfName = (number: string) => `${fileName(number)}.pdf`;
+export const xmlName = (number: string) => `${fileName(number)}.xml`;
+
+/** A credit note is an e-invoice when the feature is on now, in its invoice's format (ZUGFeRD if it had none). */
+function creditBuyer(buyer: InvoiceBuyer, einvoice: boolean): InvoiceBuyer {
+  const { einvoiceFormat, ...rest } = buyer;
+  return einvoice ? { ...rest, einvoiceFormat: einvoiceFormat ?? 'zugferd' } : rest;
+}
 
 const auditFields = (row: Row) =>
   snapshot('billing_invoice', {
@@ -573,6 +628,7 @@ function detail(row: Row): Invoice {
     serviceTo: dayOf(row.serviceTo),
     note: row.note,
     smallBusiness: row.smallBusiness,
+    xml: (row.buyer as unknown as InvoiceBuyer | null)?.einvoiceFormat === 'xrechnung',
     net: row.net.toFixed(2),
     vat: row.vat.toFixed(2),
     byRate: row.vatBreakdown as unknown as InvoiceVat[],

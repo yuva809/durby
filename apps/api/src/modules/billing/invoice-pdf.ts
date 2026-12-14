@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import type { Translator } from '@durby/i18n';
-import type { InvoiceLanguage, InvoiceUnit, InvoiceVat } from '@durby/shared';
+import type { EinvoiceFormat, InvoiceLanguage, InvoiceUnit, InvoiceVat } from '@durby/shared';
 import PDFDocument from 'pdfkit';
 
 /** The seller as copied into an issued invoice. */
@@ -32,6 +32,10 @@ export interface InvoiceBuyer {
   country: string;
   vatId: string | null;
   buyerReference: string | null;
+  /** Missing in invoices issued before e-invoices (ADR 0103). */
+  email?: string | null;
+  /** Missing before e-invoices: ZUGFeRD. */
+  einvoiceFormat?: EinvoiceFormat;
 }
 
 /** Everything the PDF of an issued invoice or credit note says; amounts are decimal strings. */
@@ -92,8 +96,11 @@ const COLUMNS: readonly Column[] = [
   { key: 'net', x: LEFT + 420, width: WIDTH - 420, align: 'right' },
 ];
 
-/** The PDF of an issued document (docs/modules/billing.md → PDF). `t` speaks the document's language. */
-export function invoicePdf(doc: InvoiceDocument, t: Translator): Promise<Buffer> {
+/**
+ * The PDF of an issued document (docs/modules/billing.md → PDF). `t` speaks the document's language. With
+ * `facturX` (CII, profile EN 16931) a ZUGFeRD e-invoice: PDF/A-3b carrying it as factur-x.xml (ADR 0103).
+ */
+export function invoicePdf(doc: InvoiceDocument, t: Translator, facturX?: string): Promise<Buffer> {
   const title = t(doc.kind === 'invoice' ? 'billing.pdf.invoice' : 'billing.pdf.creditNote');
   const pdf = new PDFDocument({
     size: 'A4',
@@ -102,7 +109,21 @@ export function invoicePdf(doc: InvoiceDocument, t: Translator): Promise<Buffer>
     font: REGULAR,
     lang: doc.language,
     info: { Title: `${title} ${doc.number}`, Author: doc.seller.legalName },
+    ...(facturX && { subset: 'PDF/A-3b' as const, pdfVersion: '1.7' as const }),
   });
+  if (facturX) {
+    // pdfkit writes /AFRelationship from `relationship`; its type definitions don't know it yet.
+    const attachment = {
+      name: FACTUR_X_NAME,
+      type: 'text/xml',
+      relationship: 'Alternative',
+      description: 'Factur-X/ZUGFeRD',
+      creationDate: new Date(),
+      modifiedDate: new Date(),
+    };
+    pdf.file(Buffer.from(facturX, 'utf8'), attachment);
+    pdf.appendXML(FACTUR_X_XMP);
+  }
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {
     pdf.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -326,3 +347,33 @@ export function invoicePdf(doc: InvoiceDocument, t: Translator): Promise<Buffer>
 }
 
 const grouped = (iban: string) => iban.replace(/(.{4})(?=.)/g, '$1 ');
+
+export const FACTUR_X_NAME = 'factur-x.xml';
+
+const fxProperty = (name: string, description: string) =>
+  `<rdf:li rdf:parseType="Resource"><pdfaProperty:name>${name}</pdfaProperty:name>` +
+  `<pdfaProperty:valueType>Text</pdfaProperty:valueType><pdfaProperty:category>external</pdfaProperty:category>` +
+  `<pdfaProperty:description>${description}</pdfaProperty:description></rdf:li>`;
+
+/** What Factur-X 1.0 / ZUGFeRD 2 readers look for, with the extension schema PDF/A asks for. */
+const FACTUR_X_XMP =
+  `<rdf:Description rdf:about="" xmlns:fx="urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#">` +
+  `<fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>${FACTUR_X_NAME}</fx:DocumentFileName>` +
+  `<fx:Version>1.0</fx:Version><fx:ConformanceLevel>EN 16931</fx:ConformanceLevel></rdf:Description>` +
+  `<rdf:Description rdf:about="" xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/"` +
+  ` xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#" xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#">` +
+  `<pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType="Resource">` +
+  `<pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema>` +
+  `<pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI>` +
+  `<pdfaSchema:prefix>fx</pdfaSchema:prefix><pdfaSchema:property><rdf:Seq>` +
+  fxProperty('DocumentFileName', 'The name of the embedded XML document') +
+  fxProperty(
+    'DocumentType',
+    'The type of the hybrid document in capital letters, e.g. INVOICE or ORDER',
+  ) +
+  fxProperty(
+    'Version',
+    'The actual version of the standard applying to the embedded XML document',
+  ) +
+  fxProperty('ConformanceLevel', 'The conformance level of the embedded XML document') +
+  `</rdf:Seq></pdfaSchema:property></rdf:li></rdf:Bag></pdfaExtension:schemas></rdf:Description>`;

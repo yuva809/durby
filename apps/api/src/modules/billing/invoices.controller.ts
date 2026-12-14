@@ -65,6 +65,16 @@ export class InvoicesController {
     return new StreamableFile(data, { type: 'application/pdf', length: data.length });
   }
 
+  /** The XRechnung (docs/modules/billing.md → E-invoices). */
+  @RequirePermission('billing.invoices.read')
+  @Get(':id/xml')
+  async xml(@Id() id: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    const { name, data } = await this.invoices.xml(id);
+    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(data, { type: 'application/xml', length: data.length });
+  }
+
   @RequirePermission('billing.invoices.create')
   @Idempotent({ completion: 'transaction' })
   @Post()

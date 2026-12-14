@@ -13,6 +13,7 @@ import {
   type InvoiceLineInput,
   invoiceLineInputSchema,
   missingBusinessDetails,
+  missingEinvoiceDetails,
   saveInvoiceRequestSchema,
   sumInvoice,
 } from '@durby/shared';
@@ -102,6 +103,7 @@ export function InvoiceEditor({
   customers,
   profile,
   canEdit,
+  einvoice,
   onSaved,
   onDeleted,
 }: {
@@ -111,6 +113,8 @@ export function InvoiceEditor({
   /** null: not loaded, or not for this viewer. */
   profile: BusinessProfile | null;
   canEdit: boolean;
+  /** Issuing makes an e-invoice (`billing.einvoice`). */
+  einvoice: boolean;
   onSaved: (invoice: Invoice) => void;
   onDeleted: () => void;
 }) {
@@ -173,6 +177,19 @@ export function InvoiceEditor({
   }
 
   const profileMissing = profile !== null && missingBusinessDetails(profile).length > 0;
+  // What the e-invoice still needs, by name; the api checks the same on issuing (ADR 0103).
+  const customer = options.find((c) => c.id === form.customerId);
+  const einvoiceMissing =
+    einvoice && profile !== null && customer?.einvoiceFormat !== undefined
+      ? missingEinvoiceDetails({
+          format: customer.einvoiceFormat,
+          smallBusiness,
+          seller: profile,
+          customer,
+          taxRates: form.lines.map((line) => line.taxRate),
+          note: form.note,
+        })
+      : [];
   const blocker = !parsed.success
     ? 'billing.invoices.problem'
     : profileMissing
@@ -181,7 +198,9 @@ export function InvoiceEditor({
         ? 'billing.invoices.needsDate'
         : form.lines.length === 0
           ? 'billing.invoices.needsLines'
-          : null;
+          : einvoiceMissing.length > 0
+            ? 'billing.invoices.einvoiceMissing'
+            : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -384,7 +403,11 @@ export function InvoiceEditor({
       <Notice text={notice?.text ?? null} tone={notice?.tone ?? 'error'} />
       {invoice && blocker && (
         <p className="text-sm text-muted-foreground" data-testid="invoice-blocker">
-          {t(blocker)}{' '}
+          {blocker === 'billing.invoices.einvoiceMissing'
+            ? t(blocker, {
+                items: einvoiceMissing.map((m) => t(`billing.invoices.missing.${m}`)).join(', '),
+              })
+            : t(blocker)}{' '}
           {blocker === 'billing.customers.profileMissing' && (
             <Link href="/settings/business" className="underline">
               {t('billing.customers.profileLink')}

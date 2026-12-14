@@ -17,10 +17,10 @@ import { EntitlementsAdmin } from '../src/platform/config/entitlements';
 import { InMemoryMailer, MAILER } from '../src/platform/mail';
 import { OutboxEventRunner } from '../src/platform/outbox';
 import { withIdempotencyKey } from './support/idempotency';
-import { pdfText } from './support/pdf-text';
+import { pdfAttachments, pdfText } from './support/pdf-text';
 import { RbacSeed, type SeededOrg } from './support/rbac';
 
-/** docs/modules/billing.md → Invoices (ADR 0102). */
+/** docs/modules/billing.md → Invoices and E-invoices (ADR 0102, 0103). */
 
 const INVOICES = '/billing/invoices';
 const YEAR = new Date().getUTCFullYear();
@@ -128,8 +128,8 @@ describe('invoices (ADR 0102)', () => {
     invoiceListResponseSchema.parse((await get(token, `${INVOICES}${query}`).expect(200)).body);
   const credit = (id: string, lines: object[] | null = null, token = owner) =>
     send('post', token, `${INVOICES}/${id}/credit-notes`, { reason: 'Falsch', lines });
-  const pdf = async (id: string) => {
-    const res = await get(owner, `${INVOICES}/${id}/pdf`)
+  const file = async (id: string, kind: 'pdf' | 'xml' = 'pdf') => {
+    const res = await get(owner, `${INVOICES}/${id}/${kind}`)
       .buffer()
       .parse((r, done) => {
         const chunks: Buffer[] = [];
@@ -139,6 +139,11 @@ describe('invoices (ADR 0102)', () => {
     expect(res.status).toBe(200);
     return res.body as Buffer;
   };
+  const pdf = (id: string) => file(id);
+  const xml = async (id: string) => (await file(id, 'xml')).toString('utf8');
+  const facturX = async (id: string) => (await pdfAttachments(await pdf(id)))['factur-x.xml'];
+  const tag = (doc: string, name: string) =>
+    [...doc.matchAll(new RegExp(`<ram:${name}[^>]*>([^<]*)<`, 'g'))].map((m) => m[1]);
 
   it('a draft has no number, adds up, and can be changed and deleted', async () => {
     const first = await draft();
@@ -310,6 +315,124 @@ describe('invoices (ADR 0102)', () => {
     expect(text).not.toContain('19 %');
   });
 
+  describe('e-invoices (ADR 0103)', () => {
+    const XRECHNUNG = { einvoiceFormat: 'xrechnung', buyerReference: '05315000-12345-67' };
+
+    it('every invoice PDF carries ZUGFeRD data with the sums of the invoice', async () => {
+      const invoice = await issued();
+      const data = (await facturX(invoice.id))!;
+      expect(tag(data, 'ID')).toContain('urn:cen.eu:en16931:2017');
+      expect(data).toContain(`<ram:ID>${invoice.number}</ram:ID><ram:TypeCode>380<`);
+      expect(tag(data, 'GrandTotalAmount')).toEqual([invoice.gross]);
+      expect(tag(data, 'TaxTotalAmount')).toEqual([invoice.vat]);
+      expect(tag(data, 'LineTotalAmount')).toEqual(['765.00', '100.00', invoice.net]);
+      expect(tag(data, 'CategoryCode')).toEqual(['S', 'S', 'S', 'S']);
+      expect(invoice.xml).toBe(false);
+      await get(owner, `${INVOICES}/${invoice.id}/xml`).expect(404);
+    });
+
+    it('XRechnung names what is missing, then comes as a file, by email and for credit notes', async () => {
+      await send('patch', owner, `/billing/customers/${customerId}`, {
+        einvoiceFormat: 'xrechnung',
+        email: null,
+      }).expect(200);
+      const { id } = await draft();
+      const res = await send('post', owner, `${INVOICES}/${id}/issue`).expect(409);
+      expect(res.body).toMatchObject({
+        code: 'billing.invoice_incomplete',
+        details: {
+          missing: ['sellerEmail', 'sellerPhone', 'customerEmail', 'buyerReference'],
+        },
+      });
+      await send('patch', owner, '/organization/business-profile', {
+        email: 'rechnung@moehre.test',
+        phone: '+49 221 123456',
+      }).expect(200);
+      await send('patch', owner, `/billing/customers/${customerId}`, {
+        ...XRECHNUNG,
+        email: 'e-rechnung@acme.test',
+      }).expect(200);
+      const invoice = await issue(id);
+      expect(invoice.xml).toBe(true);
+      const data = await xml(id);
+      expect(data).toContain('urn:xeinkauf.de:kosit:xrechnung_3.0');
+      expect(tag(data, 'BuyerReference')).toEqual(['05315000-12345-67']);
+      expect(tag(data, 'GrandTotalAmount')).toEqual([invoice.gross]);
+      expect(tag(data, 'IBANID')).toEqual([PROFILE.iban]);
+      // The PDF stays ZUGFeRD; the format is the one it was issued in, whatever changes later.
+      expect(await facturX(id)).toContain('urn:cen.eu:en16931:2017<');
+      await send('patch', owner, `/billing/customers/${customerId}`, {
+        einvoiceFormat: 'zugferd',
+      }).expect(200);
+      expect(await xml(id)).toBe(data);
+
+      const note = invoiceSchema.parse(
+        (await credit(id, [{ lineId: invoice.lines[0]!.id, quantity: '10' }]).expect(201)).body,
+      );
+      const noteData = await xml(note.id);
+      expect(noteData).toContain(`<ram:ID>${note.number}</ram:ID><ram:TypeCode>384<`);
+      expect(tag(noteData, 'IssuerAssignedID')).toEqual([invoice.number]);
+      expect(tag(noteData, 'BilledQuantity')).toEqual(['-10']);
+      expect(tag(noteData, 'GrandTotalAmount')).toEqual([`-${note.gross}`]);
+
+      await send('post', owner, `${INVOICES}/${id}/send`, { email: 'e-rechnung@acme.test' }).expect(
+        200,
+      );
+      const events = await seed.as(org.id, (db) =>
+        db.outboxEvent.findMany({ where: { type: 'billing.invoice.send_requested' } }),
+      );
+      await app.get(OutboxEventRunner).run({
+        eventId: events[0]!.id,
+        tenantId: org.id,
+        type: 'billing.invoice.send_requested',
+        version: events[0]!.version,
+        payload: events[0]!.payload as Record<string, unknown>,
+        occurredAt: events[0]!.occurredAt.toISOString(),
+        handler: 'billing.sendInvoice',
+      });
+      expect(mailer.sent[0]!.attachments!.map((a) => a.filename)).toEqual([
+        `INV-${YEAR}-000001.pdf`,
+        `INV-${YEAR}-000001.xml`,
+      ]);
+      expect(String(mailer.sent[0]!.attachments![1]!.content)).toBe(data);
+    });
+
+    it('0 % needs its reason in the text; §19 UStG is exempt with its own', async () => {
+      const zero = [{ ...LINES[0], taxRate: '0.00' }];
+      const { id } = await draft({ lines: zero });
+      expect((await send('post', owner, `${INVOICES}/${id}/issue`).expect(409)).body).toMatchObject(
+        { details: { missing: ['zeroRateReason'] } },
+      );
+      await send(
+        'patch',
+        owner,
+        `${INVOICES}/${id}`,
+        body({ lines: zero, note: 'Steuerfrei nach § 4 Nr. 21 UStG' }),
+      ).expect(200);
+      const data = (await facturX((await issue(id)).id))!;
+      expect(tag(data, 'CategoryCode')).toEqual(['E', 'E']);
+      expect(tag(data, 'Content')).toEqual(['Steuerfrei nach § 4 Nr. 21 UStG']);
+
+      await send('patch', owner, '/organization/business-profile', { smallBusiness: true }).expect(
+        200,
+      );
+      const small = (await facturX((await issued()).id))!;
+      expect(tag(small, 'ExemptionReason')[0]).toContain('§19 UStG');
+      expect(tag(small, 'TaxTotalAmount')).toEqual(['0.00']);
+    });
+
+    it('without the feature, plain PDFs and nothing more is asked', async () => {
+      await entitlements.setOverride(org.id, 'billing.einvoice', false, null, 'cli.entitlements');
+      await send('patch', owner, `/billing/customers/${customerId}`, XRECHNUNG).expect(200);
+      const invoice = await issued({ lines: [{ ...LINES[0], taxRate: '0.00' }] });
+      expect(invoice.xml).toBe(false);
+      expect(await pdfAttachments(await pdf(invoice.id))).toEqual({});
+      await get(owner, `${INVOICES}/${invoice.id}/xml`).expect(404);
+      const note = invoiceSchema.parse((await credit(invoice.id).expect(201)).body);
+      expect(await pdfAttachments(await pdf(note.id))).toEqual({});
+    });
+  });
+
   describe('credit notes', () => {
     it('take back some, then the rest; then it is cancelled', async () => {
       const { id, lines } = await issued();
@@ -461,7 +584,7 @@ describe('invoices (ADR 0102)', () => {
     const { id } = await issued();
     const other = await as(await newOrg('full'), 'owner');
     expect((await list('', other)).data).toEqual([]);
-    for (const path of [id, `${id}/pdf`, 'nonsense'])
+    for (const path of [id, `${id}/pdf`, `${id}/xml`, 'nonsense'])
       await get(other, `${INVOICES}/${path}`).expect(404);
     await credit(id, null, other).expect(404);
     await send('post', other, INVOICES, body()).expect(404);

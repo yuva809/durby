@@ -3,8 +3,8 @@
 - Code: `apps/api/src/modules/billing/`, `apps/api/src/platform/organization/business-profile.service.ts`,
   `packages/shared/src/api/billing.ts`, `apps/web/components/billing/`
 - Decisions: [ADR 0101](../adr/0101-business-details-and-billing-customers.md),
-  [ADR 0102](../adr/0102-invoices-and-credit-notes.md)
-- Feature: `billing`
+  [ADR 0102](../adr/0102-invoices-and-credit-notes.md), [ADR 0103](../adr/0103-e-invoices.md)
+- Features: `billing`; `billing.einvoice` for e-invoices
 
 Invoices to other businesses, for example for catering and events.
 
@@ -12,7 +12,7 @@ Invoices to other businesses, for example for catering and events.
 | ---- | ------------------------------------------------------ | ----- |
 | 1    | Business details and customers                         | built |
 | 2    | Invoices and credit notes: numbered, VAT per rate, PDF | built |
-| 3    | E-invoices: XRechnung and ZUGFeRD                      | later |
+| 3    | E-invoices: XRechnung and ZUGFeRD                      | built |
 | 4    | Payments: open, partly paid, paid, overdue             | later |
 | 5    | Automatic reminders                                    | later |
 
@@ -30,7 +30,8 @@ Owners and admins edit, managers see. Web: Settings → Business details.
 ## Customers
 
 `billing_customers` (RLS): number (series `billing.customer`, `C-000001`), company name, address, and optionally
-contact person, VAT ID, email, phone, buyer reference (the Leitweg-ID of a public body), note; days to pay (14).
+contact person, VAT ID, email, phone, buyer reference (the Leitweg-ID of a public body), note; days to pay (14);
+e-invoice format, `zugferd` (default) or `xrechnung`.
 Archived, never deleted.
 
 | Route                          | Key                        | Notes                                            |
@@ -68,6 +69,7 @@ due twice). The pages say so.
 | `GET /billing/invoices`                   | `billing.invoices.read`   | `?state=draft\|issued\|cancelled`, `search`, `cursor` |
 | `GET /billing/invoices/:id`               | `billing.invoices.read`   |                                                       |
 | `GET /billing/invoices/:id/pdf`           | `billing.invoices.read`   | Issued ones only                                      |
+| `GET /billing/invoices/:id/xml`           | `billing.invoices.read`   | Only when an XRechnung was made                       |
 | `POST /billing/invoices`                  | `billing.invoices.create` | A draft                                               |
 | `PATCH /billing/invoices/:id`             | `billing.invoices.edit`   | Drafts only                                           |
 | `DELETE /billing/invoices/:id`            | `billing.invoices.edit`   | Drafts only                                           |
@@ -89,10 +91,32 @@ credit of a line or rate takes exactly the rest, so credit notes add up to the i
 `invoice-pdf.ts` with pdfkit and embedded DejaVu Sans, A4, German or English as chosen on the invoice (labels
 `billing.pdf.*`). With everything §14 (4) UStG asks for.
 
+### E-invoices
+
+With the feature `billing.einvoice` (every plan with `billing` has it), issuing an invoice or credit note makes it an
+e-invoice (EN 16931, §14 UStG), built by `einvoice-xml.ts` as UN/CEFACT CII from the same snapshot as the PDF:
+
+- **ZUGFeRD**, always: the PDF is PDF/A-3b and carries `factur-x.xml` (profile EN 16931, `urn:cen.eu:en16931:2017`)
+  with the Factur-X XMP metadata.
+- **XRechnung 3.0**, when the customer's format is `xrechnung` (public bodies): the same data with the XRechnung
+  profile, stored next to the PDF in `billing_invoice_files.xml`, sent along by email and served at `:id/xml`.
+
+Invoices have type 380. A credit note has type 384 (corrected invoice), negative quantities and amounts, and names
+the invoice it corrects (BG-3); the October 2026 BMF letter accepts any practical correction type for now. VAT
+category S for 19 and 7 %; E (exempt) for 0 % and for §19 UStG, with the exemption reason. Units: H87, IE, HUR, DAY,
+KGM, LTR, LS. Bank transfer (58) with the IBAN when there is one. The format travels in the buyer snapshot, so a
+credit note has the format of its invoice.
+
+Issuing is refused (`billing.invoice_incomplete`) also when an e-invoice lacks something: for every e-invoice a
+0 % line needs the reason in the note (`zeroRateReason`); XRechnung needs the seller's `sellerEmail`, `sellerPhone`
+and `sellerIban` and the customer's `customerEmail` and `buyerReference`. Without the feature, plain PDFs as before.
+Invoices issued before stay as they were. Checked against the KoSIT validator (XRechnung configuration 2026-08-31),
+Mustang and veraPDF; see ADR 0103.
+
 ### Email
 
 `billing.invoice.send_requested` (the id of a `billing_invoice_sends` row) is written with the request; the worker
-sends the stored PDF and sets `sent_at`. A failure is retried; a redelivery after it was sent does nothing.
+sends the stored PDF, and the XRechnung when there is one, and sets `sent_at`. A failure is retried; a redelivery after it was sent does nothing.
 
 ### Web
 
@@ -111,4 +135,5 @@ number of lines and gross.
 
 `apps/api/test/billing-customers.e2e.spec.ts`, `apps/api/test/billing-invoices.e2e.spec.ts`,
 `packages/shared/src/invoice-math.test.ts`, `packages/shared/src/business-ids.test.ts`,
+`packages/shared/src/einvoice.test.ts`, `apps/api/src/modules/billing/einvoice-xml.spec.ts`,
 `apps/web/components/billing/billing.test.tsx`.

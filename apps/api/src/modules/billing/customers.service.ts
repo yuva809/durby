@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type {
   BillingCustomer,
   CreateBillingCustomerRequest,
+  EinvoiceFormat,
   ListBillingCustomersQuery,
   UpdateBillingCustomerRequest,
 } from '@durby/shared';
@@ -27,10 +28,14 @@ const CUSTOMER_SELECT = {
   buyerReference: true,
   paymentDays: true,
   note: true,
+  einvoiceFormat: true,
   archivedAt: true,
 } as const satisfies Record<keyof BillingCustomer, true>;
 
-type CustomerRow = Omit<BillingCustomer, 'archivedAt'> & { archivedAt: Date | null };
+type CustomerRow = Omit<BillingCustomer, 'archivedAt' | 'einvoiceFormat'> & {
+  archivedAt: Date | null;
+  einvoiceFormat: string;
+};
 
 /**
  * The businesses invoices go to (docs/modules/billing.md → Customers, ADR 0101): archived, never deleted. Audit rows
@@ -120,5 +125,9 @@ export class BillingCustomersService {
 }
 
 function customerResponse(row: CustomerRow): BillingCustomer {
-  return { ...row, archivedAt: row.archivedAt?.toISOString() ?? null };
+  return {
+    ...row,
+    einvoiceFormat: row.einvoiceFormat as EinvoiceFormat,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
+  };
 }

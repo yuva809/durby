@@ -34,6 +34,7 @@ const ACME = {
   buyerReference: null,
   paymentDays: 14,
   note: null,
+  einvoiceFormat: 'zugferd',
   archivedAt: null,
 };
 const BETA = {
@@ -118,6 +119,7 @@ describe('invoice customers', () => {
     await type('customer-city', 'Köln');
     await type('customer-vatId', 'de 136695976');
     await type('customer-paymentDays', '30');
+    await userEvent.selectOptions(screen.getByTestId('customer-einvoiceFormat'), 'xrechnung');
     await userEvent.click(screen.getByTestId('form-save'));
     expect(writes()).toEqual([
       {
@@ -134,6 +136,7 @@ describe('invoice customers', () => {
           phone: null,
           buyerReference: null,
           paymentDays: 30,
+          einvoiceFormat: 'xrechnung',
           note: null,
         },
       },
