@@ -244,6 +244,16 @@ const withOrder = (order: Order | null) => ({
   }),
 });
 
+/** A phone's width for this test: the other tests run without matchMedia, as on a till. */
+const onPhone = () =>
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: 390 >= Number(/min-width: (\d+)px/.exec(query)?.[1] ?? 0),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+// Only this one: the other stubs are the file's own.
+afterEach(() => vi.stubGlobal('matchMedia', undefined));
+
 describe('FloorPage', () => {
   const floor = () =>
     api({
@@ -277,6 +287,39 @@ describe('FloorPage', () => {
     expect(within(tiles[0]!).getByText('ORD-2026-000001')).toBeTruthy();
     expect(within(tiles[1]!).getByText('4 seats')).toBeTruthy();
     expect(within(tiles[0]!).getByRole('link').getAttribute('href')).toBe(`/service/${TABLE.id}`);
+  });
+
+  it('on a phone: short rows, filters with counts and a button per area', async () => {
+    onPhone();
+    signedInAs('waiter');
+    floor();
+    render(<FloorPage />);
+    const rows = await screen.findAllByTestId('floor-table');
+    expect(rows.map((r) => r.dataset.name)).toEqual(['T1', 'T2', 'Terrace 1']);
+    expect(await within(rows[0]!).findByText('€13.80')).toBeTruthy();
+    expect(within(rows[0]!).queryByText('ORD-2026-000001')).toBeNull();
+    expect(within(rows[1]!).getByText('Free')).toBeTruthy();
+    expect(within(rows[1]!).getByRole('link').getAttribute('href')).toBe(`/service/${id(5)}`);
+
+    const bar = within(screen.getByTestId('floor-bar'));
+    expect(
+      within(bar.getByRole('group'))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['All3', 'Open1', 'Free2']);
+    const areas = () =>
+      within(screen.getByTestId('floor-areas'))
+        .getAllByRole('button')
+        .map((b) => b.textContent);
+    expect(areas()).toEqual(['Dining room', 'Terrace']);
+    const jump = vi.fn();
+    screen.getAllByTestId('floor-area')[1]!.scrollIntoView = jump;
+    await userEvent.click(bar.getByRole('button', { name: 'Terrace' }));
+    expect(jump).toHaveBeenCalledTimes(1);
+
+    // One area left: nothing to jump between.
+    await userEvent.click(bar.getByRole('button', { name: /^Open/ }));
+    expect(screen.queryByTestId('floor-areas')).toBeNull();
   });
 
   it('filters open and free tables', async () => {
@@ -368,6 +411,31 @@ describe('OrderPage (till)', () => {
     (await screen.findAllByTestId('menu-product')).find((b) => b.dataset.name === name)!;
   const cartLine = (name: string) =>
     screen.getAllByTestId('cart-line').find((l) => l.dataset.name === name)!;
+
+  it('on a phone: the order opens over the menu, and a failed send says so beside Send', async () => {
+    onPhone();
+    signedInAs('waiter');
+    api({
+      ...withOrder(null),
+      [`POST /api/v1/pos/tables/${TABLE.id}/tickets`]: () =>
+        Response.json({ code: 'platform.busy', message: 'busy' }, { status: 503 }),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await tile('Soup'));
+    expect(screen.queryByTestId('cart-line')).toBeNull();
+    await userEvent.click(screen.getByTestId('view-order'));
+    const sheet = within(await screen.findByRole('dialog', { name: 'T1' }));
+    expect(sheet.getAllByTestId('cart-line').map((l) => l.dataset.name)).toEqual(['Soup']);
+    // Guests can be set before anything is sent.
+    expect(sheet.getByTestId('guests')).toBeTruthy();
+    expect(sheet.getByTestId('send-to-kitchen')).toBeTruthy();
+    await userEvent.click(sheet.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('cart-line')).toBeNull();
+
+    const bar = within(screen.getByTestId('send-bar'));
+    await userEvent.click(bar.getByRole('button', { name: /kitchen/i }));
+    expect(await bar.findByRole('alert')).toBeTruthy();
+  });
 
   it('builds the new items, sends them to the kitchen and prints the ticket', async () => {
     signedInAs('waiter');

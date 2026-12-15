@@ -242,6 +242,14 @@ would add them.
   the actions, like the Checkout tabs, scroll sideways in their own row. The menu shows as many product columns as
   fit its own width (at least 7.25rem each), not the window's. "Sold out & allergens" sits beside the search, as an
   icon below 640 px.
+- **Phones** (below 640 px):
+  - Service lists one table per row: name, amount, time seated, items, and what is ready, unsent or booked. The order
+    number and the last order are on the table's page. The filters with their counts and a button per area stay in
+    view. A published floor plan is still drawn unless the list is chosen.
+  - A bottom bar switches between Service, Checkout and Reservations, each only for people who may open it; **More**
+    opens the whole menu. It shows for people with Service, and not on a table's order page.
+  - On the order page **View order** opens the order as a sheet over the menu. The order bar shows what was sent and
+    any error while the sheet is closed.
 - **Printing.** Holders of `pos.bills.print` (waiter, cashier, manager, admin, owner) print the **bill**, laid out
   like a till receipt in three parts (ADR 0025):
   - **Header**, from the setting `pos.billHeader` at the order's location: logo, name (else the organization's

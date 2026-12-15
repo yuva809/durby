@@ -34,6 +34,18 @@ for (const { name, width, height } of SIZES) {
       expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
 
+    const nav = page.getByTestId('bottom-nav');
+    if (name === 'phone') {
+      await expect(nav.getByRole('link')).toHaveCount(3);
+      expect((await tile.boundingBox())!.height).toBeLessThanOrEqual(110);
+      // The filters stay in view while the tables scroll.
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect(page.getByTestId('floor-bar')).toBeInViewport();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    } else {
+      await expect(nav).toBeHidden();
+    }
+
     await tile.getByRole('link').click();
     const product = page.getByTestId('menu-product').first();
     await expect(product).toBeVisible();
@@ -41,6 +53,15 @@ for (const { name, width, height } of SIZES) {
     expect((await product.boundingBox())!.width).toBeGreaterThanOrEqual(115);
     const title = page.getByTestId('table-bar').getByRole('heading', { level: 1 });
     expect((await title.boundingBox())!.width).toBeGreaterThanOrEqual(240);
+
+    if (name === 'phone') {
+      await page.getByTestId('view-order').click();
+      const sheet = page.getByTestId('order-sheet');
+      await expect(sheet.getByTestId('order-view')).toBeVisible();
+      await expectNoSidewaysScroll(page);
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+    }
 
     await page.goto(`${DOMAINS.durby}/checkout`);
     await expect(page.getByTestId('checkout-tab-open')).toBeVisible();

@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
+import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '../ui/sheet';
 import { Wordmark } from '../wordmark';
 import { AccountCard } from './account-card';
 import { AppUpdateNotice } from './app-update-notice';
+import { BottomNav, useBottomNav } from './bottom-nav';
 import { NotificationsBell } from './notifications-bell';
 import { OrgSwitcher } from './org-switcher';
 import { SearchBox } from './search-box';
@@ -25,6 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const t = useT();
   const { session } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const bottomNav = useBottomNav();
   const canAudit = session?.activePermissions.includes('platform.audit.read') ?? false;
 
   const sidebar = (onNavigate?: () => void) => (
@@ -90,11 +93,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NotificationsBell />
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-8">
+        <main
+          id="main"
+          tabIndex={-1}
+          className={cn('flex-1 px-4 py-6 outline-none sm:px-8', bottomNav && 'max-sm:pb-24')}
+        >
           <SessionEnding />
           <AppUpdateNotice />
           {children}
         </main>
+        {bottomNav && <BottomNav nav={bottomNav} onMore={() => setMenuOpen(true)} />}
       </div>
     </div>
   );

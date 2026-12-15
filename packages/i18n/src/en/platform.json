@@ -227,6 +227,8 @@
   "platform.shell.skipToContent": "Skip to content",
   "platform.shell.openMenu": "Open menu",
   "platform.shell.closeMenu": "Close menu",
+  "platform.shell.more": "More",
+  "platform.shell.quickNav": "Quick navigation",
   "platform.shell.menuTitle": "Navigation",
   "platform.shell.menuDescription": "Main navigation of the back office",
   "platform.shell.userMenu": "Account menu",

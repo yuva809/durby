@@ -139,6 +139,7 @@
   "pos.order.lineQuantity": "{quantity} × {name}",
   "pos.floor.summary": "{open} belegt · {free} frei",
   "pos.floor.filter": "Tische anzeigen",
+  "pos.floor.areas": "Zum Bereich springen",
   "pos.floor.filterAll": "Alle",
   "pos.floor.seats": "{count} Plätze",
   "pos.floor.noArea": "Gastraum",

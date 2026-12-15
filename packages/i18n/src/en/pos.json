@@ -139,6 +139,7 @@
   "pos.order.lineQuantity": "{quantity} × {name}",
   "pos.floor.summary": "{open} open · {free} free",
   "pos.floor.filter": "Show tables",
+  "pos.floor.areas": "Jump to area",
   "pos.floor.filterAll": "All",
   "pos.floor.seats": "{count} seats",
   "pos.floor.noArea": "Dining room",
