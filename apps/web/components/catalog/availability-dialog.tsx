@@ -1,6 +1,7 @@
 'use client';
 
 import type { AvailabilityItem } from '@durby/shared';
+import { CircleSlash } from 'lucide-react';
 import { useState } from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
@@ -10,6 +11,7 @@ import { allergenLines } from '../../lib/catalog/allergen-text';
 import { loadAvailability, setAvailability } from '../../lib/catalog/availability-api';
 import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
+import { cn } from '../../lib/utils';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ui/dialog';
@@ -23,9 +25,12 @@ import { Loaded } from '../users/common';
 export function AvailabilityDialog({
   locationId,
   onChanged,
+  compact = false,
 }: {
   locationId: string;
   onChanged?: () => void;
+  /** Below 640 px only the icon shows (the label stays for screen readers): it shares a row with the search. */
+  compact?: boolean;
 }) {
   const t = useT();
   const { session } = useAuth();
@@ -34,8 +39,13 @@ export function AvailabilityDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="min-h-11" data-testid="availability-open">
-          {t('catalog.availability.title')}
+        <Button
+          variant="outline"
+          className={cn('min-h-11', compact && 'max-sm:size-11 max-sm:px-0')}
+          data-testid="availability-open"
+        >
+          {compact && <CircleSlash aria-hidden className="sm:hidden" />}
+          <span className={cn(compact && 'max-sm:sr-only')}>{t('catalog.availability.title')}</span>
         </Button>
       </DialogTrigger>
       <DialogContent closeLabel={t('catalog.availability.close')} className="max-w-2xl">

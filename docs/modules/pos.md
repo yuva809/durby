@@ -237,6 +237,11 @@ would add them.
 - `/service/[tableId]`: menu by category, cart (quantity, note), **Send to kitchen** → the kitchen ticket print
   view (`window.print()`); the order so far with voided items struck through, totals, **Reprint** per ticket,
   **Cancel items** (a void, with `pos.orders.void`), **Close order** (with `pos.orders.close`).
+- **Layout** (`e2e/pos-layout.spec.ts`): no till page scrolls sideways from 360 px up, and the Service filters are at
+  least 44 px high. The order page's title keeps its own row where the table actions don't fit beside it; on a phone
+  the actions, like the Checkout tabs, scroll sideways in their own row. The menu shows as many product columns as
+  fit its own width (at least 7.25rem each), not the window's. "Sold out & allergens" sits beside the search, as an
+  icon below 640 px.
 - **Printing.** Holders of `pos.bills.print` (waiter, cashier, manager, admin, owner) print the **bill**, laid out
   like a till receipt in three parts (ADR 0025):
   - **Header**, from the setting `pos.billHeader` at the order's location: logo, name (else the organization's

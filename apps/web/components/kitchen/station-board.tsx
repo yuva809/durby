@@ -233,22 +233,14 @@ function TicketCard({
       data-table={ticket.tableName}
     >
       <header className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-2xl leading-tight font-bold">
-            {t('pos.kitchen.table', { table: ticket.tableName })}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {t('pos.kitchen.ticket', {
-              number: ticket.orderNumber,
-              sequence: String(ticket.sequence),
-            })}
-          </p>
-        </div>
+        <p className="min-w-0 text-2xl leading-tight font-bold break-words">
+          {t('pos.kitchen.table', { table: ticket.tableName })}
+        </p>
         <span
           className={cn(
-            'rounded-md px-2 py-0.5 text-sm font-semibold tabular-nums',
+            'shrink-0 rounded-md px-2 py-0.5 text-sm font-semibold whitespace-nowrap tabular-nums',
             minutes >= VERY_LATE_MINUTES
-              ? 'bg-destructive text-primary-foreground'
+              ? 'bg-destructive text-card'
               : minutes >= LATE_MINUTES
                 ? 'bg-accent text-accent-foreground'
                 : 'bg-muted text-foreground',
@@ -258,6 +250,13 @@ function TicketCard({
           {t('pos.kitchen.age', { minutes: String(minutes) })}
         </span>
       </header>
+      {/* Its own line: beside the age it broke into four on a tablet's narrow columns. */}
+      <p className="text-sm text-muted-foreground">
+        {t('pos.kitchen.ticket', {
+          number: ticket.orderNumber,
+          sequence: String(ticket.sequence),
+        })}
+      </p>
       {ticket.kind === 'void' && (
         <p className="text-xl font-bold text-destructive">{t('pos.kitchen.cancelled')}</p>
       )}

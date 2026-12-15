@@ -210,7 +210,7 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
                   <Button
                     key={view}
                     variant={active ? 'default' : 'ghost'}
-                    className="min-h-9 px-4"
+                    className="px-4"
                     aria-pressed={active}
                     onClick={() => setView(view)}
                   >
@@ -229,7 +229,7 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
               <Button
                 key={f.value}
                 variant={filter === f.value ? 'default' : 'ghost'}
-                className="min-h-9 px-4"
+                className="px-4"
                 aria-pressed={filter === f.value}
                 onClick={() => setFilter(f.value)}
               >

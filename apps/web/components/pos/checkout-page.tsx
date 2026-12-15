@@ -112,7 +112,8 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
         </div>
       </div>
       <Tabs defaultValue="open" className="flex flex-col gap-4">
-        <TabsList className="self-start">
+        {/* Scrolls inside its own bar where the tabs don't fit, so the page itself never moves sideways. */}
+        <TabsList className="max-w-full self-start overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap">
           <TabsTrigger value="open" data-testid="checkout-tab-open">
             {t('pos.checkout.tabs.open')}
           </TabsTrigger>
@@ -172,11 +173,14 @@ function OpenTables({ locationId }: { locationId: string }) {
                   <span className="font-medium">{table.name}</span>
                   <span className="text-sm text-muted-foreground">{table.order!.number}</span>
                 </div>
-                <div className="flex items-center gap-4 text-sm">
-                  <span className="tabular-nums">
+                <div className="flex w-full items-center justify-between gap-4 text-sm sm:w-auto">
+                  <span className="tabular-nums sm:min-w-32 sm:text-right">
                     {t('pos.checkout.columns.total')} {money(table.order!.gross)}
                   </span>
-                  <span className="font-semibold tabular-nums" data-testid="checkout-unbilled">
+                  <span
+                    className="font-semibold tabular-nums sm:min-w-32 sm:text-right"
+                    data-testid="checkout-unbilled"
+                  >
                     {t('pos.checkout.columns.unbilled')} {money(table.order!.unbilled)}
                   </span>
                   <Button asChild variant="outline">

@@ -928,22 +928,26 @@ function TableOrder({
               >
                 <a
                   href="#order-panel"
-                  className="flex min-w-0 flex-1 flex-col text-foreground no-underline"
+                  className="flex min-h-11 min-w-0 flex-1 flex-col justify-center text-foreground no-underline"
                 >
-                  <span className="font-semibold tabular-nums">
+                  <span className="text-sm font-semibold tabular-nums sm:text-base">
                     {sendAction
                       ? `${t('pos.order.itemCount', { count: String(cartCount) })} · ${money(cartTotal)}`
                       : `${t('pos.order.itemCount', { count: String(order?.totals.itemCount ?? 0) })} · ${money(order?.totals.gross ?? '0.00')}`}
                   </span>
                   <span className="text-sm text-primary-text">{t('pos.order.viewOrder')}</span>
                 </a>
-                <Button className="min-h-12 gap-2" disabled={busy} onClick={barAction.run}>
+                <Button
+                  className="min-h-12 gap-2 px-3 sm:px-4"
+                  disabled={busy}
+                  onClick={barAction.run}
+                >
                   {barAction.icon}
                   {barAction.short}
                 </Button>
                 {payAction && !sendAction && (
                   <Button
-                    className="min-h-12 gap-2"
+                    className="min-h-12 gap-2 px-3 sm:px-4"
                     disabled={billing}
                     onClick={payAction.run}
                     data-testid="pay-now-bar"
@@ -1161,35 +1165,48 @@ function OrderHeader({
     order?.number,
   ].filter((x): x is string => Boolean(x));
   return (
-    <header className="flex flex-wrap items-center gap-4" data-testid="table-bar">
-      <Button asChild variant="outline" size="icon" className="rounded-full">
-        <Link href="/service" onClick={stayWithin('/service')} aria-label={t('pos.order.back')}>
-          <ArrowLeft aria-hidden />
-        </Link>
-      </Button>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight">
-          <span
-            aria-hidden
-            className="size-3 rounded-full"
-            style={{ backgroundColor: tableColors(table.color).stroke }}
-          />
-          {table.name}
-          <span
-            className={cn(
-              'rounded-full px-2 py-0.5 text-xs font-medium',
-              order ? 'bg-primary/15 text-primary-text' : 'bg-muted text-muted-foreground',
-            )}
-          >
-            {t(order ? 'pos.floor.open' : partial ? 'pos.offline.stateUnknown' : 'pos.floor.free')}
-          </span>
-        </h1>
-        <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-          <Users aria-hidden className="size-3.5" />
-          {meta.join(' · ')}
-        </p>
+    <header className="flex flex-wrap items-center gap-x-4 gap-y-3" data-testid="table-bar">
+      {/* The title keeps at least 20rem (or the whole row): the actions wrap below it instead of squeezing it. */}
+      <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-3 sm:gap-4">
+        <Button asChild variant="outline" size="icon" className="rounded-full">
+          <Link href="/service" onClick={stayWithin('/service')} aria-label={t('pos.order.back')}>
+            <ArrowLeft aria-hidden />
+          </Link>
+        </Button>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight">
+            <span
+              aria-hidden
+              className="size-3 shrink-0 rounded-full"
+              style={{ backgroundColor: tableColors(table.color).stroke }}
+            />
+            <span className="min-w-0 break-words">{table.name}</span>
+            <span
+              className={cn(
+                'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
+                order ? 'bg-primary/15 text-primary-text' : 'bg-muted text-muted-foreground',
+              )}
+            >
+              {t(
+                order ? 'pos.floor.open' : partial ? 'pos.offline.stateUnknown' : 'pos.floor.free',
+              )}
+            </span>
+          </h1>
+          <p className="flex gap-x-2 text-sm text-muted-foreground">
+            <Users aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0">{meta.join(' · ')}</span>
+          </p>
+        </div>
       </div>
-      {actions}
+      {actions && (
+        // One row that scrolls sideways where it doesn't fit (phones); the padding keeps focus outlines visible.
+        <div
+          className="-m-1 flex max-w-[calc(100%+0.5rem)] gap-2 overflow-x-auto p-1"
+          data-testid="table-actions"
+        >
+          {actions}
+        </div>
+      )}
     </header>
   );
 }
@@ -1639,48 +1656,48 @@ function Menu({
               onCategory={setCategory}
             />
             <section className="flex min-w-0 flex-col gap-4" aria-label={t('pos.order.menu')}>
-              <div className="relative">
-                <Search
-                  aria-hidden
-                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                />
-                <label htmlFor={`${id}-search`} className="sr-only">
-                  {t('pos.order.search')}
-                </label>
-                <Input
-                  ref={search}
-                  id={`${id}-search`}
-                  type="search"
-                  className="h-11 pl-9"
-                  placeholder={t('pos.order.searchNumberHint')}
-                  value={query}
-                  onChange={(e) => {
-                    setAdded(null);
-                    setQuery(e.target.value);
-                  }}
-                  onKeyDown={(e) => {
-                    // "12 ⏎ 12 ⏎ 7 ⏎": Enter adds the dish with that number (ADR 0029).
-                    if (e.key !== 'Enter') return;
-                    e.preventDefault();
-                    const target = enterTarget(result);
-                    if (!target) return;
-                    if (soldOut(target)) {
-                      // The search stays, so it's clear that nothing was added.
-                      setAdded(t('pos.order.soldOutNamed', { name: target.name }));
-                      return;
-                    }
-                    addProduct(target);
-                    setAdded(t('pos.order.added', { name: target.name }));
-                    setQuery('');
-                  }}
-                  data-testid="menu-search"
-                />
-                <p role="status" className="sr-only" data-testid="menu-added">
-                  {added}
-                </p>
-              </div>
-              <div className="self-start empty:hidden">
-                <AvailabilityDialog locationId={locationId} onChanged={reloadPrices} />
+              <div className="flex items-center gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Search
+                    aria-hidden
+                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <label htmlFor={`${id}-search`} className="sr-only">
+                    {t('pos.order.search')}
+                  </label>
+                  <Input
+                    ref={search}
+                    id={`${id}-search`}
+                    type="search"
+                    className="h-11 pl-9"
+                    placeholder={t('pos.order.searchNumberHint')}
+                    value={query}
+                    onChange={(e) => {
+                      setAdded(null);
+                      setQuery(e.target.value);
+                    }}
+                    onKeyDown={(e) => {
+                      // "12 ⏎ 12 ⏎ 7 ⏎": Enter adds the dish with that number (ADR 0029).
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      const target = enterTarget(result);
+                      if (!target) return;
+                      if (soldOut(target)) {
+                        // The search stays, so it's clear that nothing was added.
+                        setAdded(t('pos.order.soldOutNamed', { name: target.name }));
+                        return;
+                      }
+                      addProduct(target);
+                      setAdded(t('pos.order.added', { name: target.name }));
+                      setQuery('');
+                    }}
+                    data-testid="menu-search"
+                  />
+                  <p role="status" className="sr-only" data-testid="menu-added">
+                    {added}
+                  </p>
+                </div>
+                <AvailabilityDialog compact locationId={locationId} onChanged={reloadPrices} />
               </div>
               <ProductGrid
                 categories={categories}
@@ -1747,6 +1764,12 @@ function CategoryRail({
   );
 }
 
+/**
+ * As many columns as fit the menu's own width, not the window's: beside the sidebar and the order panel a till has less
+ * room than a tablet, and names were cut off.
+ */
+const PRODUCT_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(7.25rem,1fr))] gap-3';
+
 function ProductGrid({
   categories,
   exact,
@@ -1783,10 +1806,7 @@ function ProductGrid({
   return (
     <div className="flex flex-col gap-5">
       {exact && (
-        <ul
-          className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4"
-          data-testid="menu-exact"
-        >
+        <ul className={PRODUCT_GRID} data-testid="menu-exact">
           <li>
             <ProductCard
               product={exact}
@@ -1804,7 +1824,7 @@ function ProductGrid({
           {category === null && (
             <h2 className="text-sm font-semibold text-muted-foreground">{group.category.name}</h2>
           )}
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <ul className={PRODUCT_GRID}>
             {group.products.map((product) => (
               <li key={product.id}>
                 <ProductCard
@@ -1856,15 +1876,19 @@ function ProductCard({
       disabled={soldOut}
       onClick={() => onAdd(product)}
     >
+      {/* w-full: older Android WebViews don't stretch the children of a flex button. */}
       <span
         aria-hidden
-        className="flex h-16 items-center justify-center text-2xl font-semibold"
+        className="flex h-10 w-full items-center justify-center text-xl font-semibold sm:h-16 sm:text-2xl"
         style={{ backgroundColor: fill, color: stroke }}
       >
         {product.menuNumber ?? product.name.slice(0, 1).toLocaleUpperCase()}
       </span>
-      <span className="flex flex-1 flex-col justify-between gap-1 p-3">
-        <span className="line-clamp-2 text-sm leading-snug font-medium" title={product.name}>
+      <span className="flex w-full flex-1 flex-col justify-between gap-1 p-3">
+        <span
+          className="line-clamp-2 text-sm leading-snug font-medium break-words hyphens-auto"
+          title={product.name}
+        >
           {product.name}
         </span>
         <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
