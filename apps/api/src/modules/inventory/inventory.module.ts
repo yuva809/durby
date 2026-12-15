@@ -5,6 +5,7 @@ import { ConsumptionHandler } from './consumption.handler';
 import { StockCountsController } from './counts.controller';
 import { StockCountsService } from './counts.service';
 import { InventoryController } from './inventory.controller';
+import { ConsumptionCostReader } from './consumption-cost-reader';
 import { InventoryLookup } from './inventory-lookup.service';
 import { ItemImportService } from './item-import.service';
 import { ItemSetupController } from './item-setup.controller';
@@ -30,6 +31,7 @@ import { InventoryWarehouseDirectoryModule } from './warehouse-directory';
     StockCountsController,
   ],
   providers: [
+    ConsumptionCostReader,
     InventorySetupService,
     StockService,
     RecipesService,
@@ -43,6 +45,6 @@ import { InventoryWarehouseDirectoryModule } from './warehouse-directory';
     StockCountsService,
   ],
   // Sales orders book their goods out and back in through it (orders module, ADR 0044).
-  exports: [StockService, InventoryLookup],
+  exports: [StockService, InventoryLookup, ConsumptionCostReader],
 })
 export class InventoryModule {}

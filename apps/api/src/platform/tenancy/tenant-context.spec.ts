@@ -167,6 +167,7 @@ describe('TENANT_MODELS', () => {
       'SalesOrderLine',
       'SettingValue',
       'SoldOutMark',
+      'StockConsumptionLine',
       'StockCount',
       'StockCountLine',
       'StockDocument',

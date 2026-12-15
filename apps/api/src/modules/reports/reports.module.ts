@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CatalogModule } from '../catalog';
+import { InventoryModule } from '../inventory';
 import { PosModule } from '../pos';
 import { ReservationsModule } from '../reservations';
 import { DailyReportScheduler } from './daily-report.scheduler';
@@ -15,7 +16,7 @@ import { ReportsService } from './reports.service';
 
 /** Reports (docs/modules/reports.md, ADR 0081). Reads pos, reservations and catalog only through their index. */
 @Module({
-  imports: [CatalogModule, PosModule, ReservationsModule],
+  imports: [CatalogModule, InventoryModule, PosModule, ReservationsModule],
   controllers: [ReportsController],
   providers: [
     DailyReport,

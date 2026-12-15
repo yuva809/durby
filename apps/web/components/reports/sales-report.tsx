@@ -102,8 +102,14 @@ function Sales({ context }: { context: ReportContext }) {
         {(data) => {
           const money = context.money(data.currency);
           const columns = [
-            { label: 'reports.columns.product', cell: (i: Item) => i.name },
-            { label: 'reports.columns.category', cell: (i: Item) => i.categoryName },
+            {
+              label: 'reports.columns.product',
+              cell: (i: Item) => i.name ?? t('reports.page.removedProduct'),
+            },
+            {
+              label: 'reports.columns.category',
+              cell: (i: Item) => i.categoryName ?? t('reports.page.removedCategory'),
+            },
             {
               label: 'reports.columns.quantity',
               cell: (i: Item) => String(i.quantity),
@@ -128,16 +134,23 @@ function Sales({ context }: { context: ReportContext }) {
                 rowKey={(i) => i.productId}
                 columns={columns}
               />
-              <ReportTable
-                title="reports.items.least"
-                fileName="reports.files.leastItems"
-                note="reports.items.leastNote"
-                filter={filter}
-                rows={least}
-                shown={LISTED}
-                rowKey={(i) => i.productId}
-                columns={columns}
-              />
+              {/* With no more products than the top list shows, a least-sold list would only repeat it. */}
+              {data.data.length > LISTED ? (
+                <ReportTable
+                  title="reports.items.least"
+                  fileName="reports.files.leastItems"
+                  note="reports.items.leastNote"
+                  filter={filter}
+                  rows={least}
+                  shown={LISTED}
+                  rowKey={(i) => i.productId}
+                  columns={columns}
+                />
+              ) : data.data.length > 0 ? (
+                <p className="text-sm text-muted-foreground" data-testid="items-all-listed">
+                  {t('reports.items.allListed')}
+                </p>
+              ) : null}
             </div>
           );
         }}
@@ -152,9 +165,12 @@ function Sales({ context }: { context: ReportContext }) {
               note="reports.categories.note"
               filter={filter}
               rows={data.data}
-              rowKey={(c) => c.categoryId}
+              rowKey={(c) => c.categoryId ?? 'removed'}
               columns={[
-                { label: 'reports.columns.category', cell: (c) => c.name },
+                {
+                  label: 'reports.columns.category',
+                  cell: (c) => c.name ?? t('reports.page.removedCategory'),
+                },
                 {
                   label: 'reports.columns.quantity',
                   cell: (c) => String(c.quantity),
@@ -184,8 +200,8 @@ function Sales({ context }: { context: ReportContext }) {
 
 interface Item {
   productId: string;
-  name: string;
-  categoryName: string;
+  name: string | null;
+  categoryName: string | null;
   quantity: number;
   gross: string;
 }

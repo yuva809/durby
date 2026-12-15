@@ -12,6 +12,8 @@ export interface SoldLine {
   quantity: number;
   /** Quantity × unit price plus discounts (negative), two decimals. */
   gross: string;
+  /** `gross` without VAT at the line's rate, two decimals (ADR 0107). */
+  net: string;
   sentAt: Date;
 }
 
@@ -77,6 +79,7 @@ export class PosSalesReader {
         ticketId: true,
         productId: true,
         unitPrice: true,
+        taxRate: true,
         quantity: true,
         voidsLineId: true,
       },
@@ -112,6 +115,10 @@ export class PosSalesReader {
               productId: l.productId,
               quantity,
               gross: gross.toFixed(2),
+              net: gross
+                .div(new Decimal(l.taxRate.toFixed(2)).div(100).plus(1))
+                .toDecimalPlaces(2)
+                .toFixed(2),
               sentAt: ticket.createdAt,
             },
           ];

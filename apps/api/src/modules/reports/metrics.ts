@@ -31,7 +31,15 @@ export interface NormalDaySums {
   yesterday: Decimal;
 }
 
+/** Sales without VAT, and the part of them with a recorded ingredient cost against that cost (ADR 0107). */
+export interface ProfitSums {
+  net: Decimal;
+  costedNet: Decimal;
+  cost: Decimal;
+}
+
 export interface MetricSums {
+  profit: ProfitSums;
   sales: SalesSums;
   normal: NormalDaySums;
   tables: TableSums;
@@ -88,6 +96,13 @@ export const METRIC = {
     percent(r.noShows, r.noShows + r.kept),
   'reservations.turnMinutes': ({ reservations: r }: Pick<MetricSums, 'reservations'>) =>
     minutes(r.turnSeconds, r.turns),
+  'profit.net': ({ profit }: Pick<MetricSums, 'profit'>) => profit.net.toFixed(2),
+  'profit.cost': ({ profit }: Pick<MetricSums, 'profit'>) =>
+    profit.cost.toDecimalPlaces(2).toFixed(2),
+  'profit.profit': ({ profit }: Pick<MetricSums, 'profit'>) =>
+    profit.costedNet.minus(profit.cost).toDecimalPlaces(2).toFixed(2),
+  'profit.costPercent': ({ profit }: Pick<MetricSums, 'profit'>) =>
+    percent(profit.cost, profit.costedNet),
 } as const satisfies Record<MetricKey, (sums: MetricSums) => string | number | null>;
 
 export function salesFigures(sales: SalesSums): SalesFigures {
