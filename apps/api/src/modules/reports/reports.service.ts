@@ -5,6 +5,7 @@ import {
   type OverviewResponse,
   type ReportPlacesResponse,
   type PermissionKey,
+  type ProfitReportResponse,
   type ReportQuery,
   type ReservationsReportResponse,
   SALES_CARDS,
@@ -26,6 +27,7 @@ import {
   type TenantTransactionClient,
 } from '../../platform/tenancy';
 import { CatalogLookup } from '../catalog';
+import { ConsumptionCostReader } from '../inventory';
 import { PosFloorReader } from '../pos';
 import { DayFigures } from './day-figures';
 import { FactsReader, spansOf } from './facts-reader';
@@ -35,6 +37,7 @@ import {
   METRIC,
   NO_SALES,
   percent,
+  type ProfitSums,
   salesFigures,
   type SalesSums,
 } from './metrics';
@@ -60,6 +63,7 @@ export class ReportsService {
     private readonly floor: PosFloorReader,
     private readonly places: ReportPlaces,
     private readonly days: DayFigures,
+    private readonly costs: ConsumptionCostReader,
   ) {}
 
   /** The home page (ADR 0082): active locations now, and yesterday against their normal day. */
@@ -125,7 +129,7 @@ export class ReportsService {
 
   /** The caller's locations for a report tab, each with its business day now (ADR 0081). */
   placesFor(
-    key: 'reports.sales.read' | 'reports.reservations.read',
+    key: 'reports.sales.read' | 'reports.reservations.read' | 'reports.profit.read',
   ): Promise<ReportPlacesResponse> {
     const now = this.clock.now();
     return this.read(
@@ -339,6 +343,77 @@ export class ReportsService {
     });
   }
 
+  /**
+   * Revenue without VAT against the ingredient cost booked when each line was sent (ADR 0107), per business day of
+   * its location and per dish. A line costs its sent portions' average × the portions still sold, so voids net out.
+   */
+  profit(query: ReportQuery): Promise<ProfitReportResponse> {
+    return this.read('reports.profit.read', query, async (places, tx) => {
+      // One query per location, so each line is put on its own location's business day.
+      const all = [];
+      for (const place of places) {
+        for (const l of await this.facts.lines(spansOf([place], periodOf(query)), tx)) {
+          all.push({ ...l, day: businessDay(l.sentAt, place.clock) });
+        }
+      }
+      const perPortion = new Map(
+        (
+          await this.costs.lineCosts(
+            all.map((l) => l.lineId),
+            asTenantDb(tx),
+          )
+        ).map((c) => [c.lineId, new Decimal(c.perPortion)]),
+      );
+      const totals = new ProfitSum();
+      const days = new Map<string, ProfitSum>();
+      const dishes = new Map<string, ProfitSum & { quantity: number; costedQuantity: number }>();
+      for (const line of all) {
+        if (line.net === null) continue;
+        const unit = perPortion.get(line.lineId);
+        const cost = unit?.times(line.quantity) ?? null;
+        totals.add(line.net, cost);
+        if (!days.has(line.day)) days.set(line.day, new ProfitSum());
+        days.get(line.day)!.add(line.net, cost);
+        const dish =
+          dishes.get(line.productId) ??
+          Object.assign(new ProfitSum(), { quantity: 0, costedQuantity: 0 });
+        dishes.set(line.productId, dish);
+        dish.add(line.net, cost);
+        dish.quantity += line.quantity;
+        if (cost) dish.costedQuantity += line.quantity;
+      }
+      const products = await this.catalog.productsByIds([...dishes.keys()], asTenantDb(tx));
+      const target = await this.settings.get('inventory.targetFoodCostPercent', {}, tx);
+      return {
+        currency: await this.settings.get('currency', {}, tx),
+        targetCostPercent: target,
+        totals: totals.figures(),
+        days: [...days]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([day, sum]) => ({ day, ...sum.figures() })),
+        dishes: [...dishes]
+          .map(([productId, sum]) => ({
+            productId,
+            name: products.get(productId)?.name ?? null,
+            quantity: sum.quantity,
+            costPerPortion:
+              sum.costedQuantity > 0
+                ? sum.cost.div(sum.costedQuantity).toDecimalPlaces(2).toFixed(2)
+                : null,
+            ...sum.figures(),
+            aboveTarget:
+              !sum.costedNet.isZero() && sum.cost.div(sum.costedNet).times(100).greaterThan(target),
+          }))
+          .sort(
+            (a, b) =>
+              Number(a.costPerPortion === null) - Number(b.costPerPortion === null) ||
+              new Decimal(b.profit).comparedTo(a.profit) ||
+              (a.name ?? '').localeCompare(b.name ?? ''),
+          ),
+      };
+    });
+  }
+
   /** Sums over all places, each over its own span. */
   private async total(places: Place[], span: (place: Place) => Span, tx: TenantTransactionClient) {
     return addSales((await this.facts.sales(spansOf(places, span), tx)).values());
@@ -370,6 +445,32 @@ export class ReportsService {
       },
       { isolationLevel: 'RepeatableRead' },
     );
+  }
+}
+
+/** Net sales, and the part of them with a recorded cost against that cost. */
+class ProfitSum implements ProfitSums {
+  net = new Decimal(0);
+  costedNet = new Decimal(0);
+  cost = new Decimal(0);
+
+  add(net: string, cost: Decimal | null): void {
+    this.net = this.net.plus(net);
+    if (cost === null) return;
+    this.costedNet = this.costedNet.plus(net);
+    this.cost = this.cost.plus(cost);
+  }
+
+  figures() {
+    const sums = { profit: this };
+    return {
+      net: METRIC['profit.net'](sums),
+      costedNet: this.costedNet.toFixed(2),
+      uncostedNet: this.net.minus(this.costedNet).toFixed(2),
+      cost: METRIC['profit.cost'](sums),
+      profit: METRIC['profit.profit'](sums),
+      costPercent: METRIC['profit.costPercent'](sums),
+    };
   }
 }
 

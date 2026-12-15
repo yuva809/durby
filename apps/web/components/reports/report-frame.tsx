@@ -13,7 +13,7 @@ import { downloadCsv } from '../../lib/csv';
 import { activeNavItem, visibleNav } from '../../lib/nav/registry';
 import { REPORT_TABS } from '../../lib/nav/report-tabs';
 import { type MoneyFormat, moneyFormat } from '../../lib/pos/format';
-import { loadPlaces, type ReportFilter } from '../../lib/reports/api';
+import { loadPlaces, type PlacesKind, type ReportFilter } from '../../lib/reports/api';
 import {
   filterFromParams,
   PERIODS,
@@ -67,7 +67,13 @@ export function ReportFrame({
     <Frame
       session={session}
       tabs={tabs}
-      kind={tab === 'report-reservations' ? 'reservations' : 'sales'}
+      kind={
+        tab === 'report-reservations'
+          ? 'reservations'
+          : tab === 'report-profit'
+            ? 'profit'
+            : 'sales'
+      }
     >
       {children}
     </Frame>
@@ -82,7 +88,7 @@ function Frame({
 }: {
   session: Session;
   tabs: ReturnType<typeof visibleNav>;
-  kind: 'sales' | 'reservations';
+  kind: PlacesKind;
   children: (context: ReportContext) => ReactNode;
 }) {
   const t = useT();

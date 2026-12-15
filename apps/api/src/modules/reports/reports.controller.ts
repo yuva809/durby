@@ -1,6 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import {
   type OverviewResponse,
+  type ProfitReportResponse,
   type ReportPlacesResponse,
   type ReportQuery,
   reportQuerySchema,
@@ -43,6 +44,24 @@ export class ReportsController {
   @Get('reservations/places')
   reservationPlaces(): Promise<ReportPlacesResponse> {
     return this.reports.placesFor('reports.reservations.read');
+  }
+
+  /** The locations and business days of the profit tab (ADR 0107). */
+  @RequireFeature('inventory')
+  @RequirePermission('reports.profit.read')
+  @Get('profit/places')
+  profitPlaces(): Promise<ReportPlacesResponse> {
+    return this.reports.placesFor('reports.profit.read');
+  }
+
+  /** Revenue without VAT against the ingredient cost booked when sold, per day and dish (ADR 0107). */
+  @RequireFeature('inventory')
+  @RequirePermission('reports.profit.read')
+  @Get('profit')
+  profit(
+    @Query(new ZodQuery(reportQuerySchema)) query: ReportQuery,
+  ): Promise<ProfitReportResponse> {
+    return this.reports.profit(query);
   }
 
   @RequireFeature('pos')

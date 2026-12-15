@@ -218,6 +218,7 @@ describe('custom-role editor', () => {
       'orders.requests',
       'reports.sales',
       'reports.reservations',
+      'reports.profit',
     ]);
     expect(groups.flatMap((g) => g.keys)).toEqual([...PERMISSION_KEYS]);
     for (const locale of LOCALES) {

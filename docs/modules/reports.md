@@ -1,8 +1,8 @@
 # Module: reports
 
-Feature `reports`; sales and tables also need `pos`, reservations need `reservations`. Decisions:
-[ADR 0081](../adr/0081-reports-read-model.md), [ADR 0082](../adr/0082-owner-overview.md),
-[ADR 0083](../adr/0083-daily-sales-report-push.md). Read only: no route writes.
+Feature `reports`; sales and tables also need `pos`, reservations need `reservations`, profit needs `inventory` (and
+the till's sales). Decisions: [ADR 0081](../adr/0081-reports-read-model.md), [ADR 0082](../adr/0082-owner-overview.md),
+[ADR 0083](../adr/0083-daily-sales-report-push.md), [ADR 0107](../adr/0107-profit-report.md). Read only: no route writes.
 
 ## Metrics (`packages/shared/src/metrics.ts`)
 
@@ -20,6 +20,10 @@ Feature `reports`; sales and tables also need `pos`, reservations need `reservat
 | `reservations.covers`      | count   | Σ party size of seated and finished bookings (walk-ins included)                            |
 | `reservations.noShowRate`  | percent | No-shows ÷ (no-shows + seated + finished), without walk-ins; cancelled and declined out     |
 | `reservations.turnMinutes` | minutes | Average finished − seated of finished bookings                                              |
+| `profit.net`               | money   | Σ `sales.gross` of each line without its VAT rate                                           |
+| `profit.cost`              | money   | Σ cost per portion booked when sent × net quantity, lines with a recorded cost              |
+| `profit.profit`            | money   | `profit.net` of lines with a cost − `profit.cost`                                           |
+| `profit.costPercent`       | percent | `profit.cost` ÷ `profit.net` of lines with a cost; none without                             |
 
 Net quantity = sent quantity plus its void lines (negative). A round = a distinct send of the order with a line left;
 transfers are not rounds. Reservation figures go by the booking's start.
@@ -71,7 +75,8 @@ with how many locations are left out) and, with several locations, the best one.
 ## Fact tables
 
 `report_order_facts` (one per order), `report_line_facts` (one per sent line), `report_reservation_facts` (one per
-booking). Derived, replaceable, tenant tables with RLS. No names, notes, guest data or user ids.
+booking). Derived, replaceable, tenant tables with RLS. No names, notes, guest data or user ids. Line facts carry
+`gross` and `net` (without VAT, ADR 0107; null on facts projected before it until a rebuild, and left out of profit).
 
 ## Events
 
@@ -90,6 +95,7 @@ booking). Derived, replaceable, tenant tables with RLS. No names, notes, guest d
 | `GET /reservations`                                                       | `reports.reservations.read` | `reports`, `reservations` |
 | `GET /sales/places` (sales and tables tabs)                               | `reports.sales.read`        | `reports`, `pos`          |
 | `GET /reservations/places`                                                | `reports.reservations.read` | `reports`, `reservations` |
+| `GET /profit`, `/profit/places`                                           | `reports.profit.read`       | `reports`, `inventory`    |
 
 `locationId` is optional; without it, all locations the caller holds the key at. A location the caller can't read
 answers 404 (`reports.location_not_found`), like an unknown one.
@@ -101,9 +107,21 @@ location choice and their "today" from it, never from settings they may not read
 A product gone from the catalog keeps its sales: in items with `name` and `categoryName` null, in categories together
 under `categoryId` null, so the lists add up to the period's gross. A removed table keeps its times with `name` null.
 
+## Profit (ADR 0107)
+
+`GET /profit` sets net sales against the ingredient cost inventory booked when each line was sent: totals, per business
+day of each line's location, per dish (most profit first, dishes without a recorded cost last). A line's cost is its
+sent portions' average cost × the portions still sold, so voids net out. Sales without a recorded cost (no recipe, or
+sent before costs were kept) count in `net` and `uncostedNet` only. Later cost changes never change past days. Dishes
+whose cost share is above `inventory.targetFoodCostPercent` (default 30, Settings → Inventory) have `aboveTarget`.
+
+`reports.profit.read`: location scope; admin and manager granted, the other roles denied.
+
 ## Web
 
-`/reports` (sales), `/reports/tables`, `/reports/reservations`: tabs, each shown with its key and module. The period and
+`/reports` (sales), `/reports/tables`, `/reports/reservations`, `/reports/profit`: tabs, each shown with its key and
+module(s); the profit tab needs `pos` and `inventory`. It marks dishes above the target in words ("Above target food
+cost", "No recorded cost") and can sort them by food cost. The period and
 location are in the address. Every table exports CSV, built in the browser. `/` is the overview.
 A "Refresh" button and "Updated HH:MM" reload everything, "today" too; coming back to the tab asks for the business
 day again. Least sold is shown only with more products than the top list holds. A custom period says what is wrong

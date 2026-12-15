@@ -4,6 +4,7 @@ import {
   diningTableSchema,
   productCategorySchema,
   productSchema,
+  profitReportResponseSchema,
   reservationsReportResponseSchema,
   salesCategoriesResponseSchema,
   salesHoursResponseSchema,
@@ -498,6 +499,148 @@ describe('/api/v1/reports', () => {
         'entitlements.feature_disabled',
       );
     }
+  });
+
+  describe('profit (ADR 0107)', () => {
+    /** One sold line with its net, and what inventory booked for it: [portions, cost] per ticket. */
+    async function line(
+      org: SeededOrg,
+      locationId: string,
+      at: string,
+      productId: string,
+      quantity: number,
+      net: string | null,
+      booked: [portions: number, cost: string][] = [],
+    ) {
+      const lineId = uuidv7();
+      await seed.as(org.id, async (db) => {
+        await db.reportLineFact.create({
+          data: {
+            tenantId: org.id,
+            locationId,
+            orderId: uuidv7(),
+            lineId,
+            productId,
+            quantity,
+            gross: '1.00',
+            net,
+            sentAt: new Date(at),
+          },
+        });
+        for (const [portions, cost] of booked) {
+          await db.stockConsumptionLine.create({
+            data: {
+              tenantId: org.id,
+              ticketId: uuidv7(),
+              lineId,
+              productId,
+              quantity: portions,
+              cost,
+            },
+          });
+        }
+      });
+    }
+    const week = '?from=2026-11-23&to=2026-11-24';
+    const profit = async (token: string, query = week) =>
+      profitReportResponseSchema.parse(
+        (await get(token, `/reports/profit${query}`).expect(200)).body,
+      );
+
+    async function sold() {
+      const s = await setup();
+      // Tuesday: 2 soups at 1.50 a portion, its void booked back; a steak without a recipe.
+      await line(s.org, s.here, '2026-11-24T10:00:00Z', s.soup, 2, '9.35', [
+        [2, '3.0000'],
+        [-1, '-1.5000'],
+      ]);
+      await line(s.org, s.here, '2026-11-24T11:00:00Z', s.steak, 1, '20.00');
+      // Monday: 4 colas sent at 0.50 each, one voided, so 3 still sold.
+      await line(s.org, s.here, '2026-11-23T12:00:00Z', s.cola, 3, '6.00', [[4, '2.0000']]);
+      // The other location: a soup on Tuesday.
+      await line(s.org, s.there, '2026-11-24T12:00:00Z', s.soup, 1, '4.67', [[1, '1.5000']]);
+      // Projected before net was kept: left out until a rebuild.
+      await line(s.org, s.here, '2026-11-24T13:00:00Z', s.soup, 1, null, [[1, '1.5000']]);
+      return s;
+    }
+
+    it('sets net sales against the cost booked when sold, per business day and dish', async () => {
+      const s = await sold();
+      const res = await profit(s.owner);
+      expect(res.currency).toBe('EUR');
+      expect(res.targetCostPercent).toBe(30);
+      expect(res.totals).toEqual({
+        net: '40.02',
+        costedNet: '20.02',
+        uncostedNet: '20.00',
+        cost: '6.00',
+        profit: '14.02',
+        costPercent: '30.0',
+      });
+      expect(res.days).toEqual([
+        {
+          day: '2026-11-23',
+          net: '6.00',
+          costedNet: '6.00',
+          uncostedNet: '0.00',
+          cost: '1.50',
+          profit: '4.50',
+          costPercent: '25.0',
+        },
+        {
+          day: '2026-11-24',
+          net: '34.02',
+          costedNet: '14.02',
+          uncostedNet: '20.00',
+          cost: '4.50',
+          profit: '9.52',
+          costPercent: '32.1',
+        },
+      ]);
+      // Soup's cost is 32.1 % of its sales, above the 30 % target; cola's 25 % is not.
+      expect(
+        res.dishes.map((d) => [d.name, d.quantity, d.costPerPortion, d.profit, d.aboveTarget]),
+      ).toEqual([
+        ['Soup', 3, '1.50', '9.52', true],
+        ['Cola', 3, '0.50', '4.50', false],
+        // No recipe: listed last, out of the margin.
+        ['Steak', 1, null, '0.00', false],
+      ]);
+      expect(res.dishes[2]).toMatchObject({ net: '20.00', costedNet: '0.00', costPercent: null });
+    });
+
+    it("shows a branch manager only their branch's dishes", async () => {
+      const s = await sold();
+      const manager = await member(s.org, 'manager', [s.here]);
+      const res = await profit(manager);
+      expect(res.totals.net).toBe('35.35');
+      expect(res.dishes.find((d) => d.name === 'Soup')?.quantity).toBe(2);
+      await get(manager, `/reports/profit${week}&locationId=${s.there}`).expect(404);
+      const places = reportPlacesResponseSchema.parse(
+        (await get(manager, '/reports/profit/places').expect(200)).body,
+      );
+      expect(places.places.map((p) => p.locationId)).toEqual([s.here]);
+    });
+
+    it("never shows another organization's profit", async () => {
+      const s = await sold();
+      const other = await setup();
+      const res = await profit(other.owner);
+      expect(res.totals.net).toBe('0.00');
+      expect(res.dishes).toEqual([]);
+      await get(other.owner, `/reports/profit${week}&locationId=${s.here}`).expect(404);
+    });
+
+    it('needs inventory and the profit permission', async () => {
+      const s = await setup();
+      const staff = await member(s.org, 'staff');
+      await get(staff, `/reports/profit${week}`).expect(403);
+      await get(staff, '/reports/profit/places').expect(403);
+      await entitlements.setOverride(s.org.id, 'inventory', false, undefined, 'cli.entitlements');
+      expect(codeOf(await get(s.owner, `/reports/profit${week}`).expect(403))).toBe(
+        'entitlements.feature_disabled',
+      );
+    });
   });
 
   it('refuses bad periods', async () => {

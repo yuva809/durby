@@ -3,7 +3,7 @@
 Stock of ingredients and goods per warehouse: what is there, what it is worth, and every movement. Feature
 `inventory`. Step 1 (this document): warehouses, stock items, receipts, adjustments, transfers, stock on hand.
 Later steps: recipes and dish cost with sales consumption (Step 2), prices per location and time (Step 3, catalog, ADR 0030),
-the sales profit report (Step 4, reports). ADR 0027.
+the sales profit report (Step 4, reports, ADR 0107). ADR 0027.
 
 ## Entities
 
@@ -198,6 +198,10 @@ has a recipe: recipe quantity × line quantity out of the warehouse that **suppl
 location (`warehouses.supplies_station`, at most one per location and station; set on the Warehouses tab), else the
 location's first active warehouse; no warehouse → nothing. Sales are never blocked by negative stock. A void ticket
 puts the quantities back at the unit cost the cancelled items went out at. A redelivered event changes nothing.
+
+In the same transaction it keeps what each order line cost (`stock_consumption_lines`: ticket, line, product, portions,
+cost = Σ recipe quantity × the unit cost booked; append-only, no FK to the document so an item purge leaves it). The
+profit report reads it through `ConsumptionCostReader` (ADR 0107). Lines without a recipe get no row.
 
 | Key                        | Scope        | admin | manager | others |
 | -------------------------- | ------------ | ----- | ------- | ------ |

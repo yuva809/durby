@@ -945,14 +945,19 @@ export class StockService {
       },
     });
     const totals = new Map<string, Decimal>();
+    // What each order line used per item, for its cost when sold (ADR 0107).
+    const perLine = new Map<string, Map<string, Decimal>>();
     for (const line of payload.lines) {
+      const used = new Map<string, Decimal>();
+      perLine.set(line.lineId, used);
       for (const r of recipe.filter((x) => x.productId === line.productId)) {
         // By content, a share of a piece (ADR 0087); the item keeps its content while a recipe uses it.
         const perPortion =
           recipeItemQuantity(new Decimal(r.quantity.toFixed(3)), r.contentUnit as never, r.item) ??
           new Decimal(0);
-        const used = perPortion.times(line.quantity).toDecimalPlaces(3);
-        totals.set(r.itemId, (totals.get(r.itemId) ?? new Decimal(0)).plus(used));
+        const qty = perPortion.times(line.quantity).toDecimalPlaces(3);
+        totals.set(r.itemId, (totals.get(r.itemId) ?? new Decimal(0)).plus(qty));
+        used.set(r.itemId, (used.get(r.itemId) ?? new Decimal(0)).plus(qty));
       }
     }
     const itemIds = [...totals.keys()].filter((id) => !totals.get(id)!.isZero()).sort();
@@ -1002,6 +1007,24 @@ export class StockService {
       movements,
       levels,
     });
+    const unitCost = new Map(movements.map((m) => [m.itemId, m.unitCost]));
+    const lines = payload.lines.flatMap((line) => {
+      const used = perLine.get(line.lineId)!;
+      if (used.size === 0) return [];
+      let cost = new Decimal(0);
+      for (const [itemId, qty] of used) cost = cost.plus(qty.times(unitCost.get(itemId) ?? 0));
+      return [
+        {
+          tenantId,
+          ticketId: payload.ticketId,
+          lineId: line.lineId,
+          productId: line.productId,
+          quantity: line.quantity,
+          cost: cost.toDecimalPlaces(4),
+        },
+      ];
+    });
+    if (lines.length > 0) await tx.stockConsumptionLine.createMany({ data: lines });
     return 'booked';
   }
 

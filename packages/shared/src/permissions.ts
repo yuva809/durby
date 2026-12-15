@@ -30,8 +30,8 @@ export interface PermissionDefinition {
   /** Label key of the permission's display name. */
   label: string;
   matrix: MatrixPlacement;
-  /** A feature of another module the key is useless without: hidden in Manage Staff while it is off. */
-  needs?: FeatureKey;
+  /** Features of other modules the key is useless without: hidden in Manage Staff while one is off. */
+  needs?: FeatureKey | readonly FeatureKey[];
 }
 
 export const PERMISSIONS = {
@@ -516,6 +516,13 @@ export const PERMISSIONS = {
     matrix: { row: 'reports.reservations', column: 'read' },
     needs: 'reservations',
   },
+  // Revenue minus the ingredient cost booked when sold (ADR 0107).
+  'reports.profit.read': {
+    scope: 'location',
+    label: 'reports.permissions.profitRead',
+    matrix: { row: 'reports.profit', column: 'read' },
+    needs: ['pos', 'inventory'],
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -660,6 +667,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'grant',
     'reports.sales.read': 'grant',
     'reports.reservations.read': 'grant',
+    'reports.profit.read': 'grant',
   },
   manager: {
     'platform.org.read': 'grant',
@@ -752,6 +760,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'grant',
     'reports.sales.read': 'grant',
     'reports.reservations.read': 'grant',
+    'reports.profit.read': 'grant',
   },
   staff: {
     'platform.org.read': 'grant',
@@ -844,6 +853,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'deny',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
   // Table service (ADR 0016): takes orders at the tables of their locations, and, like the cashier,
   // prints the bill and checks out. Reservations: books and seats guests and runs the waitlist too
@@ -939,6 +949,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'deny',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
   // Table service (ADR 0016): the billing counter.
   cashier: {
@@ -1032,6 +1043,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'deny',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
   // Reservations (docs/modules/reservations.md → Permissions): the door. Bookings, walk-ins and the
   // waitlist, and which tables exist; no orders, menu, setup or people.
@@ -1126,6 +1138,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'deny',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
   // The kitchen screen: tickets without prices (ADR 0026).
   kitchen: {
@@ -1219,6 +1232,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'deny',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
   // The bar screen (ADR 0026).
   bar: {
@@ -1312,6 +1326,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'deny',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
   branch: {
     'platform.org.read': 'grant',
@@ -1404,6 +1419,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'deny',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
   warehouse: {
     'platform.org.read': 'grant',
@@ -1496,6 +1512,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'grant',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
   driver: {
     'platform.org.read': 'grant',
@@ -1588,6 +1605,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'orders.delivery.assign': 'deny',
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
+    'reports.profit.read': 'deny',
   },
 };
 

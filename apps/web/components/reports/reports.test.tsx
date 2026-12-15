@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockState, resetMocks } from '../../test/mocks';
 import { sessionFixture } from '../../test/session-fixture';
+import { ProfitReport } from './profit-report';
 import { ReservationsReport } from './reservations-report';
 import { SalesReport } from './sales-report';
 import { TablesReport } from './tables-report';
@@ -112,6 +113,47 @@ const RESPONSES: Record<string, unknown> = {
   },
   '/api/v1/reports/sales/places': PLACES,
   '/api/v1/reports/reservations/places': PLACES,
+  '/api/v1/reports/profit/places': PLACES,
+  '/api/v1/reports/profit': {
+    currency: 'EUR',
+    targetCostPercent: 30,
+    totals: {
+      net: '40.02',
+      costedNet: '20.02',
+      uncostedNet: '20.00',
+      cost: '6.00',
+      profit: '14.02',
+      costPercent: '30.0',
+    },
+    days: [
+      {
+        day: '2026-12-14',
+        net: '6.00',
+        costedNet: '6.00',
+        uncostedNet: '0.00',
+        cost: '1.50',
+        profit: '4.50',
+        costPercent: '25.0',
+      },
+    ],
+    dishes: [
+      ['Soup', '1.50', '9.52', '32.1', true],
+      ['Cola', '0.50', '4.50', '25.0', false],
+      [null, null, '0.00', null, false],
+    ].map(([name, perPortion, profit, costPercent, aboveTarget], i) => ({
+      productId: id(60 + i),
+      name,
+      quantity: 3,
+      net: '10.00',
+      costedNet: perPortion === null ? '0.00' : '10.00',
+      uncostedNet: perPortion === null ? '10.00' : '0.00',
+      cost: '1.00',
+      profit,
+      costPercent,
+      costPerPortion: perPortion,
+      aboveTarget,
+    })),
+  },
 };
 
 const requests: URL[] = [];
@@ -418,5 +460,61 @@ describe('tables and reservations', () => {
       'row',
     );
     expect(rows.slice(1).map((r) => r.textContent)).toEqual(['1–221 h 15 min', '7+12 h 0 min']);
+  });
+});
+
+describe('profit report (ADR 0107)', () => {
+  const dishRows = () =>
+    within(screen.getByTestId('table-reports.profit.dishes'))
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) =>
+        within(r)
+          .getAllByRole('cell')
+          .map((c) => c.textContent),
+      );
+
+  it('shows net sales against cost, marks dishes above target in words, and notes uncosted sales', async () => {
+    signedIn('owner', [...ALL, 'inventory']);
+    mockState.pathname = '/reports/profit';
+    render(<ProfitReport />);
+    expect(await screen.findByTestId('figure-profit.profit')).toBeTruthy();
+    expect(screen.getByTestId('profit-uncosted').textContent).toContain('20.00');
+    const rows = dishRows();
+    expect(rows.map((r) => r[0])).toEqual(['Soup', 'Cola', 'No longer on the menu']);
+    expect(rows[0]!.at(-1)).toBe('Above target food cost');
+    expect(rows[1]!.at(-1)).toBe('');
+    expect(rows[2]!.at(-1)).toBe('No recorded cost');
+    expect(requests.some((u) => u.pathname === '/api/v1/reports/profit/places')).toBe(true);
+  });
+
+  it('sorts dishes by food cost, those without a cost last', async () => {
+    signedIn('owner', [...ALL, 'inventory']);
+    mockState.pathname = '/reports/profit';
+    render(<ProfitReport />);
+    await screen.findByTestId('table-reports.profit.dishes');
+    fireEvent.change(screen.getByTestId('profit-sort'), { target: { value: 'costPercent' } });
+    expect(dishRows().map((r) => r[0])).toEqual(['Soup', 'Cola', 'No longer on the menu']);
+  });
+
+  it('is a tab only with inventory and the profit permission', async () => {
+    signedIn('owner', ALL);
+    render(<SalesReport />);
+    await screen.findByTestId('report-tables');
+    expect(screen.queryByTestId('report-profit')).toBeNull();
+    cleanup();
+    signedIn('owner', [...ALL, 'inventory']);
+    render(<SalesReport />);
+    expect(await screen.findByTestId('report-profit')).toBeTruthy();
+    cleanup();
+    mockState.session = sessionFixture({
+      activeFeatures: [...ALL, 'inventory'],
+      activePermissions: [...systemRolePermissions('owner')].filter(
+        (k) => k !== 'reports.profit.read',
+      ),
+    });
+    render(<SalesReport />);
+    await screen.findByTestId('report-tables');
+    expect(screen.queryByTestId('report-profit')).toBeNull();
   });
 });
