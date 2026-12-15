@@ -71,6 +71,10 @@ export interface SettingDefinition<S extends z.ZodType = z.ZodType> {
 
 const ALL_SCOPES = ['partner', 'organization', 'brand', 'location'] as const;
 
+/** When the ordering device prints kitchen and bar tickets itself (ADR 0104). */
+export const TICKETS_FROM_ORDERING_DEVICE = ['offline', 'always'] as const;
+export type TicketsFromOrderingDevice = (typeof TICKETS_FROM_ORDERING_DEVICE)[number];
+
 /** An IANA zone name, accepted by the runtime's time zone database (not offsets like `+01:00`). */
 const timeZone = z
   .string()
@@ -367,6 +371,17 @@ export const SETTINGS = {
     description: 'platform.settings.posPrintJobMaxAgeSeconds.description',
     schema: z.number().int().min(60).max(86_400),
     default: 600,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // Kitchen and bar tickets printed by the ordering device itself, over LAN in the Durby app (ADR 0104): only while the
+  // api can't be reached, or always. `always` is offered in the settings from its own step; until then it acts as
+  // `offline`.
+  'pos.ticketsFromOrderingDevice': define({
+    label: 'platform.settings.posTicketsFromOrderingDevice.name',
+    description: 'platform.settings.posTicketsFromOrderingDevice.description',
+    schema: z.enum(TICKETS_FROM_ORDERING_DEVICE),
+    default: 'offline',
     scopes: ALL_SCOPES,
     dataBound: false,
   }),

@@ -74,7 +74,7 @@ export function permissionMatrix(activeFeatures: readonly string[]): {
     const owner = moduleOf(key);
     if (!shown(owner)) continue;
     const { matrix: placement, needs }: PermissionDefinition = PERMISSIONS[key];
-    if (needs && !enabled.has(needs)) continue;
+    if (needs && ![needs].flat().every((f) => enabled.has(f))) continue;
     const { row, column, note } = placement;
     let section = sections.find((s) => s.module === owner);
     if (!section) {

@@ -53,6 +53,40 @@ export function printJobOutcome(
   return 'failed';
 }
 
+/** Waits before the retries of a ticket the ordering device prints itself and that printed nothing (ADR 0104). */
+export const DEVICE_PRINT_RETRY_MS = [1_000, 2_000, 4_000, 8_000] as const;
+
+/** What the print object answered; `print.no_answer` when the app stayed silent. */
+export interface DevicePrintAnswer {
+  code: NativePrintCode | 'print.no_answer';
+  nothingPrinted?: boolean;
+}
+
+/**
+ * Prints one ticket from the ordering device on one printer (ADR 0104): retried after 1, 2, 4 and 8 s while nothing can
+ * have printed (not reachable, busy with another device's job, paper out, cover open); a print that may have happened
+ * is never repeated by itself. One job id for all tries: the app never prints an id twice once it was sent.
+ */
+export async function printWithRetries(
+  print: (jobId: string) => Promise<DevicePrintAnswer>,
+  jobId: string,
+  /** Waits `ms` (a timer in the browser; tests pass a quicker one). */
+  sleep: (ms: number) => Promise<void>,
+): Promise<{ state: 'sent' | 'unsure' | 'failed'; code: string }> {
+  for (let attempt = 0; ; attempt++) {
+    const answer = await print(jobId);
+    // The app didn't answer in time: it may have printed.
+    if (answer.code === 'print.no_answer') return { state: 'unsure', code: answer.code };
+    const outcome = printJobOutcome(answer.code, answer.nothingPrinted);
+    if (outcome === 'printed') return { state: 'sent', code: answer.code };
+    if (outcome === 'needs_check') return { state: 'unsure', code: answer.code };
+    if (outcome === 'failed' || attempt >= DEVICE_PRINT_RETRY_MS.length) {
+      return { state: 'failed', code: answer.code };
+    }
+    await sleep(DEVICE_PRINT_RETRY_MS[attempt]!);
+  }
+}
+
 /** The wait before retry number `attempts` (1, 2, …): 5 s, doubling, at most a minute. */
 export function printJobRetryDelayMs(attempts: number): number {
   return Math.min(60_000, 5_000 * 2 ** Math.max(0, attempts - 1));

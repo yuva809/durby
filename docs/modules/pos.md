@@ -200,13 +200,14 @@ Products must exist, not be archived, and not be in an archived category; the ta
 
 ### Errors
 
-| Code                      | Status | When                                                              |
-| ------------------------- | ------ | ----------------------------------------------------------------- |
-| `pos.order_not_found`     | 404    | unknown id, another tenant's, or a location the caller can't read |
-| `pos.order_closed`        | 409    | a void on a closed order                                          |
-| `pos.product_unavailable` | 409    | unknown or archived product (or category); `details.productIds`   |
-| `pos.line_not_found`      | 404    | void of a line that isn't a sent item of this order               |
-| `pos.void_exceeds`        | 409    | voiding more than is left of a line                               |
+| Code                      | Status | When                                                                     |
+| ------------------------- | ------ | ------------------------------------------------------------------------ |
+| `pos.order_not_found`     | 404    | unknown id, another tenant's, or a location the caller can't read        |
+| `pos.order_closed`        | 409    | a void on a closed order                                                 |
+| `pos.product_unavailable` | 409    | unknown or archived product (or category); `details.productIds`          |
+| `pos.product_sold_out`    | 409    | marked sold out at the location today (catalog.md); `details.productIds` |
+| `pos.line_not_found`      | 404    | void of a line that isn't a sent item of this order                      |
+| `pos.void_exceeds`        | 409    | voiding more than is left of a line                                      |
 
 ### Audit
 
@@ -236,6 +237,11 @@ would add them.
 - `/service/[tableId]`: menu by category, cart (quantity, note), **Send to kitchen** → the kitchen ticket print
   view (`window.print()`); the order so far with voided items struck through, totals, **Reprint** per ticket,
   **Cancel items** (a void, with `pos.orders.void`), **Close order** (with `pos.orders.close`).
+- **Layout** (`e2e/pos-layout.spec.ts`): no till page scrolls sideways from 360 px up, and the Service filters are at
+  least 44 px high. The order page's title keeps its own row where the table actions don't fit beside it; on a phone
+  the actions, like the Checkout tabs, scroll sideways in their own row. The menu shows as many product columns as
+  fit its own width (at least 7.25rem each), not the window's. "Sold out & allergens" sits beside the search, as an
+  icon below 640 px.
 - **Printing.** Holders of `pos.bills.print` (waiter, cashier, manager, admin, owner) print the **bill**, laid out
   like a till receipt in three parts (ADR 0025):
   - **Header**, from the setting `pos.billHeader` at the order's location: logo, name (else the organization's
@@ -478,8 +484,74 @@ the split dialog's seat picker.
 The app is installable on a phone: a web manifest (the partner's name and colors, standalone display; one for everyone,
 ADR 0083) and a service worker that caches only the app's static files. Opened from the home screen, people who take
 orders and have no Overview start at `/service`; a long press on the icon offers Service too. Pages, API responses and
-sign-in state are never cached. Online only: sending an order needs the connection. The push handler (ADR 0047) is
+sign-in state are never cached. Without a connection see
+[Offline orders](#offline-orders-adr-0098). The push handler (ADR 0047) is
 unchanged.
+
+## Offline orders (ADR 0098)
+
+While the till is open and the connection drops, waiters keep ordering at any table. Everything else (paying, voids,
+moving, discounts) needs the connection. In the Durby app the ordering device prints the kitchen and bar tickets itself
+([below](#tickets-from-the-ordering-device-adr-0104)).
+
+- **Queue**: `apps/web/lib/offline/`, in IndexedDB. Every order is saved with its Idempotency-Key, then sent; it is
+  deleted once the api accepted it. Sent on reconnect, when the page becomes visible and every 15 seconds, first in,
+  first out per table, by one tab at a time, only as the person who took it in that organization.
+- **Kept and retried with the same key**: no answer, 5xx, 429, signed out, `idempotency.request_in_progress`.
+  Any other error is a refusal: shown at the table with **Edit** (back to the cart) and **Delete**.
+- **After 12 hours** an order is not sent on its own (the api keeps keys for 24): the waiter checks the table first.
+- **Deleting** is possible for orders that were never tried, refused or old; a tried one may already be in the kitchen.
+- **The bar** above the floor and tables tells: no connection, what waits, what needs a decision, what arrived (with
+  both totals if the price changed, and whether tickets must be printed). Someone else's orders show only as a count.
+- **Read data** (menu, floor, table orders) is kept in memory for the open page, per person and organization; what the
+  till needs to open is kept on the device too (below).
+- Signing out with waiting orders asks first; they stay saved for that person.
+
+### Opening without a connection (ADR 0099)
+
+`/service` opens and reloads without a connection for the person last signed in on the device, for **12 hours** after
+the api last confirmed the sign-in, if they may take orders. `/` and `/service/<table>` lead there; other pages fail.
+
+- **Page**: the till keeps the empty Service page and its files in the browser's cache (`till-shell.ts`); `sw.js` opens
+  it when the server doesn't answer within 8 seconds. It names nobody.
+- **Data**: `till-store.ts`, in IndexedDB: the person (email, organization, the two order permissions), menu, prices,
+  table plans, locations, currency and locale. No orders, bills or tokens. Deleted on sign-out, after 12 hours (at the
+  next start) and when someone else signs in.
+- **Occupied or free** isn't known then: tables show as "Unknown".
+- The session has no access token. Every api call first tries to renew the sign-in, and goes out only if the same person
+  in the same organization is back. If the sign-in has ended meanwhile, the sign-in page opens; saved orders stay.
+- Nobody to let in: "No connection" instead of a sign-in page that can't load.
+
+### Tickets from the ordering device (ADR 0104)
+
+In the Durby Android app (any device with it, "This device prints" or not), an order that surely didn't reach the api
+is printed by the device that took it, on the station printers over the LAN.
+
+- **When**: the device was already without a connection when it tried, or the gateway said the api is down (502, 503
+  without Retry-After). After a timeout or a 504 the api may have it: the waiting order offers **Print tickets here**
+  ("its tickets may then print twice").
+- **What**: one ticket per station, kitchen first; none for a station whose processing is off; each to every printer
+  that is on and serves the station. "Offline order · no number yet" stands where the order number goes.
+- **Kept on the device** with the offline till: `GET /pos/ticket-printing?locationId=` (`pos.orders.take` at the
+  location): `mode` (setting `pos.ticketsFromOrderingDevice`), `processing`, `ticketText`, and the printers that are on
+  and serve a station. Read on the order page while the api answers (`lib/pos/ticket-printing.ts`).
+- **Printing** (`components/pos/device-ticket-printer.tsx`, `lib/offline/device-tickets.ts`): one lane per printer,
+  tickets drawn one at a time. Nothing printed (not reachable, busy, paper out, cover open): retried after 1, 2, 4 and 8
+  s (`printWithRetries` in `packages/shared`), then **not printed** with **Reprint**. Lost while sending, or no answer
+  from the app: **may have printed**, Reprint after checking the printer. A reload during a print counts as may have
+  printed.
+- **Stored on the waiting order** (`devicePrint`): per station, each printer's state. The order is not sent while a
+  printer is still printing.
+- **At sync**: tries after the first unanswered one send `takenAt` and `devicePrints` (`[{ station, printers: [{
+printerId, outcome: sent | unsure }] }]`). The api checks each printer belongs to the table's location (`400
+pos.device_print_invalid`), stores a `pos_print_jobs` row per reported printer (`printed_on_device`, printed or needs
+  check, claimed by the sender, audited `pos.print_job.printed_on_device`) and queues no job for it; the station's other
+  printers get their job. An order taken longer ago than `pos.printJobMaxAgeSeconds` gets those jobs as needs check with
+  `print.expired` (Reprint, never printed by itself).
+- **A lost answer**: the api answers `idempotency.key_reused` to the longer body; the device sends the plain order again
+  under the same key and gets the stored answer.
+- **Setting** `pos.ticketsFromOrderingDevice`: `offline` (default) or `always`; shown on Settings → Printers.
+  `always` is offered and built in its own step; until then it acts as `offline`.
 
 ## Step 8: floor plan designer and generator (ADR 0073)
 

@@ -34,6 +34,8 @@ export interface NavItem {
   group: NavGroup;
   /** Shown only while the active organization has this feature. */
   feature?: FeatureKey;
+  /** Needed too, next to `feature` (e.g. the profit report: the till's sales and inventory's costs). */
+  alsoFeatures?: readonly FeatureKey[];
   /** Shown only while the user holds this permission in the active organization. */
   permission?: PermissionKey;
   /** Hidden while this organization setting is off (a boolean key, e.g. orders.showSalesOrders). */
@@ -93,7 +95,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Receipt,
     group: 'modules',
     feature: 'billing',
-    planned: true,
+    permission: 'billing.invoices.read',
   },
   {
     id: 'pos',
@@ -229,6 +231,7 @@ export function visibleNav(items: readonly NavItem[], access: NavAccess): NavIte
     (item) =>
       !item.planned &&
       (item.feature === undefined || access.activeFeatures.includes(item.feature)) &&
+      (item.alsoFeatures ?? []).every((f) => access.activeFeatures.includes(f)) &&
       (item.permission === undefined || access.activePermissions.includes(item.permission)) &&
       (item.menuSetting === undefined || !(access.offSettings ?? []).includes(item.menuSetting)) &&
       !(item.id === 'home' && access.hideHome === true) &&

@@ -4,6 +4,7 @@ import {
   type MeResponse,
   sessionResponseSchema,
 } from '@durby/shared';
+import { isGatewayDown } from '../offline/connection';
 import type { ApiErrorCode } from './errors';
 
 /**
@@ -39,9 +40,15 @@ export interface Session extends MeResponse {
   expiresAt: number;
   /** When the sign-in ends whatever happens (the 30-day cap); the shell asks to sign in again before. */
   sessionExpiresAt?: string;
+  /** Opened from what this device kept, without the api (ADR 0099): no access token yet. */
+  offline?: true;
 }
 
-export type AuthResult = { ok: true } | { ok: false; code: ApiErrorCode | 'unknown' };
+/** Opened offline: how long a call waits for the sign-in to come back before it counts as unreachable. */
+export const RECONNECT_MS = 8_000;
+
+export type AuthResult =
+  { ok: true } | { ok: false; code: ApiErrorCode | 'unknown'; unreachable?: true };
 
 interface LockManagerLike {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
@@ -72,6 +79,8 @@ export interface SessionStore {
   logoutSlot: (slot: number) => Promise<void>;
   /** Restores or renews the session from the refresh cookie. Concurrent calls share one request. */
   refresh: () => Promise<AuthResult>;
+  /** Opens the till for someone the api can't confirm right now (ADR 0099); never replaces a real session. */
+  openOffline: (me: MeResponse) => void;
   logout: () => Promise<void>;
   switchOrganization: (organizationId: string) => Promise<AuthResult>;
   /** Your own password (and a temporary one, ADR 0023 §3); the api starts a fresh session. */
@@ -127,12 +136,14 @@ export function createSessionStore(deps: SessionStoreDeps): SessionStore {
 
   async function doRefresh(): Promise<AuthResult> {
     try {
-      const result = await fromResponse(await post('/refresh'));
+      const res = await post('/refresh');
+      if (isGatewayDown(res)) return { ok: false, code: 'unknown', unreachable: true };
+      const result = await fromResponse(res);
       // Only a dead session ends it; rate limits, outages and network errors keep the current one.
       if (!result.ok && SESSION_ENDED.has(result.code)) set(null);
       return result;
     } catch {
-      return { ok: false, code: 'unknown' };
+      return { ok: false, code: 'unknown', unreachable: true };
     }
   }
 
@@ -185,6 +196,11 @@ export function createSessionStore(deps: SessionStoreDeps): SessionStore {
       return inflight;
     },
 
+    openOffline(me) {
+      // Expired from the start: the timer tries a refresh soon.
+      if (!session) set({ ...me, accessToken: '', expiresAt: 0, offline: true });
+    },
+
     async logout() {
       try {
         await post('/logout');
@@ -224,6 +240,23 @@ export function createSessionStore(deps: SessionStoreDeps): SessionStore {
     },
 
     async apiFetch(input, init = {}) {
+      if (session?.offline) {
+        const before = session;
+        await Promise.race([
+          store.refresh(),
+          new Promise((resolve) => setTimeout(resolve, RECONNECT_MS)),
+        ]);
+        const after = store.get();
+        // Not back, or another person: this call must not go out in their name.
+        if (
+          !after ||
+          after.offline ||
+          after.user.id !== before.user.id ||
+          after.activeOrganizationId !== before.activeOrganizationId
+        ) {
+          throw new TypeError('Not connected');
+        }
+      }
       const send = () => {
         const headers = new Headers(init.headers);
         if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);

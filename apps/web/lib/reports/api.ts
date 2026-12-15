@@ -1,5 +1,7 @@
 import {
   overviewResponseSchema,
+  profitReportResponseSchema,
+  reportPlacesResponseSchema,
   reservationsReportResponseSchema,
   salesCategoriesResponseSchema,
   salesHoursResponseSchema,
@@ -25,6 +27,12 @@ export function reportQuery({ from, to, locationId }: ReportFilter): string {
   return `?${search.toString()}`;
 }
 
+export type PlacesKind = 'sales' | 'reservations' | 'profit';
+
+/** The locations a tab may show and their business day now: `sales` for sales and tables. */
+export const loadPlaces = (store: Api, kind: PlacesKind) =>
+  read(store, `${BASE}/${kind}/places`, reportPlacesResponseSchema);
+
 export const loadOverview = (store: Api) => read(store, `${BASE}/overview`, overviewResponseSchema);
 
 export const loadSummary = (store: Api, filter: ReportFilter) =>
@@ -44,3 +52,6 @@ export const loadTables = (store: Api, filter: ReportFilter) =>
 
 export const loadReservations = (store: Api, filter: ReportFilter) =>
   read(store, `${BASE}/reservations${reportQuery(filter)}`, reservationsReportResponseSchema);
+
+export const loadProfit = (store: Api, filter: ReportFilter) =>
+  read(store, `${BASE}/profit${reportQuery(filter)}`, profitReportResponseSchema);

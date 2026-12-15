@@ -125,21 +125,39 @@ export class FactsReader {
       ORDER BY sum(f.quantity) DESC, sum(f.gross) DESC, f.product_id`;
   }
 
+  /** Each sold line, for the profit report (ADR 0107): money as text, `net` null before it was kept. */
+  async lines(
+    spans: readonly LocationSpan[],
+    tx: TenantTransactionClient,
+  ): Promise<
+    { lineId: string; productId: string; quantity: number; net: string | null; sentAt: Date }[]
+  > {
+    if (spans.length === 0) return [];
+    return tx.$queryRaw`
+      SELECT f.line_id AS "lineId", f.product_id AS "productId", f.quantity,
+             f.net::text AS net, f.sent_at AS "sentAt"
+      FROM jsonb_to_recordset(${spanRows(spans)}::jsonb)
+        AS span(location_id uuid, from_at timestamptz, to_at timestamptz, time_zone text)
+      JOIN report_line_facts f
+        ON f.location_id = span.location_id AND f.sent_at >= span.from_at AND f.sent_at < span.to_at
+      ORDER BY f.sent_at, f.line_id`;
+  }
+
   /** Orders closed in the span, by table, without those merged away. */
   async tables(
     spans: readonly LocationSpan[],
     tx: TenantTransactionClient,
-  ): Promise<{ tableId: string; orders: number; seconds: number }[]> {
+  ): Promise<{ tableId: string; locationId: string; orders: number; seconds: number }[]> {
     if (spans.length === 0) return [];
     return tx.$queryRaw`
-      SELECT f.table_id AS "tableId", count(*)::int AS orders,
+      SELECT f.table_id AS "tableId", f.location_id AS "locationId", count(*)::int AS orders,
              sum(extract(epoch FROM f.closed_at - f.opened_at))::float8 AS seconds
       FROM jsonb_to_recordset(${spanRows(spans)}::jsonb)
         AS span(location_id uuid, from_at timestamptz, to_at timestamptz, time_zone text)
       JOIN report_order_facts f
         ON f.location_id = span.location_id AND f.closed_at >= span.from_at AND f.closed_at < span.to_at
        AND NOT f.merged_away
-      GROUP BY f.table_id`;
+      GROUP BY f.table_id, f.location_id`;
   }
 
   /** Bookings starting in the span: the whole, and turn times by party size. */

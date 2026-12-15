@@ -3,7 +3,7 @@ export const MAILER = Symbol('MAILER');
 
 export interface MailAttachment {
   filename: string;
-  content: string;
+  content: string | Buffer;
   contentType: string;
 }
 

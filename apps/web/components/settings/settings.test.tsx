@@ -717,9 +717,11 @@ describe('SettingsTabs', () => {
     render(<SettingsTabs />);
     expect(tabIds()).toEqual([
       'organization',
+      'business',
       'locations',
       'general',
       'numbering',
+      'devices',
       'labels',
       'plan',
     ]);

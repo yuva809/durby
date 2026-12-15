@@ -21,10 +21,16 @@ import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { ConsumptionCostReader } from '../src/modules/inventory';
 import { ConsumptionHandler } from '../src/modules/inventory/consumption.handler';
 import { EntitlementsAdmin } from '../src/platform/config/entitlements';
 import { type OutboxEvent, OutboxEventRunner, type RunOutcome } from '../src/platform/outbox';
-import { TENANT_PRISMA, TenantContext, type TenantPrismaClient } from '../src/platform/tenancy';
+import {
+  asTenantDb,
+  TENANT_PRISMA,
+  TenantContext,
+  type TenantPrismaClient,
+} from '../src/platform/tenancy';
 import { withIdempotencyKey } from './support/idempotency';
 import { RbacSeed, type SeededOrg } from './support/rbac';
 
@@ -425,6 +431,52 @@ describe('inventory recipes and sales consumption', () => {
         (await get(r.owner, `/inventory/documents/${docs[0]!.id}`).expect(200)).body,
       );
       expect(back.lines.find((l) => l.itemName === 'Tomatoes')?.quantity).toBe('0.300');
+    });
+
+    it('keeps what each sold line cost when it was sent, whatever costs do later (ADR 0107)', async () => {
+      const r = await restaurant();
+      await withRecipes(r);
+      const { order } = await sendItems(r, [
+        { productId: r.soup, quantity: 2 },
+        { productId: r.beerDish, quantity: 3 },
+      ]);
+      const soupLine = order.tickets.flatMap((t) => t.lines).find((l) => l.productId === r.soup)!;
+      await send('post', r.owner, `/pos/orders/${order.id}/voids`, {
+        lines: [{ lineId: soupLine.id, quantity: 1 }],
+      }).expect(201);
+      await deliver(r.org.id);
+      await redeliverLast(r.org.id);
+      const rows = await seed.as(r.org.id, (db) =>
+        db.stockConsumptionLine.findMany({
+          orderBy: [{ createdAt: 'asc' }, { quantity: 'desc' }],
+          select: { lineId: true, quantity: true, cost: true },
+        }),
+      );
+      // Soup 2 × 0.80, beer 3 × 0.80, then the voided soup back: -1 × 0.80. Booked once each.
+      expect(rows.map((x) => [x.quantity, x.cost.toFixed(4)]).sort()).toEqual(
+        [
+          [-1, '-0.8000'],
+          [2, '1.6000'],
+          [3, '2.4000'],
+        ].sort(),
+      );
+      // A later, dearer delivery changes no past line.
+      await send('post', r.owner, '/inventory/receipts', {
+        warehouseId: r.kitchen,
+        lines: [{ itemId: r.tomatoes, quantity: '10', unitCost: '20' }],
+      }).expect(201);
+      const reader = app.get(ConsumptionCostReader);
+      const costs = await seed.as(r.org.id, (db) =>
+        reader.lineCosts([soupLine.id, uuidv7()], asTenantDb(db)),
+      );
+      expect(costs).toEqual([{ lineId: soupLine.id, perPortion: '0.8000' }]);
+      // Append-only.
+      await expect(
+        seed.as(r.org.id, (db) => db.stockConsumptionLine.updateMany({ data: { quantity: 9 } })),
+      ).rejects.toThrow();
+      await expect(
+        seed.as(r.org.id, (db) => db.stockConsumptionLine.deleteMany({})),
+      ).rejects.toThrow();
     });
 
     it('goes below zero for a sale whatever the stock setting says', async () => {

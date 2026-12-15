@@ -15,6 +15,9 @@ const product = (name: string, menuNumber: string | null, categoryId = FOOD): Pr
   sortOrder: 0,
   archivedAt: null,
   imageVersion: null,
+  allergens: [],
+  additives: [],
+  allergensChecked: false,
 });
 const MENU = [
   product('Curry', '1'),

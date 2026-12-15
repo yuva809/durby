@@ -23,6 +23,7 @@ function storeMock(over: Partial<SessionStore> = {}): SessionStore {
     get: () => null,
     subscribe: () => () => undefined,
     login: vi.fn().mockResolvedValue({ ok: true }),
+    openOffline: vi.fn(),
     refresh: vi.fn().mockResolvedValue({ ok: true }),
     logout: vi.fn().mockResolvedValue(undefined),
     switchOrganization: vi.fn().mockResolvedValue({ ok: true }),

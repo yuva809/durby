@@ -58,6 +58,7 @@ describe('settings registry', () => {
       'pos.ticketText',
       'pos.printers',
       'pos.printJobMaxAgeSeconds',
+      'pos.ticketsFromOrderingDevice',
       'pos.kitchenProcessing',
       'pos.barProcessing',
       'pos.payAtTable',

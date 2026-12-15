@@ -1,7 +1,8 @@
 # ADR 0034: Branch environments and building on the server
 
 - Status: accepted (2026-11-12), amended 2026-11-18 (see [Amendment](#amendment-2026-11-18-main-only)), amended
-  2026-12-08 (see [Amendment](#amendment-2026-12-08-development-first): the 2026-11-18 amendment no longer applies)
+  2026-12-08 (see [Amendment](#amendment-2026-12-08-development-first): the 2026-11-18 amendment no longer applies),
+  amended 2026-12-11 (see [Amendment](#amendment-2026-12-11-release-branches): release branches with selected PRs)
 - Date: 2026-11-12
 - Step: hosting. Amends [ADR 0004](0004-staging-deployment.md) decision 1 ("the server never builds images") and replaces the
   CI workflow of [ADR 0003](0003-continuous-integration.md).
@@ -109,3 +110,25 @@ Redis, volumes and backups. A dev deploy can't touch production data.
 
 Decisions 1 (one stack per long-lived branch), 3 and 4 are unchanged. The dev stack's own server replaces decision 1's
 "both on the same server".
+
+## Amendment (2026-12-11): release branches
+
+`development` can hold work that isn't ready for production (not yet checked on dev, or waiting for a decision) next to
+work that is. A merge of `development` into `main` would release both, so a release may instead carry selected pull
+requests.
+
+1. **A release branch is allowed when `development` holds work that isn't ready.** It is cut from `main` and named
+   `release/<what>`. Only the chosen pull requests are copied onto it, each by its merge commit
+   (`git cherry-pick -m 1 -x <merge commit>`, so each commit names where it came from). Feature branches still never
+   merge into `main`.
+2. **Each chosen pull request must stand alone.** Before the release, check that none depends on the work left behind:
+   imports, migrations, shared types and schemas, label keys, test files. If one does, it stays out (or the release
+   waits); it is not patched to fit.
+3. **The same checks as any release:** `pnpm lint && pnpm typecheck && pnpm test`, the format check and the full e2e
+   suite run on the release branch. The pull request `release/<what>` → `main` is merged only once someone has
+   checked it.
+4. **Nothing is lost afterwards.** After the release, `main` holds copies of commits that `development` has under other
+   hashes, and `development` holds the work left behind. Merge `main` back into `development` straight away (as for a
+   fix on `main`, decision 4 of the 2026-12-08 amendment) with a real merge, never a squash or rebase, keeping both
+   sides in any conflict. The next normal release is again a merge of `development` into `main`, which brings the
+   work left behind. Before that merge, `git diff main development` must show only that work.

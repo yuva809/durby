@@ -27,11 +27,19 @@ test.describe('default partner domain', () => {
     await page.keyboard.press('Escape');
 
     // Reports shipped with ADR 0081.
-    for (const id of ['inventory', 'catalog', 'service', 'tables', 'reports', 'settings']) {
+    for (const id of [
+      'inventory',
+      'catalog',
+      'billing',
+      'service',
+      'tables',
+      'reports',
+      'settings',
+    ]) {
       await expect(nav.getByTestId(`nav-${id}`)).toBeVisible();
     }
     // Modules not built yet stay out of the menu (their pages still open by URL).
-    for (const id of ['billing', 'pos']) {
+    for (const id of ['pos']) {
       await expect(nav.getByTestId(`nav-${id}`)).toHaveCount(0);
     }
   });

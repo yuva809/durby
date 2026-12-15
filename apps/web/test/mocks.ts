@@ -11,6 +11,7 @@ export const mockState = {
   search: '',
   overrides: {} as Record<string, string>,
   store: {
+    get: (): Session | null => mockState.session,
     switchOrganization: vi.fn<SessionStore['switchOrganization']>(),
     changePassword: vi.fn<SessionStore['changePassword']>(),
     logout: vi.fn<SessionStore['logout']>(),

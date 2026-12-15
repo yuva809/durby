@@ -154,6 +154,8 @@ export const effectivePriceSchema = z.object({
   ruleName: z.string().nullable(),
   /** Set by a time rule (happy hour, promotion). */
   timed: z.boolean(),
+  /** Sold out at the location now (ADR 0097); the default suits an older api during a deploy. */
+  soldOut: z.boolean().default(false),
 });
 
 export const pricesResponseSchema = z.object({

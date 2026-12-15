@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  BILL_CANCEL_REASON_MAX_LENGTH,
   type CheckSummary,
   type GuestCheck,
   type LocationSummary,
@@ -13,14 +12,12 @@ import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
 import { loadBillLayout, loadFloor } from '../../lib/pos/api';
-import { cancelBill, loadCheck, loadChecks } from '../../lib/pos/bills';
+import { loadCheck, loadChecks } from '../../lib/pos/bills';
 import { printAs } from '../../lib/pos/print';
 import { qrDataUrl } from '../../lib/pos/qr';
-import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
 import { Notice } from '../../app/auth-layout';
-import { Field, FormDialog } from '../form-dialog';
 import { NoLocations } from '../settings/locations-page';
 import { useBrand } from '../theme-provider';
 import { Badge } from '../ui/badge';
@@ -32,6 +29,7 @@ import { Label } from '../ui/label';
 import { Select } from '../ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { Loaded, NoAccess } from '../users/common';
+import { CancelBill } from './cancel-bill';
 import { CheckReceipt } from './check-receipt';
 import { FiscalReceipt } from './fiscal-receipt';
 import { PrintRoot } from './kitchen-ticket';
@@ -114,7 +112,8 @@ function Counter({ locations }: { locations: LocationSummary[] }) {
         </div>
       </div>
       <Tabs defaultValue="open" className="flex flex-col gap-4">
-        <TabsList className="self-start">
+        {/* Scrolls inside its own bar where the tabs don't fit, so the page itself never moves sideways. */}
+        <TabsList className="max-w-full self-start overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap">
           <TabsTrigger value="open" data-testid="checkout-tab-open">
             {t('pos.checkout.tabs.open')}
           </TabsTrigger>
@@ -174,11 +173,14 @@ function OpenTables({ locationId }: { locationId: string }) {
                   <span className="font-medium">{table.name}</span>
                   <span className="text-sm text-muted-foreground">{table.order!.number}</span>
                 </div>
-                <div className="flex items-center gap-4 text-sm">
-                  <span className="tabular-nums">
+                <div className="flex w-full items-center justify-between gap-4 text-sm sm:w-auto">
+                  <span className="tabular-nums sm:min-w-32 sm:text-right">
                     {t('pos.checkout.columns.total')} {money(table.order!.gross)}
                   </span>
-                  <span className="font-semibold tabular-nums" data-testid="checkout-unbilled">
+                  <span
+                    className="font-semibold tabular-nums sm:min-w-32 sm:text-right"
+                    data-testid="checkout-unbilled"
+                  >
                     {t('pos.checkout.columns.unbilled')} {money(table.order!.unbilled)}
                   </span>
                   <Button asChild variant="outline">
@@ -419,7 +421,9 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
                 />
               </div>
               <div className="flex flex-wrap justify-end gap-2">
-                {canCancel && !data.cancelled && <CancelBill check={data} onCancelled={reload} />}
+                {canCancel && !data.cancelled && (
+                  <CancelBill billId={data.billId} number={data.number} onCancelled={reload} />
+                )}
                 {/* Paid: the signed receipt below is what prints, not the interim bill. */}
                 {!data.receiptId && (
                   <Button
@@ -458,46 +462,6 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
         )}
       </DialogContent>
     </Dialog>
-  );
-}
-
-function CancelBill({ check, onCancelled }: { check: GuestCheck; onCancelled: () => void }) {
-  const t = useT();
-  const { store } = useAuth();
-  const action = useActionKey();
-  const id = useId();
-  const [reason, setReason] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  return (
-    <FormDialog
-      trigger={t('pos.checkout.cancelBill')}
-      triggerVariant="outline"
-      testId="checkout-cancel-bill"
-      title={t('pos.checkout.cancelTitle', { number: check.number })}
-      onOpen={() => {
-        setReason('');
-        setProblem(null);
-      }}
-      submit={() => {
-        if (!reason.trim()) {
-          setProblem(t('pos.checkout.reasonRequired'));
-          return null;
-        }
-        return cancelBill(store, action, check.billId, { reason: reason.trim() });
-      }}
-      onDone={onCancelled}
-    >
-      <p className="text-sm text-muted-foreground">{t('pos.checkout.cancelDescription')}</p>
-      <Field id={`${id}-reason`} label={t('pos.checkout.cancelReason')} problem={problem}>
-        <Input
-          id={`${id}-reason`}
-          value={reason}
-          maxLength={BILL_CANCEL_REASON_MAX_LENGTH}
-          onChange={(e) => setReason(e.target.value)}
-          data-testid="checkout-cancel-reason"
-        />
-      </Field>
-    </FormDialog>
   );
 }
 

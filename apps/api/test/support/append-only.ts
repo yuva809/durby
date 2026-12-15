@@ -25,6 +25,7 @@ export const APPEND_ONLY_TABLES = [
   'pos_voucher_entries',
   'pos_vouchers',
   'reservation_status_changes',
+  'sold_out_marks',
   'stock_documents',
   'stock_movements',
   'vendor_invoice_line_corrections',

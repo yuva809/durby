@@ -7,6 +7,8 @@ import { AreasController } from './areas.controller';
 import { AreasService } from './areas.service';
 import { BillLayoutController } from './bill-layout.controller';
 import { BillLayoutService } from './bill-layout.service';
+import { TicketPrintingController } from './ticket-printing.controller';
+import { TicketPrintingService } from './ticket-printing.service';
 import { BillsController } from './bills.controller';
 import { BillsService } from './bills.service';
 import { DiscountsController } from './discounts.controller';
@@ -46,6 +48,7 @@ import { TablesService } from './tables.service';
     BillsController,
     DiscountsController,
     BillLayoutController,
+    TicketPrintingController,
     KitchenController,
     PublicMenuController,
     PrinterCommandsController,
@@ -61,6 +64,7 @@ import { TablesService } from './tables.service';
     BillsService,
     DiscountsService,
     BillLayoutService,
+    TicketPrintingService,
     KitchenService,
     PublicMenuService,
     PosFloorReader,

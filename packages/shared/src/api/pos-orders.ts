@@ -20,6 +20,36 @@ export type TicketStatus = (typeof TICKET_STATUSES)[number];
 const quantity = z.int().min(1).max(ORDER_LINE_MAX_QUANTITY);
 const covers = z.int().min(1).max(ORDER_MAX_COVERS);
 
+/** At most this many printers per station in one device print record (ADR 0104). */
+export const DEVICE_PRINT_MAX_PRINTERS = 16;
+/** `sent`: all bytes written. `unsure`: lost while sending, it may have printed (stored as "check printer"). */
+export const DEVICE_PRINT_OUTCOMES = ['sent', 'unsure'] as const;
+export type DevicePrintOutcome = (typeof DEVICE_PRINT_OUTCOMES)[number];
+
+/**
+ * Per station, the printers the device printed that station's ticket on (ADR 0104). Printers that didn't print aren't
+ * named: they get a job at sync. One entry per station, each printer once.
+ */
+export const devicePrintsSchema = z
+  .array(
+    z.strictObject({
+      station: z.enum(PREP_STATIONS),
+      printers: z
+        .array(z.strictObject({ printerId: z.uuid(), outcome: z.enum(DEVICE_PRINT_OUTCOMES) }))
+        .min(1)
+        .max(DEVICE_PRINT_MAX_PRINTERS)
+        .refine((list) => new Set(list.map((p) => p.printerId)).size === list.length, {
+          message: 'Each printer once per station.',
+        }),
+    }),
+  )
+  .min(1)
+  .max(PREP_STATIONS.length)
+  .refine((list) => new Set(list.map((s) => s.station)).size === list.length, {
+    message: 'Each station once.',
+  });
+export type DevicePrints = z.infer<typeof devicePrintsSchema>;
+
 /** The highest seat number at a table (ADR 0070). */
 export const MAX_SEAT = 20;
 
@@ -39,6 +69,14 @@ export const sendTicketRequestSchema = z.strictObject({
     .max(TICKET_MAX_LINES),
   /** Guests at the table, used only when this send opens the order (else ignored; see PATCH). */
   covers: covers.optional(),
+  /**
+   * When the waiter saved the order on the device, for an order that waited there (ADR 0104): printers that get a job
+   * at sync get it as "check printer" (`print.expired`) when this is older than `pos.printJobMaxAgeSeconds`. Sent only
+   * by orders whose first try failed, so a rollback refuses those alone.
+   */
+  takenAt: z.iso.datetime().optional(),
+  /** The tickets the ordering device printed itself while the api couldn't be reached (ADR 0104). */
+  devicePrints: devicePrintsSchema.optional(),
 });
 
 /** `PATCH /pos/orders/:id`: `null` clears the covers. */

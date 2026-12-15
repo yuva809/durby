@@ -57,6 +57,10 @@ export const AUDIT_ENTITY_TYPES = [
   'pos_cash_movement',
   'fiscal_closing',
   'fiscal_export',
+  'device',
+  'business_profile',
+  'billing_customer',
+  'billing_invoice',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
@@ -119,6 +123,18 @@ export const AUDIT_ACTIONS = {
   'platform.session.organization_switched': {
     entityType: 'session',
     label: 'platform.audit.actions.sessionOrganizationSwitched',
+  },
+  'platform.device.registered': {
+    entityType: 'device',
+    label: 'platform.audit.actions.deviceRegistered',
+  },
+  'platform.device.renamed': {
+    entityType: 'device',
+    label: 'platform.audit.actions.deviceRenamed',
+  },
+  'platform.device.signed_out': {
+    entityType: 'device',
+    label: 'platform.audit.actions.deviceSignedOut',
   },
   'platform.organization.updated': {
     entityType: 'organization',
@@ -224,6 +240,11 @@ export const AUDIT_ACTIONS = {
   'catalog.product.deleted': {
     entityType: 'product',
     label: 'catalog.audit.actions.productDeleted',
+  },
+  /** Sold out or back at a location (ADR 0097). */
+  'catalog.product.availability_changed': {
+    entityType: 'product',
+    label: 'catalog.audit.actions.productAvailabilityChanged',
   },
   'catalog.product_category.deleted': {
     entityType: 'product_category',
@@ -336,6 +357,51 @@ export const AUDIT_ACTIONS = {
   'inventory.stock_document.created': {
     entityType: 'stock_document',
     label: 'inventory.audit.actions.stockDocumentCreated',
+  },
+  /** Business details and invoice customers (ADR 0101). */
+  'platform.business_profile.updated': {
+    entityType: 'business_profile',
+    label: 'platform.audit.actions.businessProfileUpdated',
+  },
+  'billing.customer.created': {
+    entityType: 'billing_customer',
+    label: 'billing.audit.actions.customerCreated',
+  },
+  'billing.customer.updated': {
+    entityType: 'billing_customer',
+    label: 'billing.audit.actions.customerUpdated',
+  },
+  'billing.customer.archived': {
+    entityType: 'billing_customer',
+    label: 'billing.audit.actions.customerArchived',
+  },
+  'billing.customer.restored': {
+    entityType: 'billing_customer',
+    label: 'billing.audit.actions.customerRestored',
+  },
+  'billing.invoice.created': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceCreated',
+  },
+  'billing.invoice.updated': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceUpdated',
+  },
+  'billing.invoice.deleted': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceDeleted',
+  },
+  'billing.invoice.issued': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceIssued',
+  },
+  'billing.invoice.sent': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.invoiceSent',
+  },
+  'billing.credit_note.issued': {
+    entityType: 'billing_invoice',
+    label: 'billing.audit.actions.creditNoteIssued',
   },
   /** Customers and sales orders (ADR 0044). */
   'orders.customer.created': {
@@ -483,6 +549,11 @@ export const AUDIT_ACTIONS = {
     label: 'pos.audit.actions.printJobReprinted',
   },
   'pos.print_job.expired': { entityType: 'print_job', label: 'pos.audit.actions.printJobExpired' },
+  // A ticket the ordering device printed itself while the api couldn't be reached (ADR 0104).
+  'pos.print_job.printed_on_device': {
+    entityType: 'print_job',
+    label: 'pos.audit.actions.printJobPrintedOnDevice',
+  },
   // Remote printer commands (ADR 0032 §15): the audit log is their lasting record.
   'pos.printer_command.requested': {
     entityType: 'printer_command',
@@ -717,6 +788,13 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'taxRate',
     'sortOrder',
     'archivedAt',
+    /** ADR 0097: keys joined with commas. */
+    'allergens',
+    'additives',
+    'allergensChecked',
+    /** Only in `availability_changed`. */
+    'locationId',
+    'soldOut',
   ],
   /**
    * `floorX`, `floorY`: the table's place on the floor plan (0–1000). They must be listed here: the update compares
@@ -776,6 +854,7 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'status',
     'attempts',
     'lastCode',
+    'printedOnDevice',
   ],
   printer: [
     'id',
@@ -928,4 +1007,10 @@ export const AUDIT_SNAPSHOT_FIELDS = {
   pos_cash_movement: ['id', 'locationId', 'direction', 'amount', 'reason'],
   fiscal_closing: ['id', 'locationId', 'number', 'businessDate', 'gross', 'receiptCount'],
   fiscal_export: ['id', 'locationId', 'from', 'to'],
+  device: ['id', 'name'],
+  /** Never the values: bank details and people (ADR 0101). */
+  business_profile: ['id', 'changedFields'],
+  /** Never the details (personal data). */
+  billing_customer: ['id', 'number', 'archivedAt', 'changedFields'],
+  billing_invoice: ['id', 'number', 'kind', 'status', 'customerId', 'lineCount', 'gross'],
 } as const satisfies Record<AuditEntityType, readonly string[]>;

@@ -48,10 +48,11 @@ describe('users api: errors become labels, never raw codes or crashes', () => {
 
   it('turns a network error into the generic message instead of throwing', async () => {
     const s = store(() => Promise.reject(new TypeError('offline')));
-    expect(await loadMembers(s)).toEqual({ ok: false, code: 'unknown' });
+    expect(await loadMembers(s)).toEqual({ ok: false, code: 'unknown', unreachable: true });
     expect(await removeMember(s, new ActionKey(), MEMBER.id)).toEqual({
       ok: false,
       code: 'unknown',
+      unreachable: true,
     });
   });
 

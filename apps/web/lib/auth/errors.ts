@@ -1,6 +1,7 @@
 import type {
   AuditErrorCode,
   AuthErrorCode,
+  BillingErrorCode,
   CatalogErrorCode,
   StockRequestErrorCode,
   DataImportErrorCode,
@@ -9,6 +10,7 @@ import type {
   InventoryErrorCode,
   InvitationErrorCode,
   LabelErrorCode,
+  DeviceErrorCode,
   LocationErrorCode,
   NotificationErrorCode,
   NumberingErrorCode,
@@ -28,6 +30,7 @@ import type { LabelKey } from '@durby/i18n';
 /** Every stable error code the api returns to the web app. */
 export type ApiErrorCode =
   | AuthErrorCode
+  | BillingErrorCode
   | RbacErrorCode
   | InvitationErrorCode
   | IdempotencyErrorCode
@@ -42,6 +45,7 @@ export type ApiErrorCode =
   | DataImportErrorCode
   | InventoryErrorCode
   | OrdersErrorCode
+  | DeviceErrorCode
   | LocationErrorCode
   | PosErrorCode
   | ReportsErrorCode
@@ -116,6 +120,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'audit.cursor_invalid': 'platform.errors.auditCursorInvalid',
   'locations.name_taken': 'platform.errors.locationsNameTaken',
   'locations.in_use': 'platform.errors.locationsInUse',
+  'devices.not_found': 'platform.errors.deviceNotFound',
   'inventory.warehouse_not_found': 'inventory.errors.warehouseNotFound',
   'inventory.location_not_found': 'inventory.errors.locationNotFound',
   'inventory.item_not_found': 'inventory.errors.itemNotFound',
@@ -155,6 +160,12 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'inventory.stock_count_closed': 'inventory.errors.stockCountClosed',
   'inventory.stock_count_line_not_found': 'inventory.errors.stockCountLineNotFound',
   'inventory.stock_count_empty': 'inventory.errors.stockCountEmpty',
+  'billing.customer_not_found': 'billing.errors.customerNotFound',
+  'billing.invoice_not_found': 'billing.errors.invoiceNotFound',
+  'billing.invoice_not_draft': 'billing.errors.invoiceNotDraft',
+  'billing.invoice_not_issued': 'billing.errors.invoiceNotIssued',
+  'billing.invoice_incomplete': 'billing.errors.invoiceIncomplete',
+  'billing.credit_exceeds': 'billing.errors.creditExceeds',
   'orders.customer_not_found': 'orders.errors.customerNotFound',
   'orders.customer_code_taken': 'orders.errors.customerCodeTaken',
   'orders.order_not_found': 'orders.errors.orderNotFound',
@@ -202,6 +213,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.order_not_same_location': 'pos.errors.orderNotSameLocation',
   'pos.merge_same_order': 'pos.errors.mergeSameOrder',
   'pos.product_unavailable': 'pos.errors.productUnavailable',
+  'pos.product_sold_out': 'pos.errors.productSoldOut',
   'pos.line_not_found': 'pos.errors.lineNotFound',
   'pos.void_exceeds': 'pos.errors.voidExceeds',
   'pos.area_not_found': 'pos.errors.areaNotFound',
@@ -219,6 +231,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.print_job_not_found': 'pos.errors.printJobNotFound',
   'pos.print_job_not_claimed': 'pos.errors.printJobNotClaimed',
   'pos.print_job_not_reprintable': 'pos.errors.printJobNotReprintable',
+  'pos.device_print_invalid': 'pos.errors.devicePrintInvalid',
   'pos.bill_not_found': 'pos.errors.billNotFound',
   'pos.check_not_found': 'pos.errors.checkNotFound',
   'pos.nothing_to_bill': 'pos.errors.nothingToBill',

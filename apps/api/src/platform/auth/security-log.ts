@@ -7,6 +7,7 @@ export type SecurityEvent =
   | 'auth.login.locked'
   | 'auth.refresh.reuse_detected'
   | 'auth.refresh.recovered'
+  | 'auth.device.signed_out'
   | 'auth.logout'
   | 'auth.password.reset_requested'
   | 'auth.password.reset_refused_managed'
