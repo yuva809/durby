@@ -1,7 +1,7 @@
 'use client';
 
 import type { FloorPlanTable, LivePlan, LocationSummary } from '@durby/shared';
-import { BellRing, CalendarClock, Clock, CloudOff, Users } from 'lucide-react';
+import { BellRing, CalendarClock, ChevronRight, Clock, CloudOff, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
@@ -25,6 +25,7 @@ import {
 } from '../../lib/reservations/service';
 import { useNow } from '../../lib/pos/use-now';
 import { useLiveRefresh } from '../../lib/realtime/use-live-refresh';
+import { useMediaQuery } from '../../lib/use-media-query';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
 import { cn } from '../../lib/utils';
@@ -150,14 +151,43 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
     router.replace(query ? `${pathname}?${query}` : pathname);
   };
 
+  // Below 640 px: one row per table, with the filters and the areas in a bar that stays in view (docs → Phones).
+  const phone = !useMediaQuery('(min-width: 640px)');
+  const list = tables.status === 'ready' ? tables.data : [];
+  const sections = floorSections(list, filter, asList ? [] : livePlans);
+  // Open and free aren't known when the till was opened without a connection (ADR 0099).
+  const counted = phone && tables.status === 'ready' && !list.some((x) => x.unknown);
+  const countOf = (value: Filter) => list.filter((x) => matchesFilter(x, value)).length;
+
   const filters: { value: Filter; label: string }[] = [
     { value: 'all', label: t('pos.floor.filterAll') },
     { value: 'open', label: t('pos.floor.open') },
     { value: 'free', label: t('pos.floor.free') },
   ];
 
+  const filterGroup = (
+    <div
+      role="group"
+      aria-label={t('pos.floor.filter')}
+      className="flex rounded-md border border-border bg-card p-1"
+    >
+      {filters.map((f) => (
+        <Button
+          key={f.value}
+          variant={filter === f.value ? 'default' : 'ghost'}
+          className={phone ? 'flex-1 px-2' : 'px-4'}
+          aria-pressed={filter === f.value}
+          onClick={() => setFilter(f.value)}
+        >
+          {f.label}
+          {counted && <span className="tabular-nums">{countOf(f.value)}</span>}
+        </Button>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 max-sm:gap-3">
       {/* Inside the Android app only: runs Find printer and test prints sent from Settings (ADR 0032 §15). */}
       <PrinterCommandRunner
         locationId={locationId}
@@ -171,7 +201,7 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold">{t('pos.nav.service')}</h1>
-          {tables.status === 'ready' && !tables.data.some((x) => x.unknown) && (
+          {!phone && tables.status === 'ready' && !tables.data.some((x) => x.unknown) && (
             <p className="text-sm text-muted-foreground" data-testid="floor-summary">
               {t('pos.floor.summary', {
                 open: String(tables.data.filter((x) => x.order).length),
@@ -220,33 +250,46 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
               })}
             </div>
           )}
-          <div
-            role="group"
-            aria-label={t('pos.floor.filter')}
-            className="flex rounded-md border border-border bg-card p-1"
-          >
-            {filters.map((f) => (
-              <Button
-                key={f.value}
-                variant={filter === f.value ? 'default' : 'ghost'}
-                className="px-4"
-                aria-pressed={filter === f.value}
-                onClick={() => setFilter(f.value)}
-              >
-                {f.label}
-              </Button>
-            ))}
-          </div>
+          {!phone && filterGroup}
         </div>
       </div>
+      {phone && (
+        <div
+          className="sticky top-0 z-20 -mx-4 flex flex-col gap-2 border-b border-border bg-background px-4 py-2"
+          data-testid="floor-bar"
+        >
+          {filterGroup}
+          {sections.length > 1 && (
+            <nav
+              aria-label={t('pos.floor.areas')}
+              className="-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5"
+              data-testid="floor-areas"
+            >
+              {sections.map(({ area }) => (
+                <Button
+                  key={area}
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() =>
+                    document.getElementById(areaAnchor(area))?.scrollIntoView({ block: 'start' })
+                  }
+                >
+                  {area || t('pos.floor.noArea')}
+                </Button>
+              ))}
+            </nav>
+          )}
+        </div>
+      )}
       <Loaded resource={tables} reload={reload}>
         {(list) => (
           <FloorGrid
             tables={list}
             filter={filter}
+            sections={sections}
+            phone={phone}
             now={now}
             badges={badges}
-            plans={asList ? [] : livePlans}
           />
         )}
       </Loaded>
@@ -258,45 +301,67 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
 const tableState = (table: TillTable) =>
   table.unknown ? 'pos.offline.stateUnknown' : table.order ? 'pos.floor.open' : 'pos.floor.free';
 
-function FloorGrid({
-  tables,
-  filter,
-  now,
-  badges,
-  plans,
-}: {
-  tables: TillTable[];
-  filter: Filter;
-  now: number;
-  badges: ReadonlyMap<string, ServiceBadge> | null;
-  /** The plans to draw; areas without one are lists. */
-  plans: LivePlan[];
-}) {
-  const t = useT();
-  if (tables.length === 0) return <p className="text-muted-foreground">{t('pos.floor.empty')}</p>;
-  const matches = (x: TillTable) =>
-    filter === 'all' || x.unknown || (filter === 'open' ? x.order !== null : x.order === null);
-  if (!tables.some(matches))
-    return <p className="text-muted-foreground">{t('pos.floor.noneMatch')}</p>;
+const matchesFilter = (x: TillTable, filter: Filter) =>
+  filter === 'all' || x.unknown || (filter === 'open' ? x.order !== null : x.order === null);
 
+const areaAnchor = (area: string) => `floor-area-${area}`;
+
+interface FloorSection {
+  area: string;
+  list: TillTable[];
+  plan: LivePlan | undefined;
+  /** The tables shown as a list: those without a place in the plan that the filter keeps. */
+  listed: TillTable[];
+}
+
+/** The areas to show; `plans` are those to draw, areas without one are lists. */
+function floorSections(tables: TillTable[], filter: Filter, plans: LivePlan[]): FloorSection[] {
   // Areas in the order their first table appears; tables without one form the main room.
   const areas = new Map<string, TillTable[]>();
   for (const table of tables) {
     const area = table.area ?? '';
     areas.set(area, [...(areas.get(area) ?? []), table]);
   }
-  const sections = [...areas].flatMap(([area, list]) => {
+  return [...areas].flatMap(([area, list]) => {
     // Area names are unique at a location.
     const plan = area === '' ? undefined : plans.find((p) => p.areaName === area);
     const drawn = new Set(plan?.layout.tables.map((x) => x.tableId));
     // The plan keeps its tables in place and dims what the filter leaves out; a list hides it.
-    const listed = list.filter((x) => !drawn.has(x.id) && matches(x));
+    const listed = list.filter((x) => !drawn.has(x.id) && matchesFilter(x, filter));
     return plan || listed.length > 0 ? [{ area, list, plan, listed }] : [];
   });
+}
+
+function FloorGrid({
+  tables,
+  filter,
+  sections,
+  phone,
+  now,
+  badges,
+}: {
+  tables: TillTable[];
+  filter: Filter;
+  sections: FloorSection[];
+  phone: boolean;
+  now: number;
+  badges: ReadonlyMap<string, ServiceBadge> | null;
+}) {
+  const t = useT();
+  if (tables.length === 0) return <p className="text-muted-foreground">{t('pos.floor.empty')}</p>;
+  const matches = (x: TillTable) => matchesFilter(x, filter);
+  if (!tables.some(matches))
+    return <p className="text-muted-foreground">{t('pos.floor.noneMatch')}</p>;
   return (
     <div className="flex flex-col gap-6">
       {sections.map(({ area, list, plan, listed }) => (
-        <section key={area} className="flex flex-col gap-3" data-testid="floor-area">
+        <section
+          key={area}
+          id={areaAnchor(area)}
+          // Below the bar that stays in view on phones.
+          className="flex flex-col gap-3 max-sm:scroll-mt-32 max-sm:gap-2"
+          data-testid="floor-area"
+        >
           {sections.length > 1 && (
             <h2 className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
               {area || t('pos.floor.noArea')}
@@ -308,7 +373,14 @@ function FloorGrid({
           {plan && listed.length > 0 && (
             <h3 className="text-sm text-muted-foreground">{t('pos.plan.others')}</h3>
           )}
-          {listed.length > 0 && (
+          {listed.length > 0 && phone && (
+            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+              {listed.map((table) => (
+                <TableRow key={table.id} table={table} now={now} badge={badges?.get(table.id)} />
+              ))}
+            </ul>
+          )}
+          {listed.length > 0 && !phone && (
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {listed.map((table) => (
                 <TableTile key={table.id} table={table} now={now} badge={badges?.get(table.id)} />
@@ -473,6 +545,96 @@ function useWaitingTables(): ReadonlyMap<string, number> {
     for (const o of own) counts.set(o.tableId, (counts.get(o.tableId) ?? 0) + 1);
     return counts;
   }, [own]);
+}
+
+/**
+ * A table on a phone: what a waiter decides by (name, amount, time, what is ready). The order number and the last order
+ * are on the table's own page.
+ */
+function TableRow({ table, now, badge }: { table: TillTable; now: number; badge?: ServiceBadge }) {
+  const t = useT();
+  const money = useMoney();
+  const order = table.order;
+  const unsent = useWaitingTables().get(table.id) ?? 0;
+  const seated = order ? durationLabel(minutesSince(table.seatedAt ?? order.openedAt, now)) : null;
+  const chip = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs';
+  return (
+    <li
+      data-testid="floor-table"
+      data-name={table.name}
+      data-state={table.unknown ? 'unknown' : order ? 'open' : 'free'}
+    >
+      <Link
+        href={`/service/${table.id}`}
+        onClick={stayWithin(`/service/${table.id}`)}
+        className={cn(
+          'flex min-h-16 items-center gap-3 border-l-4 py-2 pr-2 pl-3 text-foreground no-underline hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2',
+          order ? 'border-primary bg-primary/5' : 'border-transparent',
+        )}
+      >
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="truncate text-lg leading-tight font-semibold">{table.name}</span>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            {order && seated ? (
+              <>
+                <span className="inline-flex items-center gap-1" data-testid="floor-seated">
+                  <Clock aria-hidden className="size-3.5" />
+                  {t(seated.key, seated.values)}
+                </span>
+                <span>{t('pos.floor.items', { count: String(order.itemCount) })}</span>
+              </>
+            ) : (
+              <span>{t('pos.floor.seats', { count: String(table.seats) })}</span>
+            )}
+            {order && order.readyCount > 0 && (
+              <span
+                className={cn(chip, 'bg-accent font-semibold text-accent-foreground')}
+                data-testid="floor-ready"
+              >
+                <BellRing aria-hidden className="size-3.5" />
+                {t('pos.floor.ready', { count: String(order.readyCount) })}
+              </span>
+            )}
+            {unsent > 0 && (
+              <span
+                className={cn(chip, 'border border-border bg-card font-semibold text-foreground')}
+                data-testid="floor-waiting"
+              >
+                <CloudOff aria-hidden className="size-3.5" />
+                {t('pos.offline.tableWaiting', { count: String(unsent) })}
+              </span>
+            )}
+            {badge && (badge.seatedParty !== null || badge.next) && (
+              <span className="flex flex-wrap gap-1" data-testid="floor-booking">
+                {badge.seatedParty !== null && (
+                  <span className={cn(chip, 'bg-accent text-accent-foreground')}>
+                    {t('reservations.service.fromBooking')}
+                  </span>
+                )}
+                {badge.next && (
+                  <span className={cn(chip, 'border border-border')}>
+                    <CalendarClock aria-hidden className="size-3.5" />
+                    {t('reservations.service.next', {
+                      time: badge.next.time,
+                      party: t('reservations.host.partyOf', {
+                        count: String(badge.next.partySize),
+                      }),
+                    })}
+                  </span>
+                )}
+              </span>
+            )}
+          </span>
+        </span>
+        {order ? (
+          <span className="text-lg font-semibold tabular-nums">{money(order.gross)}</span>
+        ) : (
+          <span className="text-sm text-muted-foreground">{t(tableState(table))}</span>
+        )}
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      </Link>
+    </li>
+  );
 }
 
 function TableTile({ table, now, badge }: { table: TillTable; now: number; badge?: ServiceBadge }) {

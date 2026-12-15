@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '../../lib/utils';
 
-/** shadcn/ui sheet: a side drawer (Radix dialog: focus trap, Escape, focus return). */
+/** shadcn/ui sheet: a side drawer, or a panel from the bottom on phones (Radix dialog: focus trap, Escape, focus return). */
 export const Sheet = SheetPrimitive.Root;
 export const SheetTrigger = SheetPrimitive.Trigger;
 export const SheetClose = SheetPrimitive.Close;
@@ -18,15 +18,19 @@ export function SheetContent({
   ...props
 }: ComponentProps<typeof SheetPrimitive.Content> & {
   closeLabel: string;
-  side?: 'left' | 'right';
+  side?: 'left' | 'right' | 'bottom';
 }) {
   return (
     <SheetPrimitive.Portal>
       <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/40" />
       <SheetPrimitive.Content
         className={cn(
-          'fixed inset-y-0 z-50 flex w-72 max-w-[85vw] flex-col bg-card shadow-lg',
-          side === 'left' ? 'left-0 border-r' : 'right-0 border-l',
+          'fixed z-50 flex flex-col bg-card shadow-lg',
+          side === 'bottom'
+            ? 'inset-x-0 bottom-0 max-h-[88dvh] rounded-t-xl border-t pb-[env(safe-area-inset-bottom)]'
+            : 'inset-y-0 w-72 max-w-[85vw]',
+          side === 'left' && 'left-0 border-r',
+          side === 'right' && 'right-0 border-l',
           className,
         )}
         {...props}

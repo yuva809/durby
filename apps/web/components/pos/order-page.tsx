@@ -96,12 +96,14 @@ import { useBrand } from '../theme-provider';
 import { useActionKey } from '../../lib/use-action-key';
 import { loadFloor as loadReservationsFloor } from '../../lib/reservations/host';
 import { reservationsVisible, serviceBadges } from '../../lib/reservations/service';
+import { useMediaQuery } from '../../lib/use-media-query';
 import { useResource } from '../../lib/use-resource';
 import { cn } from '../../lib/utils';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Input } from '../ui/input';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../ui/sheet';
 import { ConfirmAction, Loaded, NoAccess } from '../users/common';
 import { KitchenTicketView, OrderSlip, PrintRoot } from './kitchen-ticket';
 import { MoneyProvider, useMoney } from './money';
@@ -307,6 +309,9 @@ async function tableOrder(
   };
 }
 
+const SUMMARY_CLASS =
+  'flex min-h-11 min-w-0 flex-1 flex-col justify-center text-left text-foreground';
+
 function TableOrder({
   tableId,
   organizationName,
@@ -352,6 +357,8 @@ function TableOrder({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const phone = !useMediaQuery('(min-width: 640px)');
+  const [panelOpen, setPanelOpen] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   // Guests chosen before the table has an order: they go with the first send.
   const [pendingCovers, setPendingCovers] = useState<number | null>(null);
@@ -743,9 +750,177 @@ function TableOrder({
               }
             : null;
         const barAction = sendAction ?? printAction;
+        // On a phone the order opens over the menu instead of far below it.
+        const sheet = phone && access.canTake;
+        const bar = barAction !== null || sheet;
+        /*
+                From 1024 px the panel stays in view while the menu scrolls: its own scroll area for
+                the cart, the bill and the tickets, with Send and Print pinned below it. Below
+                1024 px the bottom bar carries the action.
+              */
+        const panel = (
+          <aside
+            id="order-panel"
+            className={cn(
+              'flex flex-col gap-4',
+              sheet ? 'min-h-0 flex-1' : 'lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)]',
+            )}
+            aria-label={t('pos.order.panel')}
+          >
+            <div
+              className={cn(
+                'flex flex-col gap-4',
+                sheet
+                  ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4'
+                  : 'lg:-mr-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-2',
+              )}
+              data-testid="order-panel-scroll"
+            >
+              {access.canTake && !(offline && order) && (
+                <GuestsField
+                  key={`${order?.id ?? 'new'}:${order?.covers ?? ''}:${seatedParty ?? ''}`}
+                  order={order}
+                  pending={covers}
+                  onPending={choosePending}
+                  onSaved={reload}
+                />
+              )}
+              {access.canTake && (
+                <NewItems
+                  cart={cart}
+                  total={cartTotal}
+                  onChange={change}
+                  onClear={() => setCart([])}
+                  footer={
+                    // Below 1024 px; from 1024 px, and in the sheet, the error shows above the pinned buttons.
+                    sheet ? null : (
+                      <div className="lg:hidden">
+                        <Notice text={error} tone="error" />
+                        {nativeStatus}
+                      </div>
+                    )
+                  }
+                />
+              )}
+              <WaitingOrders tableId={tableId} onEdit={editWaiting} />
+              <Notice text={partial ? t('pos.offline.orderUnknown') : null} tone="info" />
+              <OnTheTable
+                order={order}
+                bill={bill}
+                notice={sent}
+                voidButton={
+                  order &&
+                  order.status === 'open' &&
+                  !offline &&
+                  access.canVoid &&
+                  order.totals.itemCount > 0 ? (
+                    <VoidDialog order={order} onVoided={afterWrite} />
+                  ) : null
+                }
+              />
+              {order &&
+                order.status === 'open' &&
+                !offline &&
+                access.canDiscount &&
+                order.totals.itemCount > 0 && <DiscountDialog order={order} onDone={reload} />}
+              {order &&
+                access.canPrintBill &&
+                !offline &&
+                order.status === 'open' &&
+                order.unbilled !== '0.00' && (
+                  <SplitDialog
+                    order={order}
+                    locationId={table.locationId}
+                    onBilled={(checkId) => {
+                      reload();
+                      void printCheck(checkId);
+                    }}
+                  />
+                )}
+              {order && access.canDiscount && !offline && (
+                <DiscountList order={order} onChanged={reload} />
+              )}
+              {order && access.canPrintBill && !offline && order.bills.length > 0 && (
+                <OrderBills
+                  order={order}
+                  onReprint={(id) => void printCheck(id)}
+                  onPay={setPayingCheckId}
+                  canPay={payAtTable}
+                  canCancel={access.canCancelBill}
+                  onCancelled={reload}
+                />
+              )}
+              {order && order.tickets.length > 0 && (
+                <TicketLog
+                  order={order}
+                  canServe={access.canTake && !offline}
+                  onReprint={(id) => printTickets(order, [id])}
+                  onServed={reload}
+                />
+              )}
+            </div>
+            {(sendAction || printAction || payAction || error) && (
+              <div
+                className={cn(
+                  'shrink-0 flex-col gap-2 border-t border-border',
+                  sheet ? 'flex p-3' : 'hidden pt-3 lg:flex',
+                )}
+                data-testid="order-panel-actions"
+              >
+                <Notice text={error} tone="error" />
+                {nativeStatus}
+                {sendAction && (
+                  <Button
+                    className="min-h-12 gap-2 text-base"
+                    disabled={busy}
+                    onClick={sendAction.run}
+                    data-testid={sendAction.testId}
+                  >
+                    {sendAction.icon}
+                    {sendAction.label}
+                  </Button>
+                )}
+                {printAction && (
+                  <Button
+                    variant={sendAction ? 'outline' : 'default'}
+                    className="min-h-11 gap-2"
+                    disabled={billing}
+                    onClick={printAction.run}
+                    data-testid={printAction.testId}
+                  >
+                    {printAction.icon}
+                    {printAction.label}
+                  </Button>
+                )}
+                {payAction && !sendAction && (
+                  <Button
+                    className="min-h-12 gap-2 text-base"
+                    disabled={billing}
+                    onClick={payAction.run}
+                    data-testid="pay-now"
+                  >
+                    <Banknote aria-hidden />
+                    {payAction.label}
+                  </Button>
+                )}
+              </div>
+            )}
+          </aside>
+        );
+
+        const summary = (
+          <>
+            <span className="text-sm font-semibold tabular-nums sm:text-base">
+              {sendAction
+                ? `${t('pos.order.itemCount', { count: String(cartCount) })} · ${money(cartTotal)}`
+                : `${t('pos.order.itemCount', { count: String(order?.totals.itemCount ?? 0) })} · ${money(order?.totals.gross ?? '0.00')}`}
+            </span>
+            <span className="text-sm text-primary-text">{t('pos.order.viewOrder')}</span>
+          </>
+        );
 
         return (
-          <div className={cn('flex flex-col gap-5', barAction && 'pb-24 lg:pb-0')}>
+          <div className={cn('flex flex-col gap-5', bar && 'pb-24 lg:pb-0')}>
             <OrderHeader
               partial={partial === true}
               table={table}
@@ -781,182 +956,75 @@ function TableOrder({
               {access.canTake && (
                 <Menu tableId={tableId} locationId={table.locationId} cart={cart} onAdd={add} />
               )}
-              {/*
-                From 1024 px the panel stays in view while the menu scrolls: its own scroll area for
-                the cart, the bill and the tickets, with Send and Print pinned below it. Below
-                1024 px the bottom bar carries the action.
-              */}
-              <aside
-                id="order-panel"
-                className="flex flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)]"
-                aria-label={t('pos.order.panel')}
-              >
-                <div
-                  className="flex flex-col gap-4 lg:-mr-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-2"
-                  data-testid="order-panel-scroll"
-                >
-                  {access.canTake && !(offline && order) && (
-                    <GuestsField
-                      key={`${order?.id ?? 'new'}:${order?.covers ?? ''}:${seatedParty ?? ''}`}
-                      order={order}
-                      pending={covers}
-                      onPending={choosePending}
-                      onSaved={reload}
-                    />
-                  )}
-                  {access.canTake && (
-                    <NewItems
-                      cart={cart}
-                      total={cartTotal}
-                      onChange={change}
-                      onClear={() => setCart([])}
-                      footer={
-                        // Below 1024 px; from 1024 px the error shows above the pinned buttons.
-                        <div className="lg:hidden">
-                          <Notice text={error} tone="error" />
-                          {nativeStatus}
-                        </div>
-                      }
-                    />
-                  )}
-                  <WaitingOrders tableId={tableId} onEdit={editWaiting} />
-                  <Notice text={partial ? t('pos.offline.orderUnknown') : null} tone="info" />
-                  <OnTheTable
-                    order={order}
-                    bill={bill}
-                    notice={sent}
-                    voidButton={
-                      order &&
-                      order.status === 'open' &&
-                      !offline &&
-                      access.canVoid &&
-                      order.totals.itemCount > 0 ? (
-                        <VoidDialog order={order} onVoided={afterWrite} />
-                      ) : null
-                    }
-                  />
-                  {order &&
-                    order.status === 'open' &&
-                    !offline &&
-                    access.canDiscount &&
-                    order.totals.itemCount > 0 && <DiscountDialog order={order} onDone={reload} />}
-                  {order &&
-                    access.canPrintBill &&
-                    !offline &&
-                    order.status === 'open' &&
-                    order.unbilled !== '0.00' && (
-                      <SplitDialog
-                        order={order}
-                        locationId={table.locationId}
-                        onBilled={(checkId) => {
-                          reload();
-                          void printCheck(checkId);
-                        }}
-                      />
-                    )}
-                  {order && access.canDiscount && !offline && (
-                    <DiscountList order={order} onChanged={reload} />
-                  )}
-                  {order && access.canPrintBill && !offline && order.bills.length > 0 && (
-                    <OrderBills
-                      order={order}
-                      onReprint={(id) => void printCheck(id)}
-                      onPay={setPayingCheckId}
-                      canPay={payAtTable}
-                      canCancel={access.canCancelBill}
-                      onCancelled={reload}
-                    />
-                  )}
-                  {order && order.tickets.length > 0 && (
-                    <TicketLog
-                      order={order}
-                      canServe={access.canTake && !offline}
-                      onReprint={(id) => printTickets(order, [id])}
-                      onServed={reload}
-                    />
-                  )}
-                </div>
-                {(sendAction || printAction || payAction || error) && (
-                  <div
-                    className="hidden shrink-0 flex-col gap-2 border-t border-border pt-3 lg:flex"
-                    data-testid="order-panel-actions"
-                  >
-                    <Notice text={error} tone="error" />
-                    {nativeStatus}
-                    {sendAction && (
-                      <Button
-                        className="min-h-12 gap-2 text-base"
-                        disabled={busy}
-                        onClick={sendAction.run}
-                        data-testid={sendAction.testId}
-                      >
-                        {sendAction.icon}
-                        {sendAction.label}
-                      </Button>
-                    )}
-                    {printAction && (
-                      <Button
-                        variant={sendAction ? 'outline' : 'default'}
-                        className="min-h-11 gap-2"
-                        disabled={billing}
-                        onClick={printAction.run}
-                        data-testid={printAction.testId}
-                      >
-                        {printAction.icon}
-                        {printAction.label}
-                      </Button>
-                    )}
-                    {payAction && !sendAction && (
-                      <Button
-                        className="min-h-12 gap-2 text-base"
-                        disabled={billing}
-                        onClick={payAction.run}
-                        data-testid="pay-now"
-                      >
-                        <Banknote aria-hidden />
-                        {payAction.label}
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </aside>
+              {!sheet && panel}
             </div>
-            {barAction && (
+            {bar && (
               <div
-                className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-border bg-card p-3 shadow-lg lg:hidden"
+                className="fixed inset-x-0 bottom-0 z-40 flex flex-col gap-2 border-t border-border bg-card p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-lg lg:hidden"
                 data-testid="send-bar"
               >
-                <a
-                  href="#order-panel"
-                  className="flex min-h-11 min-w-0 flex-1 flex-col justify-center text-foreground no-underline"
-                >
-                  <span className="text-sm font-semibold tabular-nums sm:text-base">
-                    {sendAction
-                      ? `${t('pos.order.itemCount', { count: String(cartCount) })} · ${money(cartTotal)}`
-                      : `${t('pos.order.itemCount', { count: String(order?.totals.itemCount ?? 0) })} · ${money(order?.totals.gross ?? '0.00')}`}
-                  </span>
-                  <span className="text-sm text-primary-text">{t('pos.order.viewOrder')}</span>
-                </a>
-                <Button
-                  className="min-h-12 gap-2 px-3 sm:px-4"
-                  disabled={busy}
-                  onClick={barAction.run}
-                >
-                  {barAction.icon}
-                  {barAction.short}
-                </Button>
-                {payAction && !sendAction && (
-                  <Button
-                    className="min-h-12 gap-2 px-3 sm:px-4"
-                    disabled={billing}
-                    onClick={payAction.run}
-                    data-testid="pay-now-bar"
-                  >
-                    <Banknote aria-hidden />
-                    {t('pos.order.payNow')}
-                  </Button>
+                {sheet && !panelOpen && (
+                  <>
+                    <Notice text={error} tone="error" />
+                    <Notice text={sent} tone="info" />
+                    {nativeStatus}
+                  </>
                 )}
+                <div className="flex items-center gap-3">
+                  {sheet ? (
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => setPanelOpen(true)}
+                      className={SUMMARY_CLASS}
+                      data-testid="view-order"
+                    >
+                      {summary}
+                    </button>
+                  ) : (
+                    <a href="#order-panel" className={cn(SUMMARY_CLASS, 'no-underline')}>
+                      {summary}
+                    </a>
+                  )}
+                  {barAction && (
+                    <Button
+                      className="min-h-12 gap-2 px-3 sm:px-4"
+                      disabled={busy}
+                      onClick={barAction.run}
+                    >
+                      {barAction.icon}
+                      {barAction.short}
+                    </Button>
+                  )}
+                  {payAction && !sendAction && (
+                    <Button
+                      className="min-h-12 gap-2 px-3 sm:px-4"
+                      disabled={billing}
+                      onClick={payAction.run}
+                      data-testid="pay-now-bar"
+                    >
+                      <Banknote aria-hidden />
+                      {t('pos.order.payNow')}
+                    </Button>
+                  )}
+                </div>
               </div>
+            )}
+            {sheet && (
+              // Closed while a check is being paid: the payment has the screen, then the order is back.
+              <Sheet open={panelOpen && payingCheckId === null} onOpenChange={setPanelOpen}>
+                <SheetContent
+                  side="bottom"
+                  closeLabel={t('pos.checkout.close')}
+                  data-testid="order-sheet"
+                >
+                  <SheetTitle className="not-sr-only flex min-h-14 items-center px-4 pr-14 text-lg font-semibold">
+                    {table.name}
+                  </SheetTitle>
+                  <SheetDescription>{t('pos.order.panel')}</SheetDescription>
+                  {panel}
+                </SheetContent>
+              </Sheet>
             )}
             {access.canPrintBill && (
               <PayAtTable
@@ -1361,7 +1429,7 @@ function CartRow({
           <Button
             variant="ghost"
             size="icon"
-            className="size-8 rounded-full"
+            className="size-8 rounded-full max-sm:size-11"
             aria-label={t('pos.order.decrease', { name })}
             onClick={() => onChange(line.product.id, { quantity: line.quantity - 1 })}
           >
@@ -1376,7 +1444,7 @@ function CartRow({
           <Button
             variant="ghost"
             size="icon"
-            className="size-8 rounded-full"
+            className="size-8 rounded-full max-sm:size-11"
             aria-label={t('pos.order.increase', { name })}
             disabled={line.quantity >= ORDER_LINE_MAX_QUANTITY}
             onClick={() => onChange(line.product.id, { quantity: line.quantity + 1 })}
@@ -1420,7 +1488,7 @@ function CartRow({
       ) : (
         <button
           type="button"
-          className="inline-flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground"
+          className="inline-flex items-center gap-1 self-start max-sm:min-h-11 text-xs text-muted-foreground hover:text-foreground"
           onClick={() => setNoteOpen(true)}
         >
           <StickyNote aria-hidden className="size-3.5" />
