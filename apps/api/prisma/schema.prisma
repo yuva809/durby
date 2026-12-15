@@ -3442,6 +3442,8 @@ model PosReceipt {
   tip                 Decimal            @default(0) @db.Decimal(12, 2)
   /// Paid with multi-purpose vouchers (ADR 0095): part of gross + tip, not a payment; negated on a storno.
   voucher             Decimal            @default(0) @db.Decimal(12, 2)
+  /// Cash the guest handed over (ADR 0106): printed with the change, not booked; null when not entered.
+  cashGiven           Decimal?           @map("cash_given") @db.Decimal(12, 2)
   createdByUserId     String             @map("created_by_user_id") @db.Uuid
   createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   organization        Organization       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)

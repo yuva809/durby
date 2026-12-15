@@ -50,6 +50,8 @@ const STORNO: Receipt = {
   refundedBy: [],
   tip: '0.00',
   voucherSale: null,
+  cashGiven: null,
+  change: null,
   vouchers: [],
   locationId: LOCATION,
   operatorName: 'Bistro GmbH',

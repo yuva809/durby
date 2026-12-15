@@ -198,6 +198,60 @@ describe('fiscal: refunds, tips, voids, receipt links', () => {
     expect(storno.payments).toEqual([{ method: 'cash', amount: '-20.00' }]);
   });
 
+  it('prints the change from the cash given, books only what is due (ADR 0106)', async () => {
+    const r = await restaurant();
+    const checkId = await billedCheck(r);
+    const cash = (payments: object[], cashGiven: string) =>
+      post(r.owner, '/fiscal/checkout', { guestCheckId: checkId, payments, cashGiven });
+    // Less than the cash part, or no cash at all: refused, nothing booked.
+    for (const [payments, given] of [
+      [[{ method: 'cash', amount: '17.60' }], '17.59'],
+      [[{ method: 'card', amount: '17.60' }], '20.00'],
+    ] as const)
+      expect((await cash([...payments], given).expect(422)).body).toMatchObject({
+        code: 'fiscal.cash_given_too_low',
+      });
+    await post(r.owner, '/fiscal/checkout', {
+      guestCheckId: checkId,
+      payments: [{ method: 'cash', amount: '17.60' }],
+      cashGiven: '0',
+    }).expect(400);
+
+    // Card and cash: the change comes from the cash part only.
+    const receipt = receiptSchema.parse(
+      (
+        await cash(
+          [
+            { method: 'card', amount: '7.60' },
+            { method: 'cash', amount: '10.00' },
+          ],
+          '50.00',
+        ).expect(201)
+      ).body,
+    );
+    expect(receipt).toMatchObject({ gross: '17.60', cashGiven: '50.00', change: '40.00' });
+    // Signed with the cash due, not the cash given.
+    const { payload } = await payloadOf(r.org.id, receipt.id);
+    expect(JSON.stringify(payload)).toContain('"amount":"10.00","payment_type":"CASH"');
+    expect(JSON.stringify(payload)).not.toContain('50.00');
+    const again = receiptSchema.parse(
+      (await get(r.owner, `/fiscal/receipts/${receipt.id}`).expect(200)).body,
+    );
+    expect(again).toMatchObject({ cashGiven: '50.00', change: '40.00' });
+
+    // A storno shows no change.
+    const storno = receiptSchema.parse(
+      (
+        await post(r.owner, `/fiscal/receipts/${receipt.id}/cancel`, { reason: 'Wrong' }).expect(
+          201,
+        )
+      ).body,
+    );
+    expect(storno).toMatchObject({ cashGiven: null, change: null });
+    // Without a cash given, as before.
+    expect(await paid(r)).toMatchObject({ cashGiven: null, change: null });
+  });
+
   it('refunds part of a sale, never more than is left; a storno then takes back only the rest', async () => {
     const r = await restaurant();
     const sale = await paid(r);

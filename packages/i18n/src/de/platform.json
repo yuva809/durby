@@ -1249,6 +1249,7 @@
   "platform.audit.fields.cancelsReceiptId": "Stornierter Beleg",
   "platform.audit.fields.refundsReceiptId": "Erstatteter Beleg",
   "platform.audit.fields.voucher": "Mit Gutscheinen bezahlt",
+  "platform.audit.fields.cashGiven": "Bar gegeben",
   "platform.audit.fields.tip": "Trinkgeld",
   "platform.audit.actions.fiscalClosingCreated": "Tagesabschluss (Z-Bon)",
   "platform.audit.actions.fiscalExportRequested": "DSFinV-K-Export angefordert",

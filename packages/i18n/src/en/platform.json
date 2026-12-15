@@ -1249,6 +1249,7 @@
   "platform.audit.fields.cancelsReceiptId": "Cancelled receipt",
   "platform.audit.fields.refundsReceiptId": "Refunded receipt",
   "platform.audit.fields.voucher": "Paid with vouchers",
+  "platform.audit.fields.cashGiven": "Cash given",
   "platform.audit.fields.tip": "Tip",
   "platform.audit.actions.fiscalClosingCreated": "Day closed (Z-Bon)",
   "platform.audit.actions.fiscalExportRequested": "DSFinV-K export requested",
