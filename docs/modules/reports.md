@@ -88,14 +88,26 @@ booking). Derived, replaceable, tenant tables with RLS. No names, notes, guest d
 | `GET /overview` (no parameters)                                           | `reports.sales.read`        | `reports`, `pos`          |
 | `GET /tables`                                                             | `reports.sales.read`        | `reports`, `pos`          |
 | `GET /reservations`                                                       | `reports.reservations.read` | `reports`, `reservations` |
+| `GET /sales/places` (sales and tables tabs)                               | `reports.sales.read`        | `reports`, `pos`          |
+| `GET /reservations/places`                                                | `reports.reservations.read` | `reports`, `reservations` |
 
 `locationId` is optional; without it, all locations the caller holds the key at. A location the caller can't read
 answers 404 (`reports.location_not_found`), like an unknown one.
+
+`/…/places` lists the active locations (no warehouse sites) the caller holds that key at, each with its business day
+now (`today`, by its own zone and day start), and the organization's `locale` and `currency`. The pages take their
+location choice and their "today" from it, never from settings they may not read.
+
+A product gone from the catalog keeps its sales: in items with `name` and `categoryName` null, in categories together
+under `categoryId` null, so the lists add up to the period's gross. A removed table keeps its times with `name` null.
 
 ## Web
 
 `/reports` (sales), `/reports/tables`, `/reports/reservations`: tabs, each shown with its key and module. The period and
 location are in the address. Every table exports CSV, built in the browser. `/` is the overview.
+A "Refresh" button and "Updated HH:MM" reload everything, "today" too; coming back to the tab asks for the business
+day again. Least sold is shown only with more products than the top list holds. A custom period says what is wrong
+(first or last day missing, first after last, more than 366 days) and starts from the days shown before.
 
 ## Rebuild
 

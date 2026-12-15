@@ -8,6 +8,7 @@ import {
   salesCategoriesResponseSchema,
   salesHoursResponseSchema,
   salesItemsResponseSchema,
+  reportPlacesResponseSchema,
   salesSummaryResponseSchema,
   sendTicketResponseSchema,
   type SystemRole,
@@ -373,6 +374,85 @@ describe('/api/v1/reports', () => {
     '/reports/tables',
     '/reports/reservations',
   ];
+
+  it("lists the caller's locations for each tab, each with its business day now", async () => {
+    const s = await setup();
+    await withIdempotencyKey(
+      request(server)
+        .put(`/api/v1/settings/timezone?locationId=${s.there}`)
+        .auth(s.owner, { type: 'bearer' }),
+      uuidv7(),
+    )
+      .send({ value: 'America/New_York' })
+      .expect(200);
+    const places = async (token: string, kind = 'sales') =>
+      reportPlacesResponseSchema.parse(
+        (await get(token, `/reports/${kind}/places`).expect(200)).body,
+      );
+    // 17:00 UTC on the 24th: Berlin is on the 24th; New York (12:00) too.
+    const all = await places(s.owner);
+    expect(all).toMatchObject({ currency: 'EUR', asOf: NOW.toISOString() });
+    expect(all.locale).not.toBe('');
+    expect(all.places.map((p) => p.today)).toEqual(['2026-11-24', '2026-11-24']);
+    expect(new Set(all.places.map((p) => p.locationId))).toEqual(new Set([s.here, s.there]));
+    // A manager of one branch is offered that one only, on both tabs.
+    const limited = await member(s.org, 'manager', [s.there]);
+    for (const kind of ['sales', 'reservations'])
+      expect((await places(limited, kind)).places.map((p) => p.locationId)).toEqual([s.there]);
+    for (const role of ['staff', 'waiter'] as const)
+      await get(await member(s.org, role), '/reports/sales/places').expect(403);
+    // Another organization sees none of these.
+    const other = await setup();
+    const theirs = (await places(other.owner)).places.map((p) => p.locationId);
+    expect(theirs).not.toContain(s.here);
+    expect(theirs).not.toContain(s.there);
+  });
+
+  it('a business day starts at the location\'s hour: before it, "today" is still yesterday', async () => {
+    const s = await setup();
+    // NOW is 17:00 UTC = 07:00 in Honolulu; with the day starting at 08:00 it is still the 23rd there.
+    for (const [key, value] of [
+      ['timezone', 'Pacific/Honolulu'],
+      ['reports.dayStartsAt', '08:00'],
+    ] as const)
+      await withIdempotencyKey(
+        request(server)
+          .put(`/api/v1/settings/${key}?locationId=${s.here}`)
+          .auth(s.owner, { type: 'bearer' }),
+        uuidv7(),
+      )
+        .send({ value })
+        .expect(200);
+    const res = reportPlacesResponseSchema.parse(
+      (await get(s.owner, '/reports/sales/places').expect(200)).body,
+    );
+    const today = new Map(res.places.map((p) => [p.locationId, p.today]));
+    expect(today.get(s.here)).toBe('2026-11-23');
+    expect(today.get(s.there)).toBe('2026-11-24');
+  });
+
+  it('keeps the sales of a product gone from the catalog, so the lists add up', async () => {
+    const s = await setup();
+    await order(s.org, s.here, '2026-11-24T11:10:00Z', [
+      [s.soup, 2, '10.00'],
+      [s.cola, 1, '5.00'],
+    ]);
+    await seed.as(s.org.id, (db) => db.product.delete({ where: { id: s.cola } }));
+    const items = salesItemsResponseSchema.parse(
+      (await get(s.owner, `/reports/sales/items${period}`).expect(200)).body,
+    );
+    expect(items.data.map((i) => [i.name, i.categoryName, i.gross])).toEqual([
+      ['Soup', 'Food', '10.00'],
+      [null, null, '5.00'],
+    ]);
+    const categories = salesCategoriesResponseSchema.parse(
+      (await get(s.owner, `/reports/sales/categories${period}`).expect(200)).body,
+    );
+    expect(categories.data).toEqual([
+      { categoryId: s.food, name: 'Food', quantity: 2, gross: '10.00', share: '66.7' },
+      { categoryId: null, name: null, quantity: 1, gross: '5.00', share: '33.3' },
+    ]);
+  });
 
   it('limits a manager to their locations and refuses everyone else', async () => {
     const s = await setup();

@@ -115,8 +115,9 @@ export const salesItemsResponseSchema = z.object({
   data: z.array(
     z.object({
       productId: z.uuid(),
-      name: z.string(),
-      categoryName: z.string(),
+      /** null: no longer in the catalog; its sales still count. */
+      name: z.string().nullable(),
+      categoryName: z.string().nullable(),
       quantity: z.int(),
       gross: money,
     }),
@@ -127,8 +128,9 @@ export const salesCategoriesResponseSchema = z.object({
   currency: z.string(),
   data: z.array(
     z.object({
-      categoryId: z.uuid(),
-      name: z.string(),
+      /** null: products no longer in the catalog, together. */
+      categoryId: z.uuid().nullable(),
+      name: z.string().nullable(),
       quantity: z.int(),
       gross: money,
       /** Percent of the period's gross, one decimal; null when that is zero. */
@@ -145,7 +147,8 @@ export const tablesReportResponseSchema = z.object({
     z.object({
       tableId: z.uuid(),
       locationId: z.uuid(),
-      name: z.string(),
+      /** null: the table was removed since. */
+      name: z.string().nullable(),
       orders: z.int(),
       averageMinutes: z.int(),
     }),
@@ -155,7 +158,7 @@ export const tablesReportResponseSchema = z.object({
     z.object({
       tableId: z.uuid(),
       locationId: z.uuid(),
-      name: z.string(),
+      name: z.string().nullable(),
       openedAt: z.iso.datetime(),
       covers: z.int().nullable(),
     }),
@@ -189,7 +192,16 @@ export const reservationsReportResponseSchema = z.object({
   ),
 });
 
+/** The locations a report tab may show, each with its business day now, and how to format (docs/modules/reports.md). */
+export const reportPlacesResponseSchema = z.object({
+  locale: z.string(),
+  currency: z.string(),
+  asOf: z.iso.datetime(),
+  places: z.array(z.object({ locationId: z.uuid(), name: z.string(), today: z.iso.date() })),
+});
+
 export type ReportQuery = z.infer<typeof reportQuerySchema>;
+export type ReportPlacesResponse = z.infer<typeof reportPlacesResponseSchema>;
 export type SalesFigures = z.infer<typeof salesFiguresSchema>;
 export type SalesCard = z.infer<typeof salesCardSchema>;
 export type SalesSummaryResponse = z.infer<typeof salesSummaryResponseSchema>;

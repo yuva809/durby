@@ -37,6 +37,22 @@ export function isRange(from: string, to: string): boolean {
   return isLocalDate(from) && isLocalDate(to) && from <= to && to < addDays(from, REPORT_MAX_DAYS);
 }
 
+/** What is wrong with a custom period, as a label key; null when the api takes it. */
+export function rangeProblem(
+  from: string,
+  to: string,
+):
+  | 'reports.filters.needFrom'
+  | 'reports.filters.needTo'
+  | 'reports.filters.fromAfterTo'
+  | 'reports.filters.tooLong'
+  | null {
+  if (!isLocalDate(from)) return 'reports.filters.needFrom';
+  if (!isLocalDate(to)) return 'reports.filters.needTo';
+  if (from > to) return 'reports.filters.fromAfterTo';
+  return to < addDays(from, REPORT_MAX_DAYS) ? null : 'reports.filters.tooLong';
+}
+
 /** What the address asks for; null while a custom period is incomplete or not allowed. */
 export function filterFromParams(params: URLSearchParams, today: string): ReportFilter | null {
   const locationId = params.get('location') || null;

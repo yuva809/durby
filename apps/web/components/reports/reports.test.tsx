@@ -26,16 +26,6 @@ const signedIn = (role: SystemRole = 'owner', activeFeatures: string[] = ALL) =>
   });
 };
 
-const location = (locationId: string, name: string, extra: object = {}) => ({
-  id: locationId,
-  name,
-  brandId: id(90),
-  address: null,
-  archivedAt: null,
-  isWarehouseSite: false,
-  ...extra,
-});
-
 const figures = (gross: string, orders = 1) => ({
   gross,
   items: orders,
@@ -65,6 +55,16 @@ const ITEMS = Array.from({ length: 12 }, (_, i) => ({
   quantity: 20 - i,
   gross: `${100 - i}.50`,
 }));
+
+const PLACES = {
+  locale: 'en',
+  currency: 'EUR',
+  asOf: '2026-12-15T13:32:00.000Z',
+  places: [
+    { locationId: HERE, name: 'Mitte', today: '2026-12-15' },
+    { locationId: THERE, name: 'Nord', today: '2026-12-15' },
+  ],
+};
 
 const RESPONSES: Record<string, unknown> = {
   '/api/v1/reports/sales/summary': SUMMARY,
@@ -110,24 +110,15 @@ const RESPONSES: Record<string, unknown> = {
       { min: 7, max: null, bookings: 1, minutes: 120 },
     ],
   },
-  '/api/v1/locations': {
-    data: [
-      location(HERE, 'Mitte'),
-      location(THERE, 'Nord'),
-      location(id(60), 'Depot', { isWarehouseSite: true }),
-    ],
-  },
-  '/api/v1/settings': {
-    data: [
-      { key: 'timezone', value: 'Europe/Berlin', source: 'default', dataBound: false },
-      { key: 'reports.dayStartsAt', value: '04:00', source: 'default', dataBound: false },
-      { key: 'locale', value: 'en', source: 'default', dataBound: false },
-    ],
-  },
+  '/api/v1/reports/sales/places': PLACES,
+  '/api/v1/reports/reservations/places': PLACES,
 };
 
 const requests: URL[] = [];
-const reportRequests = () => requests.filter((u) => u.pathname.startsWith('/api/v1/reports'));
+const reportRequests = () =>
+  requests.filter(
+    (u) => u.pathname.startsWith('/api/v1/reports') && !u.pathname.endsWith('/places'),
+  );
 
 beforeEach(() => {
   resetMocks();
@@ -213,7 +204,7 @@ describe('sales report', () => {
       to: '2026-01-31',
       locationId: THERE,
     });
-    // Warehouse sites are no branch.
+    // The locations the api offers for this tab, nothing guessed here.
     const places = within(screen.getByTestId('report-location')).getAllByRole('option');
     expect(places.map((o) => o.textContent)).toEqual(['All locations', 'Mitte', 'Nord']);
     await userEvent.selectOptions(screen.getByTestId('report-period'), 'today');
@@ -234,13 +225,138 @@ describe('sales report', () => {
     signedIn();
     mockState.store.apiFetch.mockImplementation((input: string) =>
       Promise.resolve(
-        input.includes('/reports/')
+        input.includes('/reports/') && !input.includes('/places')
           ? Response.json({ code: 'reports.location_not_found', message: 'x' }, { status: 404 })
-          : Response.json({ data: [] }),
+          : Response.json(PLACES),
       ),
     );
     render(<SalesReport />);
     expect((await screen.findAllByText('Location not found.')).length).toBeGreaterThan(0);
+  });
+});
+
+describe('reliability', () => {
+  it('offers only the locations the api gives, and a stale one falls back to all', async () => {
+    signedIn('manager');
+    mockState.store.apiFetch.mockImplementation((input: string) => {
+      const url = new URL(input, 'http://web.test');
+      requests.push(url);
+      return Promise.resolve(
+        Response.json(
+          url.pathname.endsWith('/places')
+            ? { ...PLACES, places: [PLACES.places[0]] }
+            : (RESPONSES[url.pathname] ?? { data: [] }),
+        ),
+      );
+    });
+    mockState.search = `location=${THERE}`;
+    render(<SalesReport />);
+    await screen.findByTestId('card-today');
+    // One location: no picker, and the one not offered is not asked for.
+    expect(screen.queryByTestId('report-location')).toBeNull();
+    expect(reportRequests()[0]!.searchParams.get('locationId')).toBeNull();
+  });
+
+  it('takes "today" from the api, so the period follows the business day there', async () => {
+    signedIn();
+    mockState.store.apiFetch.mockImplementation((input: string) => {
+      const url = new URL(input, 'http://web.test');
+      requests.push(url);
+      return Promise.resolve(
+        Response.json(
+          url.pathname.endsWith('/places')
+            ? {
+                ...PLACES,
+                places: [
+                  { ...PLACES.places[0], today: '2026-12-14' },
+                  { ...PLACES.places[1], today: '2026-12-15' },
+                ],
+              }
+            : (RESPONSES[url.pathname] ?? { data: [] }),
+        ),
+      );
+    });
+    mockState.search = `period=today&location=${HERE}`;
+    render(<SalesReport />);
+    await screen.findByTestId('card-today');
+    expect(Object.fromEntries(reportRequests()[0]!.searchParams)).toEqual({
+      from: '2026-12-14',
+      to: '2026-12-14',
+      locationId: HERE,
+    });
+  });
+
+  it('refreshes every figure on request, and says when', async () => {
+    signedIn();
+    render(<SalesReport />);
+    await screen.findByTestId('card-today');
+    expect(screen.getByTestId('report-updated').textContent).toMatch(/^Updated /);
+    const before = reportRequests().length;
+    await userEvent.click(screen.getByTestId('report-refresh'));
+    await screen.findByTestId('card-today');
+    expect(reportRequests().length).toBe(before * 2);
+  });
+
+  it('shows no least-sold list that would repeat the top one', async () => {
+    signedIn();
+    const few = ITEMS.slice(0, 3);
+    mockState.store.apiFetch.mockImplementation((input: string) => {
+      const url = new URL(input, 'http://web.test');
+      return Promise.resolve(
+        Response.json(
+          url.pathname === '/api/v1/reports/sales/items'
+            ? { currency: 'EUR', data: few }
+            : (RESPONSES[url.pathname] ?? { data: [] }),
+        ),
+      );
+    });
+    render(<SalesReport />);
+    expect(await screen.findByTestId('items-all-listed')).toBeTruthy();
+    expect(screen.queryByTestId('table-reports.items.least')).toBeNull();
+  });
+
+  it('names products and tables that are gone instead of dropping them', async () => {
+    signedIn();
+    mockState.store.apiFetch.mockImplementation((input: string) => {
+      const url = new URL(input, 'http://web.test');
+      return Promise.resolve(
+        Response.json(
+          url.pathname === '/api/v1/reports/sales/items'
+            ? { currency: 'EUR', data: [{ ...ITEMS[1], name: null, categoryName: null }] }
+            : (RESPONSES[url.pathname] ?? { data: [] }),
+        ),
+      );
+    });
+    render(<SalesReport />);
+    const top = await screen.findByTestId('table-reports.items.top');
+    expect(within(top).getAllByRole('row')[1]!.textContent).toContain('No longer on the menu');
+  });
+
+  it('says what is wrong with a custom period', async () => {
+    signedIn();
+    for (const [search, text] of [
+      ['period=custom', 'Choose the first day.'],
+      ['period=custom&from=2026-01-01', 'Choose the last day.'],
+      ['period=custom&from=2026-02-01&to=2026-01-01', 'The first day is after the last day.'],
+      ['period=custom&from=2024-01-01&to=2026-01-01', 'Choose at most 366 days.'],
+    ] as const) {
+      mockState.search = search;
+      render(<SalesReport />);
+      expect((await screen.findByTestId('report-period-invalid')).textContent).toBe(text);
+      cleanup();
+    }
+    expect(reportRequests()).toEqual([]);
+  });
+
+  it('starts a custom period from the days shown so far', async () => {
+    signedIn();
+    mockState.search = 'period=last7';
+    render(<SalesReport />);
+    await screen.findByTestId('card-today');
+    await userEvent.selectOptions(screen.getByTestId('report-period'), 'custom');
+    expect(mockState.router.replace).toHaveBeenCalledWith(
+      '/reports?period=custom&from=2026-12-09&to=2026-12-15',
+    );
   });
 });
 

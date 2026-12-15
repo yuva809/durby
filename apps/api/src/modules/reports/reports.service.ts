@@ -1,7 +1,9 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import {
+  businessDay,
   type OverviewResponse,
+  type ReportPlacesResponse,
   type PermissionKey,
   type ReportQuery,
   type ReservationsReportResponse,
@@ -121,6 +123,28 @@ export class ReportsService {
     );
   }
 
+  /** The caller's locations for a report tab, each with its business day now (ADR 0081). */
+  placesFor(
+    key: 'reports.sales.read' | 'reports.reservations.read',
+  ): Promise<ReportPlacesResponse> {
+    const now = this.clock.now();
+    return this.read(
+      key,
+      {},
+      async (places, tx) => ({
+        locale: await this.settings.get('locale', {}, tx),
+        currency: await this.settings.get('currency', {}, tx),
+        asOf: now.toISOString(),
+        places: places.map(({ locationId, name, clock }) => ({
+          locationId,
+          name,
+          today: businessDay(now, clock),
+        })),
+      }),
+      ACTIVE_BRANCHES,
+    );
+  }
+
   summary(query: ReportQuery): Promise<SalesSummaryResponse> {
     const now = this.clock.now();
     return this.read('reports.sales.read', query, async (places, tx) => {
@@ -173,11 +197,14 @@ export class ReportsService {
       );
       return {
         currency: await this.settings.get('currency', {}, tx),
-        data: rows.flatMap((row) => {
+        // A product gone from the catalog keeps its sales, without a name.
+        data: rows.map((row) => {
           const product = products.get(row.productId);
-          return product
-            ? [{ ...row, name: product.name, categoryName: product.categoryName }]
-            : [];
+          return {
+            ...row,
+            name: product?.name ?? null,
+            categoryName: product?.categoryName ?? null,
+          };
         }),
       };
     });
@@ -190,15 +217,19 @@ export class ReportsService {
         rows.map((r) => r.productId),
         asTenantDb(tx),
       );
-      const byCategory = new Map<string, { name: string; quantity: number; gross: Decimal }>();
+      // Products gone from the catalog count together, under no category, so the shares add up.
+      const byCategory = new Map<
+        string | null,
+        { name: string | null; quantity: number; gross: Decimal }
+      >();
       let total = new Decimal(0);
       for (const row of rows) {
         const product = products.get(row.productId);
-        if (!product) continue;
         total = total.plus(row.gross);
-        const sum = byCategory.get(product.categoryId);
-        byCategory.set(product.categoryId, {
-          name: product.categoryName,
+        const id = product?.categoryId ?? null;
+        const sum = byCategory.get(id);
+        byCategory.set(id, {
+          name: product?.categoryName ?? null,
           quantity: (sum?.quantity ?? 0) + row.quantity,
           gross: (sum?.gross ?? new Decimal(0)).plus(row.gross),
         });
@@ -206,7 +237,10 @@ export class ReportsService {
       return {
         currency: await this.settings.get('currency', {}, tx),
         data: [...byCategory]
-          .sort(([, a], [, b]) => b.gross.comparedTo(a.gross) || a.name.localeCompare(b.name))
+          .sort(
+            ([, a], [, b]) =>
+              b.gross.comparedTo(a.gross) || (a.name ?? '').localeCompare(b.name ?? ''),
+          )
           .map(([categoryId, c]) => ({
             categoryId,
             name: c.name,
@@ -243,30 +277,34 @@ export class ReportsService {
       return {
         orders: sum.orders,
         averageMinutes: METRIC['tables.averageMinutes']({ tables: sum }),
+        // A table removed since keeps its times, without a name.
         tables: rows
           .flatMap((row) => {
             const table = named.get(row.tableId);
             const averageMinutes = METRIC['tables.averageMinutes']({
               tables: { orders: row.orders, seconds: row.seconds, open: 0 },
             });
-            return table && averageMinutes !== null
+            return averageMinutes !== null
               ? [
                   {
-                    tableId: table.id,
-                    locationId: table.locationId,
-                    name: table.name,
+                    tableId: row.tableId,
+                    locationId: table?.locationId ?? row.locationId,
+                    name: table?.name ?? null,
                     orders: row.orders,
                     averageMinutes,
                   },
                 ]
               : [];
           })
-          .sort((a, b) => b.averageMinutes - a.averageMinutes || a.name.localeCompare(b.name)),
+          .sort(
+            (a, b) =>
+              b.averageMinutes - a.averageMinutes || (a.name ?? '').localeCompare(b.name ?? ''),
+          ),
         open: open
           .map((o) => ({
             tableId: o.tableId,
             locationId: o.locationId,
-            name: named.get(o.tableId)?.name ?? '',
+            name: named.get(o.tableId)?.name ?? null,
             openedAt: o.openedAt.toISOString(),
             covers: o.covers,
           }))

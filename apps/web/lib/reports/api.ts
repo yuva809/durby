@@ -1,5 +1,6 @@
 import {
   overviewResponseSchema,
+  reportPlacesResponseSchema,
   reservationsReportResponseSchema,
   salesCategoriesResponseSchema,
   salesHoursResponseSchema,
@@ -24,6 +25,10 @@ export function reportQuery({ from, to, locationId }: ReportFilter): string {
   if (locationId) search.set('locationId', locationId);
   return `?${search.toString()}`;
 }
+
+/** The locations a tab may show and their business day now: `sales` for sales and tables. */
+export const loadPlaces = (store: Api, kind: 'sales' | 'reservations') =>
+  read(store, `${BASE}/${kind}/places`, reportPlacesResponseSchema);
 
 export const loadOverview = (store: Api) => read(store, `${BASE}/overview`, overviewResponseSchema);
 
