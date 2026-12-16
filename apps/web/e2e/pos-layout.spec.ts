@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { type APIResponse, expect, type Page, type Route, test } from '@playwright/test';
 import { DOMAINS, signIn, signInOwnerTo } from './support';
 
 /**
@@ -73,6 +73,14 @@ for (const { name, width, height } of SIZES) {
   });
 }
 
+/** The real answer. Chromium resolves *.localhost itself; Node may not, so it asks localhost with the page's Host. */
+async function answerOf(route: Route): Promise<APIResponse> {
+  const url = new URL(route.request().url());
+  const headers = { ...(await route.request().allHeaders()), host: url.host };
+  url.hostname = 'localhost';
+  return route.fetch({ url: url.toString(), headers });
+}
+
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 /** An open order with a paid, an unpaid and a cancelled bill, and a ticket in every state. */
@@ -135,12 +143,12 @@ for (const locale of ['en', 'de']) {
     await signInOwnerTo(page, 'Demo Bistro');
     // Only what the page reads is changed: nothing is stored.
     await page.route(/\/api\/v1\/auth\/refresh(\?|$)/, async (route) => {
-      const response = await route.fetch();
+      const response = await answerOf(route);
       const body = (await response.json()) as { user: object };
       await route.fulfill({ response, json: { ...body, user: { ...body.user, locale } } });
     });
     await page.route(/\/api\/v1\/settings(\?|$)/, async (route) => {
-      const response = await route.fetch();
+      const response = await answerOf(route);
       const body = (await response.json()) as { data: { key: string; value: unknown }[] };
       const values: Record<string, unknown> = { 'pos.payAtTable': true };
       for (const setting of body.data)
@@ -148,7 +156,7 @@ for (const locale of ['en', 'de']) {
       await route.fulfill({ response, json: body });
     });
     await page.route(/\/api\/v1\/pos\/tables\/[^/]+\/order/, async (route) => {
-      const response = await route.fetch();
+      const response = await answerOf(route);
       const body = (await response.json()) as { table: { id: string; locationId: string } };
       const order = orderWithBills(body.table.id, body.table.locationId);
       await route.fulfill({ response, json: { ...body, order } });

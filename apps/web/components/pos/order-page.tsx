@@ -60,6 +60,7 @@ import { printFromDevice } from '../../lib/offline/print-from-device';
 import { deliver, orderQueue, ownerOf } from '../../lib/offline/queue';
 import type { QueuedOrder } from '../../lib/offline/queue-db';
 import { useOrderQueue, useOwnerKey } from '../../lib/offline/use-order-queue';
+import { floorHref } from '../../lib/pos/floor-area';
 import { stayWithin } from '../../lib/pos/stay';
 import { loadTillMenu, loadTillPrices } from '../../lib/pos/till-menu';
 import {
@@ -1243,7 +1244,11 @@ function OrderHeader({
       {/* The title keeps at least 20rem (or the whole row): the actions wrap below it instead of squeezing it. */}
       <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-3 sm:gap-4">
         <Button asChild variant="outline" size="icon" className="rounded-full">
-          <Link href="/service" onClick={stayWithin('/service')} aria-label={t('pos.order.back')}>
+          <Link
+            href={floorHref(table.area)}
+            onClick={stayWithin(floorHref(table.area))}
+            aria-label={t('pos.order.back')}
+          >
             <ArrowLeft aria-hidden />
           </Link>
         </Button>

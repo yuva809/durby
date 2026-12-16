@@ -12,9 +12,12 @@ import {
   useState,
 } from 'react';
 import {
+  closeFrame,
+  closeView,
   fitView,
   isFit,
   maxScale,
+  overflowsDown,
   panBy,
   pinch,
   PLAN_TAP_SLOP,
@@ -42,6 +45,8 @@ interface State {
   view: PlanView;
   /** A button or double tap: eased, unless the person asked for less motion. Fingers move it directly. */
   animate: boolean;
+  /** Nobody moved the plan yet: a viewport that changes size starts over. */
+  untouched: boolean;
 }
 
 interface Gesture {
@@ -60,18 +65,32 @@ interface Gesture {
  * plan; the viewport is at most 70 % of the window, so the page above and below still scrolls. A pointer that moved more
  * than 8 px is a drag: the click after it doesn't open a table. Pointers are captured only once a drag starts, so a tap
  * stays a plain click on the table's link, without waiting for a second tap.
+ *
+ * `close` (phones, amended 2026-12-16): starts zoomed in so the smallest table shows its details, in what is left of the
+ * screen. While the plan's height is all in view one finger still scrolls the page up and down, and moves the plan
+ * sideways.
  */
-export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[]) {
+export function usePanZoom(
+  room: FloorPlanRoom,
+  tables: readonly FloorPlanBox[],
+  { close = false }: { close?: boolean } = {},
+) {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
-  const [state, setState] = useState<State>({ frame: null, view: fitView0, animate: false });
+  const [state, setState] = useState<State>({
+    frame: null,
+    view: fitView0,
+    animate: false,
+    untouched: true,
+  });
   const { frame, view } = state;
   const max = useMemo(() => (frame ? maxScale(frame, tables) : 1), [frame, tables]);
+  const pageScrolls = isFit(view) || (close && frame !== null && !overflowsDown(frame, view));
 
   // The listeners below outlive renders: they read the newest values here.
-  const latest = useRef({ frame, view, max });
+  const latest = useRef({ frame, view, max, pageScrolls });
   useLayoutEffect(() => {
-    latest.current = { frame, view, max };
-  }, [frame, view, max]);
+    latest.current = { frame, view, max, pageScrolls };
+  }, [frame, view, max, pageScrolls]);
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<Gesture | null>(null);
   const moved = useRef(false);
@@ -80,7 +99,7 @@ export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[])
   const byPointer = useRef(false);
 
   const set = useCallback((next: (s: State) => PlanView, animate: boolean) => {
-    setState((s) => (s.frame ? { ...s, view: next(s), animate } : s));
+    setState((s) => (s.frame ? { ...s, view: next(s), animate, untouched: false } : s));
   }, []);
 
   // Measure the viewport and follow its size: a phone that turns or a window that is resized. At fit it stays at fit,
@@ -88,14 +107,19 @@ export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[])
   useEffect(() => {
     if (!element) return;
     const measure = () => {
-      const next = planFrame(room, element.getBoundingClientRect().width, window.innerHeight);
+      const box = element.getBoundingClientRect();
+      const next = close
+        ? closeFrame(room, tables, box.width, window.innerHeight, box.top + window.scrollY)
+        : planFrame(room, box.width, window.innerHeight);
       setState((s) => {
         if (!next) return s.frame ? { ...s, frame: null } : s;
         if (s.frame && sameFrame(s.frame, next)) return s;
         const nextMax = maxScale(next, tables);
+        const start = close ? closeView(next, tables, nextMax) : fitView(next);
         return {
+          ...s,
           frame: next,
-          view: s.frame ? refit(s.view, s.frame, next, nextMax) : fitView(next),
+          view: s.frame && !s.untouched ? refit(s.view, s.frame, next, nextMax) : start,
           animate: false,
         };
       });
@@ -109,7 +133,7 @@ export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[])
       window.removeEventListener('resize', measure);
       observer?.disconnect();
     };
-  }, [element, room, tables]);
+  }, [element, room, tables, close]);
 
   // Listeners that must be able to cancel the browser's own handling, which React's props can't.
   useEffect(() => {
@@ -118,8 +142,8 @@ export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[])
       if (event.touches.length >= 2 && event.cancelable) event.preventDefault();
     };
     const touchMove = (event: TouchEvent) => {
-      const zoomed = !isFit(latest.current.view);
-      if ((event.touches.length >= 2 || zoomed) && event.cancelable) event.preventDefault();
+      const taken = !latest.current.pageScrolls;
+      if ((event.touches.length >= 2 || taken) && event.cancelable) event.preventDefault();
     };
     // Safari's own pinch would zoom the whole page.
     const gestureStart = (event: Event) => event.preventDefault();
@@ -268,7 +292,7 @@ export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[])
     max,
     animate: state.animate,
     /** At fit one finger scrolls the page; zoomed in it moves the plan. */
-    touchAction: isFit(view) ? 'pan-y' : 'none',
+    touchAction: pageScrolls ? 'pan-y' : 'none',
     handlers: {
       onPointerDown,
       onPointerMove,
@@ -280,6 +304,13 @@ export function usePanZoom(room: FloorPlanRoom, tables: readonly FloorPlanBox[])
     zoomIn: () => zoomBy(PLAN_ZOOM_STEP),
     zoomOut: () => zoomBy(1 / PLAN_ZOOM_STEP),
     fit: () => set(({ frame: f }) => fitView(f!), true),
+    /** Back to how a close-up started. */
+    closeUp: () => {
+      const start = frame && closeView(frame, tables, max);
+      // Few tables start at fit: one step in, as a zoom button.
+      if (!start || isFit(start)) zoomBy(PLAN_ZOOM_STEP);
+      else set(() => start, true);
+    },
     /** A table reached with the keyboard comes into view; one tapped stays where the finger is. */
     show: (box: FloorPlanBox) => {
       if (byPointer.current) return;

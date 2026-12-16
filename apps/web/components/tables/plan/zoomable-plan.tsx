@@ -10,6 +10,7 @@ import { Maximize, Minus, Plus } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useMemo } from 'react';
 import { useT } from '../../../app/labels-provider';
 import {
+  cropToTables,
   isFit,
   PLAN_TAP_MIN,
   pixelsPerUnit,
@@ -35,13 +36,17 @@ export interface PlanTableView {
  * Service draws every plan through it. The room starts whole (fit). Each table is a tap target of at least 44 px, cut
  * back where it would reach a neighbour; what is drawn keeps its size. The plan is laid out at the zoomed size rather
  * than scaled with a transform, so text stays at its size and the level of detail follows what is on screen.
+ *
+ * `close` (Service on phones, amended 2026-12-16): only the part of the room with tables, zoomed in from the start, with
+ * one button that switches between all tables and the close-up.
  */
 export function ZoomablePlan({
-  layout,
+  layout: published,
   label,
   testId,
   drawn,
   renderTable,
+  close = false,
 }: {
   layout: FloorPlanLayout;
   label: string;
@@ -50,8 +55,13 @@ export function ZoomablePlan({
   drawn: (table: FloorPlanTable) => boolean;
   /** What each drawn table shows. */
   renderTable: (table: FloorPlanTable, view: PlanTableView) => ReactNode;
+  close?: boolean;
 }) {
   const t = useT();
+  const layout = useMemo(
+    () => (close ? cropToTables(published, published.tables.filter(drawn)) : published),
+    [close, published, drawn],
+  );
   const {
     setViewport,
     frame,
@@ -63,8 +73,9 @@ export function ZoomablePlan({
     zoomIn,
     zoomOut,
     fit,
+    closeUp,
     show,
-  } = usePanZoom(layout.room, layout.tables);
+  } = usePanZoom(layout.room, layout.tables, { close });
   const pixels = frame ? pixelsPerUnit(frame, view) : null;
   // Before the viewport is measured (and in tests without layout) the targets are the drawn tables.
   const minimum = pixels ? PLAN_TAP_MIN / pixels : 0;
@@ -128,7 +139,23 @@ export function ZoomablePlan({
             );
           })}
         </PlanSurface>
-        {frame && (
+        {frame && close && (
+          <div
+            data-plan-control
+            className="absolute right-2 bottom-2 rounded-lg border border-border bg-card/90 shadow-sm"
+          >
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t(isFit(view) ? 'pos.plan.zoom.in' : 'pos.plan.zoom.all')}
+              title={t(isFit(view) ? 'pos.plan.zoom.in' : 'pos.plan.zoom.all')}
+              onClick={isFit(view) ? closeUp : fit}
+            >
+              {isFit(view) ? <Plus aria-hidden /> : <Maximize aria-hidden />}
+            </Button>
+          </div>
+        )}
+        {frame && !close && (
           <div
             data-plan-control
             className="absolute right-2 bottom-2 flex flex-col gap-1 rounded-lg border border-border bg-card/90 p-1 shadow-sm"
@@ -166,9 +193,11 @@ export function ZoomablePlan({
           </div>
         )}
       </div>
-      <p className="hidden text-xs text-muted-foreground pointer-coarse:block">
-        {t('pos.plan.zoom.hint')}
-      </p>
+      {!close && (
+        <p className="hidden text-xs text-muted-foreground pointer-coarse:block">
+          {t('pos.plan.zoom.hint')}
+        </p>
+      )}
     </div>
   );
 }

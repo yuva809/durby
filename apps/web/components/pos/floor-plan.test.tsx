@@ -305,6 +305,46 @@ describe('zooming the floor plan on Service', () => {
     expect(percent(shape.left)).toBeCloseTo(((100 - (140 - half)) / width) * 100);
   });
 
+  it('on a phone: one area close up, open tables filled, one button for all tables', async () => {
+    signedIn();
+    screenWidth(390);
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    // Only the area in view is listed: G1 and G2 are on the terrace.
+    expect(names('floor-table')).toEqual(['T3']);
+    // T1 and T2, 80 units each, 20 apart: cropped to them, they are already as large as the strongest zoom allows.
+    expect(table('T1').dataset.detail).toBe('full');
+    expect(within(table('T1')).queryByTestId('table-chairs')).toBeNull();
+    const body = (name: string) => within(table(name)).getByTestId('table-body').style;
+    expect(body('T1').backgroundColor).toContain('color-mix');
+    expect(body('T2').backgroundColor).toBe('var(--card)');
+    expect(screen.queryByRole('button', { name: 'Zoom out' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(viewport().dataset.scale).toBe('1.50');
+    await userEvent.click(screen.getByRole('button', { name: 'Show all tables' }));
+    expect(viewport().dataset.scale).toBe('1.00');
+
+    // Food ready in the room still shows while the terrace is in view.
+    await userEvent.click(screen.getByRole('button', { name: 'Terrace' }));
+    expect(names('floor-table')).toEqual(['G1', 'G2']);
+    expect(screen.queryByTestId('floor-plan')).toBeNull();
+    expect(screen.getByTestId('area-ready').textContent).toContain('Ready to serve: 2');
+  });
+
+  it('on a phone: opens the area in the address, or the first one when it is gone', async () => {
+    signedIn();
+    screenWidth(390);
+    mockState.search = 'area=Terrace';
+    render(<FloorPage />);
+    await screen.findAllByTestId('floor-table');
+    expect(names('floor-table')).toEqual(['G1', 'G2']);
+    cleanup();
+    mockState.search = 'area=Cellar';
+    render(<FloorPage />);
+    await screen.findByTestId('floor-plan');
+    expect(names('floor-plan-table')).toEqual(['T1', 'T2']);
+  });
+
   it('draws tablets through the same zoomable plan', async () => {
     signedIn();
     size = { width: 1000, height: 800 };
