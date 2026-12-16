@@ -25,8 +25,15 @@ function copiedStyles(element: Element): string[] {
 const CLONE_CSS =
   `#${HOLDER_ID},#${HOLDER_ID} *{color:black!important;border-color:black!important;` +
   'background:transparent!important;box-shadow:none!important;min-width:0;overflow-wrap:anywhere}' +
-  `#${HOLDER_ID}{background:white!important;position:fixed;left:0;top:0;z-index:-1;` +
+  `#${HOLDER_ID}{background:white!important;` +
   'box-sizing:border-box;padding:0;margin:0;pointer-events:none}';
+
+/**
+ * A box of no size that clips the clone: laid out, so it can be measured and drawn, but never seen. The hiding sits on
+ * this box and not on the holder, whose own styles the converter copies into the picture.
+ */
+const HIDING_BOX_CSS =
+  'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none';
 
 /** Waits for images by their load event, at most 3 s (not `decode()`: it stalls while the screen is off). */
 function imagesLoaded(holder: HTMLElement): Promise<unknown> {
@@ -75,11 +82,14 @@ export async function renderBillImage(bill: HTMLElement, widthDots: number): Pro
   style.textContent = CLONE_CSS;
   const holder = document.createElement('div');
   holder.id = HOLDER_ID;
-  holder.setAttribute('aria-hidden', 'true');
   holder.style.width = `${geo.cssWidth}px`;
   holder.append(bill.cloneNode(true));
+  const box = document.createElement('div');
+  box.setAttribute('aria-hidden', 'true');
+  box.style.cssText = HIDING_BOX_CSS;
+  box.append(holder);
   document.head.append(style);
-  document.body.append(holder);
+  document.body.append(box);
   try {
     await imagesLoaded(holder);
     // Room for the picture to wrap a line more than the screen did; the blank end is cut below.
@@ -106,7 +116,7 @@ export async function renderBillImage(bill: HTMLElement, widthDots: number): Pro
     const bits = packBits(pixels, fit.width, height, logoRects(holder, geo.pixelRatio));
     return { width: fit.width, height, data: toBase64(bits) };
   } finally {
-    holder.remove();
+    box.remove();
     style.remove();
   }
 }
