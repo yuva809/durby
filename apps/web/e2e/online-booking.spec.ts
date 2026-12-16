@@ -78,7 +78,7 @@ test('the booking button on a restaurant’s own website opens the page in an ov
   });
   await frame.getByLabel('Date').fill(day);
   await frame.getByRole('region', { name: 'Times' }).getByRole('button').nth(1).click();
-  await frame.getByLabel('Name').fill('Grace Hopper');
+  await frame.getByLabel('Name').fill(parties.guest('Grace Hopper'));
   await frame.getByLabel('Email').fill('grace@example.test');
   await frame.getByRole('button', { name: /Book table|Send request/ }).click();
   await expect(frame.getByRole('heading', { name: /booked|received|sent/ })).toBeVisible();
