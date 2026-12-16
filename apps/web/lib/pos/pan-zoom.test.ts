@@ -2,10 +2,16 @@ import { type FloorPlanBox, rotatedBounds } from '@durby/shared';
 import { describe, expect, it } from 'vitest';
 import {
   clampView,
+  closeFrame,
+  closeView,
+  cropToTables,
   fitView,
   isFit,
   maxScale,
+  overflowsDown,
   panBy,
+  PLAN_BOTTOM_SPACE,
+  PLAN_CROP_MARGIN,
   PLAN_DETAIL_MIN,
   PLAN_MAX_MAX_SCALE,
   PLAN_MIN_MAX_SCALE,
@@ -340,5 +346,88 @@ describe('at an angle (Feature C)', () => {
     const table = t('a', 90, 50, 20, 60, 45);
     expect(reveal(zoomed, f, table, 6)).toBe(zoomed);
     expect(reveal(zoomed, f, rotatedBounds(table), 6).x).toBeGreaterThan(zoomed.x);
+  });
+});
+
+describe('close up on the tables (phones)', () => {
+  const at = (key: string, x: number, y: number, extra: object = {}) => ({
+    key,
+    x,
+    y,
+    width: 80,
+    height: 80,
+    tableId: null,
+    create: null,
+    ...extra,
+  });
+  const piece = (key: string, x: number, y: number) => ({
+    key,
+    kind: 'bar' as const,
+    x,
+    y,
+    width: 50,
+    height: 50,
+  });
+  const layout = {
+    room: { width: 1000, height: 1000 },
+    tables: [at('a', 400, 300), at('b', 700, 500), at('gone', 0, 900)],
+    pieces: [piece('near', 500, 400), piece('far', 0, 0)],
+  };
+  const drawn = layout.tables.slice(0, 2);
+
+  it('crops the room to the drawn tables with a margin, and leaves out pieces beyond it', () => {
+    const close = cropToTables(layout, drawn);
+    const m = PLAN_CROP_MARGIN;
+    expect(close.room).toEqual({ width: 380 + 2 * m, height: 280 + 2 * m });
+    expect(close.tables.map((t) => [t.key, t.x, t.y])).toEqual([
+      ['a', m, m],
+      ['b', 300 + m, 200 + m],
+    ]);
+    expect(close.pieces.map((p) => [p.key, p.x, p.y])).toEqual([['near', 100 + m, 100 + m]]);
+  });
+
+  it('crops to a turned table as it is drawn, and keeps a room without tables', () => {
+    const turned = [at('a', 400, 300, { width: 200, rotation: 90 })];
+    expect(cropToTables({ ...layout, tables: turned }, turned).room).toEqual({
+      width: expect.closeTo(80 + 2 * PLAN_CROP_MARGIN) as number,
+      height: expect.closeTo(200 + 2 * PLAN_CROP_MARGIN) as number,
+    });
+    expect(cropToTables(layout, [])).toBe(layout);
+  });
+
+  it('starts in the top left corner with the smallest table large enough for its details', () => {
+    const room = { width: 1000, height: 400 };
+    const tables = [at('a', 30, 30), at('b', 890, 290, { width: 60, height: 60 })];
+    const f = closeFrame(room, tables, 360, 800, 250)!;
+    const v = closeView(f, tables, maxScale(f, tables));
+    expect(60 * pixelsPerUnit(f, v)).toBeCloseTo(PLAN_DETAIL_MIN, 3);
+    expect(tableDetail(tables[1]!, pixelsPerUnit(f, v))).toBe('full');
+    expect([v.x, v.y]).toEqual([0, 0]);
+    // All of its height is in view: the page scrolls up and down, the plan only sideways.
+    expect(f.height).toBeCloseTo(400 * pixelsPerUnit(f, v), 3);
+    expect(overflowsDown(f, v)).toBe(false);
+    expect(room.width * pixelsPerUnit(f, v)).toBeGreaterThan(f.width);
+  });
+
+  it('takes the height left on the screen at most, between 40 and 70 % of the window', () => {
+    const room = { width: 1000, height: 3000 };
+    const tables = [at('a', 30, 30)];
+    const height = (top: number) => closeFrame(room, tables, 360, 800, top)!.height;
+    expect(height(300)).toBe(800 - 300 - PLAN_BOTTOM_SPACE);
+    expect(height(0)).toBeCloseTo(560);
+    expect(height(700)).toBeCloseTo(320);
+    const f = closeFrame(room, tables, 360, 800, 300)!;
+    expect(overflowsDown(f, closeView(f, tables, maxScale(f, tables)))).toBe(true);
+    expect(closeFrame(room, tables, 0, 800, 0)).toBeNull();
+  });
+
+  it('never blows a few tables up beyond the strongest zoom', () => {
+    const room = { width: 140, height: 140 };
+    const tables = [at('a', 30, 30)];
+    const f = closeFrame(room, tables, 360, 800, 250)!;
+    expect(80 * f.unit).toBeCloseTo(96);
+    const v = closeView(f, tables, maxScale(f, tables));
+    expect(isFit(v)).toBe(true);
+    expect(v.x).toBeCloseTo((360 - 140 * f.unit) / 2);
   });
 });

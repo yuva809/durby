@@ -102,6 +102,7 @@ export function TableShapeBox({
   className,
   labelClassName,
   look,
+  tone = 'soft',
   fill,
   children,
 }: {
@@ -112,11 +113,16 @@ export function TableShapeBox({
   /** The upright label. */
   labelClassName?: string;
   look?: TableLook;
+  /** Its own colour as a light fill, only as an outline, or filled solid (a deeper shade, so the label stays readable). */
+  tone?: 'soft' | 'outline' | 'solid';
   /** Drawn on the table, turning with it (a pattern). */
   fill?: ReactNode;
   children: ReactNode;
 }) {
-  const { stroke, fill: background } = tableColors(color);
+  const { stroke, fill: soft } = tableColors(color);
+  const deep = `color-mix(in srgb, ${stroke} 70%, var(--foreground))`;
+  const border = tone === 'solid' ? deep : stroke;
+  const background = { soft, outline: 'var(--card)', solid: deep }[tone];
   const rotation = look ? rotationOf(look) : 0;
   const turn = rotation === 0 || look?.turned ? undefined : `rotate(${rotation}deg)`;
   const back = rotation !== 0 && look?.turned ? `rotate(${-rotation}deg)` : undefined;
@@ -141,7 +147,7 @@ export function TableShapeBox({
           shape === 'round' ? 'rounded-[50%]' : 'rounded-lg',
           className,
         )}
-        style={{ borderColor: stroke, backgroundColor: background, transform: turn }}
+        style={{ borderColor: border, backgroundColor: background, transform: turn }}
       >
         {fill}
       </span>
@@ -149,7 +155,8 @@ export function TableShapeBox({
         data-testid="table-label"
         className={cn(
           // Long text spills over a small table rather than being cut.
-          'absolute flex flex-col items-center justify-center text-center leading-tight whitespace-nowrap text-foreground',
+          'absolute flex flex-col items-center justify-center text-center leading-tight whitespace-nowrap',
+          tone === 'solid' ? 'text-card' : 'text-foreground',
           labelClassName,
         )}
         style={
