@@ -9,6 +9,7 @@ import { ProfitReport } from './profit-report';
 import { ReservationsReport } from './reservations-report';
 import { SalesReport } from './sales-report';
 import { TablesReport } from './tables-report';
+import { TipsReport } from './tips-report';
 
 vi.mock('../../app/providers', async () => (await import('../../test/mocks')).providersMock());
 vi.mock('../../app/labels-provider', async () => (await import('../../test/mocks')).labelsMock());
@@ -114,6 +115,16 @@ const RESPONSES: Record<string, unknown> = {
   '/api/v1/reports/sales/places': PLACES,
   '/api/v1/reports/reservations/places': PLACES,
   '/api/v1/reports/profit/places': PLACES,
+  '/api/v1/reports/tips/places': PLACES,
+  '/api/v1/reports/tips': {
+    currency: 'EUR',
+    totals: { total: '5.50', cash: '3.50', card: '2.00', count: 3 },
+    people: [
+      { userId: id(70), name: 'Ana', total: '4.50', cash: '2.50', card: '2.00', count: 2 },
+      { userId: id(71), name: null, total: '1.00', cash: '1.00', card: '0.00', count: 1 },
+    ],
+    days: [{ day: '2026-12-14', total: '5.50', cash: '3.50', card: '2.00', count: 3 }],
+  },
   '/api/v1/reports/profit': {
     currency: 'EUR',
     targetCostPercent: 30,
@@ -516,5 +527,62 @@ describe('profit report (ADR 0107)', () => {
     render(<SalesReport />);
     await screen.findByTestId('report-tables');
     expect(screen.queryByTestId('report-profit')).toBeNull();
+  });
+});
+
+describe('tip report (ADR 0108)', () => {
+  const open = () => {
+    mockState.pathname = '/reports/tips';
+    render(<TipsReport />);
+  };
+
+  it('shows tips per person and day, cash and card apart', async () => {
+    signedIn('manager');
+    open();
+    expect((await screen.findByTestId('figure-tips.total')).textContent).toContain('5.50');
+    expect(screen.getByTestId('figure-tips.card').textContent).toContain('2.00');
+    const people = within(screen.getByTestId('table-reports.tips.people')).getAllByRole('row');
+    expect(people).toHaveLength(3);
+    expect(people[1]!.textContent).toContain('Ana');
+    expect(people[2]!.textContent).toContain('Former or unnamed member');
+    const days = within(screen.getByTestId('table-reports.tips.days')).getAllByRole('row');
+    expect(days).toHaveLength(2);
+    expect(requests.some((u) => u.pathname === '/api/v1/reports/tips/places')).toBe(true);
+  });
+
+  it('says so when there were no tips', async () => {
+    signedIn();
+    const impl = mockState.store.apiFetch.getMockImplementation()!;
+    mockState.store.apiFetch.mockImplementation((input: string) =>
+      input.startsWith('/api/v1/reports/tips?')
+        ? Promise.resolve(
+            Response.json({
+              currency: 'EUR',
+              totals: { total: '0.00', cash: '0.00', card: '0.00', count: 0 },
+              people: [],
+              days: [],
+            }),
+          )
+        : impl(input),
+    );
+    open();
+    const people = await screen.findByTestId('table-reports.tips.people');
+    expect(people.textContent).toContain('Nothing in this period.');
+  });
+
+  it('is a tab only with the tips permission', async () => {
+    signedIn();
+    render(<SalesReport />);
+    expect(await screen.findByTestId('report-tips')).toBeTruthy();
+    cleanup();
+    mockState.session = sessionFixture({
+      activeFeatures: ALL,
+      activePermissions: [...systemRolePermissions('owner')].filter(
+        (k) => k !== 'reports.tips.read',
+      ),
+    });
+    render(<SalesReport />);
+    await screen.findByTestId('report-tables');
+    expect(screen.queryByTestId('report-tips')).toBeNull();
   });
 });

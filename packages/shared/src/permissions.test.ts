@@ -149,6 +149,7 @@ describe('system roles', () => {
       'reports.profit.read',
       'reports.reservations.read',
       'reports.sales.read',
+      'reports.tips.read',
       'reservations.bookings.create',
       'reservations.bookings.delete',
       'reservations.bookings.edit',

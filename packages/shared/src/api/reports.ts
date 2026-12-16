@@ -229,6 +229,25 @@ export const profitReportResponseSchema = z.object({
   ),
 });
 
+/** Tips (ADR 0108): paid on top of the bill, not revenue. A cancelled payment takes its tip back. */
+const tipFiguresSchema = z.object({
+  total: money,
+  /** cash + card = total. */
+  cash: money,
+  card: money,
+  /** Payments with a tip minus cancelled ones; negative when more were cancelled than taken. */
+  count: z.int(),
+});
+
+export const tipsReportResponseSchema = z.object({
+  currency: z.string(),
+  totals: tipFiguresSchema,
+  /** Who took the payments, most tips first. `name` null: no longer a member, or a member without a name. */
+  people: z.array(tipFiguresSchema.extend({ userId: z.uuid(), name: z.string().nullable() })),
+  /** Business days with a tip or a cancelled one, oldest first. */
+  days: z.array(tipFiguresSchema.extend({ day: z.iso.date() })),
+});
+
 /** The locations a report tab may show, each with its business day now, and how to format (docs/modules/reports.md). */
 export const reportPlacesResponseSchema = z.object({
   locale: z.string(),
@@ -249,6 +268,7 @@ export type SalesCategoriesResponse = z.infer<typeof salesCategoriesResponseSche
 export type TablesReportResponse = z.infer<typeof tablesReportResponseSchema>;
 export type ReservationsReportResponse = z.infer<typeof reservationsReportResponseSchema>;
 export type ProfitReportResponse = z.infer<typeof profitReportResponseSchema>;
+export type TipsReportResponse = z.infer<typeof tipsReportResponseSchema>;
 
 export const REPORTS_ERROR_CODES = ['reports.location_not_found'] as const;
 export type ReportsErrorCode = (typeof REPORTS_ERROR_CODES)[number];

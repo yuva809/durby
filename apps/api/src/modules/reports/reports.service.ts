@@ -14,12 +14,13 @@ import {
   type SalesItemsResponse,
   type SalesSummaryResponse,
   type TablesReportResponse,
+  type TipsReportResponse,
   TURN_TIME_BANDS,
 } from '@durby/shared';
 import { Clock } from '../../platform/auth';
 import { SettingsService } from '../../platform/config/settings';
 import { ApiError } from '../../platform/http';
-import { AccessService } from '../../platform/rbac';
+import { AccessService, MemberNames } from '../../platform/rbac';
 import {
   asTenantDb,
   TENANT_PRISMA,
@@ -27,6 +28,7 @@ import {
   type TenantTransactionClient,
 } from '../../platform/tenancy';
 import { CatalogLookup } from '../catalog';
+import { type ReceiptTip, TipReader } from '../fiscal';
 import { ConsumptionCostReader } from '../inventory';
 import { PosFloorReader } from '../pos';
 import { DayFigures } from './day-figures';
@@ -40,6 +42,7 @@ import {
   type ProfitSums,
   salesFigures,
   type SalesSums,
+  type TipSums,
 } from './metrics';
 import { type CardSpans, cardSpans, daysSpan, lastDay, type Span } from './periods';
 import { ACTIVE_BRANCHES, type Place, ReportPlaces } from './places';
@@ -64,6 +67,8 @@ export class ReportsService {
     private readonly places: ReportPlaces,
     private readonly days: DayFigures,
     private readonly costs: ConsumptionCostReader,
+    private readonly tipReader: TipReader,
+    private readonly members: MemberNames,
   ) {}
 
   /** The home page (ADR 0082): active locations now, and yesterday against their normal day. */
@@ -129,7 +134,11 @@ export class ReportsService {
 
   /** The caller's locations for a report tab, each with its business day now (ADR 0081). */
   placesFor(
-    key: 'reports.sales.read' | 'reports.reservations.read' | 'reports.profit.read',
+    key:
+      | 'reports.sales.read'
+      | 'reports.reservations.read'
+      | 'reports.profit.read'
+      | 'reports.tips.read',
   ): Promise<ReportPlacesResponse> {
     const now = this.clock.now();
     return this.read(
@@ -414,6 +423,40 @@ export class ReportsService {
     });
   }
 
+  /** Tips per person who took the payment and per business day of their location (ADR 0108). */
+  tips(query: ReportQuery): Promise<TipsReportResponse> {
+    return this.read('reports.tips.read', query, async (places, tx) => {
+      const totals = new TipSum();
+      const people = new Map<string, TipSum>();
+      const days = new Map<string, TipSum>();
+      // One query per location, so each tip is put on its own location's business day.
+      for (const place of places) {
+        const spans = spansOf([place], periodOf(query));
+        for (const tip of await this.tipReader.tips(spans, asTenantDb(tx))) {
+          totals.add(tip);
+          sumOf(people, tip.userId).add(tip);
+          sumOf(days, businessDay(tip.at, place.clock)).add(tip);
+        }
+      }
+      const names = await this.members.forUsers(asTenantDb(tx), [...people.keys()]);
+      return {
+        currency: await this.settings.get('currency', {}, tx),
+        totals: totals.figures(),
+        people: [...people]
+          .map(([userId, sum]) => ({ userId, name: names.get(userId) ?? null, ...sum.figures() }))
+          .sort(
+            (a, b) =>
+              new Decimal(b.total).comparedTo(a.total) ||
+              (a.name ?? '').localeCompare(b.name ?? '') ||
+              a.userId.localeCompare(b.userId),
+          ),
+        days: [...days]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([day, sum]) => ({ day, ...sum.figures() })),
+      };
+    });
+  }
+
   /** Sums over all places, each over its own span. */
   private async total(places: Place[], span: (place: Place) => Span, tx: TenantTransactionClient) {
     return addSales((await this.facts.sales(spansOf(places, span), tx)).values());
@@ -472,6 +515,34 @@ class ProfitSum implements ProfitSums {
       costPercent: METRIC['profit.costPercent'](sums),
     };
   }
+}
+
+/** Tips by method; a storno takes its tip and its payment off. */
+class TipSum implements TipSums {
+  cash = new Decimal(0);
+  card = new Decimal(0);
+  count = 0;
+
+  add({ method, tip }: ReceiptTip): void {
+    this[method] = this[method].plus(tip);
+    this.count += tip.startsWith('-') ? -1 : 1;
+  }
+
+  figures() {
+    const sums = { tips: this };
+    return {
+      total: METRIC['tips.total'](sums),
+      cash: METRIC['tips.cash'](sums),
+      card: METRIC['tips.card'](sums),
+      count: METRIC['tips.count'](sums),
+    };
+  }
+}
+
+function sumOf(sums: Map<string, TipSum>, key: string): TipSum {
+  const sum = sums.get(key) ?? new TipSum();
+  sums.set(key, sum);
+  return sum;
 }
 
 const periodOf =

@@ -11,6 +11,7 @@ import {
   type SalesItemsResponse,
   type SalesSummaryResponse,
   type TablesReportResponse,
+  type TipsReportResponse,
 } from '@durby/shared';
 import { RequireFeature } from '../../platform/config/entitlements';
 import { ZodQuery } from '../../platform/http';
@@ -62,6 +63,22 @@ export class ReportsController {
     @Query(new ZodQuery(reportQuerySchema)) query: ReportQuery,
   ): Promise<ProfitReportResponse> {
     return this.reports.profit(query);
+  }
+
+  /** The locations and business days of the tips tab (ADR 0108). */
+  @RequireFeature('pos')
+  @RequirePermission('reports.tips.read')
+  @Get('tips/places')
+  tipPlaces(): Promise<ReportPlacesResponse> {
+    return this.reports.placesFor('reports.tips.read');
+  }
+
+  /** Tips per person who took the payment and per business day (ADR 0108). */
+  @RequireFeature('pos')
+  @RequirePermission('reports.tips.read')
+  @Get('tips')
+  tips(@Query(new ZodQuery(reportQuerySchema)) query: ReportQuery): Promise<TipsReportResponse> {
+    return this.reports.tips(query);
   }
 
   @RequireFeature('pos')
