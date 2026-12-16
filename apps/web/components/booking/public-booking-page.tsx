@@ -38,7 +38,11 @@ export function localDate(at: Date, timeZone: string): string {
  * request (R2.3b). Afterwards the manage link (`/b/manage#<token>`), the same as in the email. Labels in the
  * restaurant's language (defaults only, like the QR menu); the guest may switch.
  */
-export function PublicBookingPage({ slug }: { slug: string }) {
+/**
+ * `embed`: inside the overlay frame of a restaurant's website (`/embed.js`, R2.6b). The done screen then offers Close
+ * (tells the overlay to close) and opens the manage link in a tab of its own.
+ */
+export function PublicBookingPage({ slug, embed = false }: { slug: string; embed?: boolean }) {
   const [page, setPage] = useState<PageInfo | null>(null);
   const [failed, setFailed] = useState<ApiErrorCode | 'unknown' | null>(null);
 
@@ -66,10 +70,10 @@ export function PublicBookingPage({ slug }: { slug: string }) {
     );
   }
   if (!page) return <main className="min-h-dvh bg-background" aria-busy="true" />;
-  return <Booking slug={slug} page={page} />;
+  return <Booking slug={slug} page={page} embed={embed} />;
 }
 
-function Booking({ slug, page }: { slug: string; page: PageInfo }) {
+function Booking({ slug, page, embed }: { slug: string; page: PageInfo; embed: boolean }) {
   const [locale, setLocale] = useState<Locale>(
     isLocale(page.locale) ? page.locale : DEFAULT_LOCALE,
   );
@@ -147,7 +151,7 @@ function Booking({ slug, page }: { slug: string; page: PageInfo }) {
     setPicked({ start, kind, hold: r.data });
   }
 
-  if (done) return <Done booking={done} t={t} when={when} locale={locale} />;
+  if (done) return <Done booking={done} t={t} when={when} locale={locale} embed={embed} />;
 
   return (
     <main className="min-h-dvh bg-background text-foreground" lang={locale}>
@@ -491,11 +495,13 @@ function Done({
   t,
   when,
   locale,
+  embed,
 }: {
   booking: PublicBooking;
   t: Translate;
   when: (iso: string, style?: 'time' | 'full') => string;
   locale: Locale;
+  embed: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -532,9 +538,22 @@ function Done({
       </p>
       {extra && <p>{extra}</p>}
       <p className="text-sm">{t('reservations.public.emailOnItsWay')}</p>
-      <a href={manageHref(booking.manageToken)} className="text-primary underline">
+      <a
+        href={manageHref(booking.manageToken)}
+        className="text-primary underline"
+        {...(embed && { target: '_blank', rel: 'noopener' })}
+      >
         {t('reservations.public.manageLink')}
       </a>
+      {embed && (
+        <Button
+          variant="outline"
+          // No data in the message, so any parent may read it; embed.js checks it comes from here.
+          onClick={() => window.parent.postMessage({ type: 'durby:close' }, '*')}
+        >
+          {t('reservations.public.close')}
+        </Button>
+      )}
     </main>
   );
 }

@@ -466,6 +466,10 @@ describe('ReservationsSetupPage: online booking page (R2.1)', () => {
     expect((await within(card).findByTestId('booking-page-link')).textContent).toBe(
       `${window.location.origin}/b/demo-bistro`,
     );
+    // The website snippet (R2.6b) loads embed.js from this domain.
+    expect(within(card).getByTestId('booking-page-embed').textContent).toContain(
+      `<script src="${window.location.origin}/embed.js" data-slug="demo-bistro" async></script>`,
+    );
     const slug = within(card).getByTestId<HTMLInputElement>('booking-page-slug');
     await userEvent.type(slug, '-two');
     await userEvent.click(within(card).getByTestId('booking-page-save'));

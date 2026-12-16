@@ -39,3 +39,12 @@ bookings at all.
 - Slugs are first come, first served across all organizations; a taken one is a `409`.
 - A slug change breaks old links at once (no redirect in this version).
 - Next: R2.2 holds, R2.3 booking and the manage link, R2.6 the guest page at `/b/{slug}`.
+
+## Addendum 2026-11-30: framing for the website button (R2.6b)
+
+Restaurants put the booking page on their own website with one script tag (`/embed.js`), which opens `/b/<slug>` in
+an overlay frame. So `/b/*` alone may be framed by any site (`Content-Security-Policy: frame-ancestors *`, Caddy's
+`X-Frame-Options: DENY` removed there); every other page sends `frame-ancestors 'none'` and stays DENY. Accepted
+because `/b/*` carries no session: booking needs the guest's own input, and cancelling needs the emailed token and a
+confirmation. Chosen over a script that draws the form in the site's page (needs CORS and finding the restaurant by
+slug instead of domain).

@@ -56,6 +56,14 @@
 		-Server
 	}
 
+	# Guest booking pages may be framed by restaurants' own websites (embed.js, R2.6b, ADR 0085); every other page
+	# stays DENY. No session lives on /b/*, and cancelling there needs the emailed token plus a confirmation.
+	@embeddable path /b/*
+	header @embeddable {
+		-X-Frame-Options
+		Content-Security-Policy "frame-ancestors *"
+	}
+
 	# Caddy already redacts Authorization/Cookie headers; drop query strings too (may hold tokens).
 	log {
 		output stdout
