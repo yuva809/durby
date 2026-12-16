@@ -47,6 +47,7 @@ export function ZoomablePlan({
   drawn,
   renderTable,
   close = false,
+  fill = false,
 }: {
   layout: FloorPlanLayout;
   label: string;
@@ -56,6 +57,8 @@ export function ZoomablePlan({
   /** What each drawn table shows. */
   renderTable: (table: FloorPlanTable, view: PlanTableView) => ReactNode;
   close?: boolean;
+  /** A close-up as high as what is left of the screen: nothing follows below it. */
+  fill?: boolean;
 }) {
   const t = useT();
   const layout = useMemo(
@@ -75,7 +78,7 @@ export function ZoomablePlan({
     fit,
     closeUp,
     show,
-  } = usePanZoom(layout.room, layout.tables, { close });
+  } = usePanZoom(layout.room, layout.tables, { close, fill });
   const pixels = frame ? pixelsPerUnit(frame, view) : null;
   // Before the viewport is measured (and in tests without layout) the targets are the drawn tables.
   const minimum = pixels ? PLAN_TAP_MIN / pixels : 0;

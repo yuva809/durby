@@ -248,7 +248,7 @@ would add them.
     table leads); the filters with its counts and a button per area stay in view, with a bell on an area where food is
     ready.
   - A published floor plan is drawn unless the list is chosen: only the part of the room with tables, zoomed in until
-    the smallest table is 56 px, in what is left of the screen. Free tables are outlined, open ones filled, in the
+    the smallest table is 56 px, in all that is left of the screen (less when tables off the plan are listed below it). Free tables are outlined, open ones filled, in the
     table's own colour. Dragging moves the plan; one button switches between all tables and the close-up.
   - What isn't printing (ADR 0033 §12) is one line on Service and the order page, at every width: a tap opens the
     details with Reprint. On the Kitchen and Bar screens it starts open.

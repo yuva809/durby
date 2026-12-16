@@ -462,6 +462,8 @@ function AreaPlan({
       testId="floor-plan"
       drawn={drawn}
       close={phone}
+      // Tables that aren't on the plan are listed below it: then it leaves room for them.
+      fill={tables.every((x) => plan.layout.tables.some((item) => item.tableId === x.id))}
       renderTable={(item, { detail, shape }) => {
         const table = byId.get(item.tableId!)!;
         const { order } = table;
