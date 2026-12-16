@@ -17,6 +17,7 @@ import {
 import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
 import { fiscalErrors } from './fiscal-setup.service';
+import { tipMethod } from './tip-reader';
 import {
   bookVoucherUses,
   prepareVoucherUses,
@@ -677,15 +678,13 @@ export async function remainder(tx: TenantTransactionClient, saleId: string) {
       payments.set(p.method, (payments.get(p.method) ?? new Decimal(0)).plus(p.amount.toFixed(2)));
   }
   const tip = rows.reduce((s, r) => s.plus(r.tip.toFixed(2)), new Decimal(0));
-  const tipMethod: 'cash' | 'card' = (payments.get('cash') ?? new Decimal(0)).gte(tip)
-    ? 'cash'
-    : 'card';
-  if (!tip.isZero()) payments.set(tipMethod, payments.get(tipMethod)!.minus(tip));
+  const method = tipMethod(payments.get('cash') ?? 0, tip);
+  if (!tip.isZero()) payments.set(method, payments.get(method)!.minus(tip));
   return {
     perRate: new Map([...perRate].sort(([a], [b]) => Number(a) - Number(b))),
     payments,
     tip,
-    tipMethod,
+    tipMethod: method,
   };
 }
 

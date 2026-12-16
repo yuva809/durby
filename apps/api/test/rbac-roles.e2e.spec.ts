@@ -141,6 +141,7 @@ describe('roles API', () => {
       'reports.sales.read',
       'reports.reservations.read',
       'reports.profit.read',
+      'reports.tips.read',
     ]);
     expect(data[3]?.permissions).toEqual([
       'platform.org.read',
