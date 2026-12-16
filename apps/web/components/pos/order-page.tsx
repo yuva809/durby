@@ -1119,21 +1119,27 @@ function OrderBills({
           </span>
         )}
       </div>
-      <ul className="flex flex-col gap-1">
+      {/* By the card's width, not the screen's: the order panel beside the menu is as narrow as a phone. */}
+      <ul className="@container flex flex-col gap-3">
         {order.bills.flatMap((bill) =>
           bill.checks.map((check, i) => (
             <li
               key={check.id}
-              className="flex items-center justify-between gap-2 text-sm"
+              className="flex flex-col gap-2 border-t border-border pt-3 text-sm first:border-t-0 first:pt-0 @xl:flex-row @xl:items-center"
               data-testid="order-check"
             >
-              <span className={cn('tabular-nums', bill.cancelled && 'line-through')}>
-                {check.number}
-              </span>
-              <span className="flex items-center gap-2">
+              <span className="flex flex-1 flex-wrap items-center gap-2">
+                <span
+                  className={cn('whitespace-nowrap tabular-nums', bill.cancelled && 'line-through')}
+                  data-testid="check-number"
+                >
+                  {check.number}
+                </span>
                 {bill.cancelled && <Badge>{t('pos.order.billCancelled')}</Badge>}
-                <span className="tabular-nums">{money(check.gross)}</span>
                 {check.receiptId && <Badge data-testid="check-paid">{t('pos.order.paid')}</Badge>}
+                <span className="ml-auto font-medium tabular-nums">{money(check.gross)}</span>
+              </span>
+              <span className="flex flex-wrap items-center gap-2 *:flex-1 @xl:*:flex-none">
                 {!bill.cancelled && (canPay || check.receiptId) && (
                   <Button
                     variant="outline"
@@ -1145,7 +1151,7 @@ function OrderBills({
                   </Button>
                 )}
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   className="h-8 px-2"
                   onClick={() => onReprint(check.id)}
                   data-testid="reprint-check"
@@ -1597,8 +1603,8 @@ function TicketLog({
       <div className="flex flex-col gap-3 border-t border-border p-4">
         {order.tickets.map((ticket) => (
           <section key={ticket.id} className="flex flex-col gap-1" data-testid="order-ticket">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-medium">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">
                 {t(ticket.kind === 'void' ? 'pos.order.voidTicket' : 'pos.order.ticket', {
                   sequence: String(ticket.sequence),
                 })}
@@ -1614,7 +1620,7 @@ function TicketLog({
                   </Badge>
                 )}
               </h3>
-              <span className="flex gap-1">
+              <span className="ml-auto flex gap-1">
                 {canServe && ticket.status === 'ready' && (
                   <ServeButton order={order} ticket={ticket} onServed={onServed} />
                 )}
