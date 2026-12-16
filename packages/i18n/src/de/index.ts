@@ -2,6 +2,7 @@
 import auth from './auth.json';
 import billing from './billing.json';
 import catalog from './catalog.json';
+import fiscal from './fiscal.json';
 import inventory from './inventory.json';
 import orders from './orders.json';
 import platform from './platform.json';
@@ -15,6 +16,7 @@ export const labelFiles = {
   auth,
   billing,
   catalog,
+  fiscal,
   inventory,
   orders,
   platform,
@@ -29,6 +31,7 @@ export default {
   ...auth,
   ...billing,
   ...catalog,
+  ...fiscal,
   ...inventory,
   ...orders,
   ...platform,

@@ -94,17 +94,21 @@ describe('nav for Owner, Manager and Staff', () => {
   it('shows the settings tabs by permission', () => {
     expect(settingsItems('owner')).toEqual([
       'organization',
+      'business',
       'locations',
       'general',
       'numbering',
+      'devices',
       'labels',
       'plan',
     ]);
     expect(settingsItems('manager')).toEqual([
       'organization',
+      'business',
       'locations',
       'general',
       'numbering',
+      'devices',
       'plan',
     ]);
     expect(settingsItems('staff')).toEqual([

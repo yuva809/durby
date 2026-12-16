@@ -1,6 +1,7 @@
 import type {
   AuditErrorCode,
   AuthErrorCode,
+  BillingErrorCode,
   CatalogErrorCode,
   StockRequestErrorCode,
   DataImportErrorCode,
@@ -9,6 +10,7 @@ import type {
   InventoryErrorCode,
   InvitationErrorCode,
   LabelErrorCode,
+  DeviceErrorCode,
   LocationErrorCode,
   NotificationErrorCode,
   NumberingErrorCode,
@@ -21,12 +23,14 @@ import type {
   SettingErrorCode,
   StaffErrorCode,
   VendorInvoiceErrorCode,
+  FiscalErrorCode,
 } from '@durby/shared';
 import type { LabelKey } from '@durby/i18n';
 
 /** Every stable error code the api returns to the web app. */
 export type ApiErrorCode =
   | AuthErrorCode
+  | BillingErrorCode
   | RbacErrorCode
   | InvitationErrorCode
   | IdempotencyErrorCode
@@ -41,12 +45,14 @@ export type ApiErrorCode =
   | DataImportErrorCode
   | InventoryErrorCode
   | OrdersErrorCode
+  | DeviceErrorCode
   | LocationErrorCode
   | PosErrorCode
   | ReportsErrorCode
   | ReservationErrorCode
   | StaffErrorCode
   | VendorInvoiceErrorCode
+  | FiscalErrorCode
   | PlatformErrorCode;
 
 /** Label shown for each api error code (CLAUDE.md rule 3: no hardcoded UI text). */
@@ -114,6 +120,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'audit.cursor_invalid': 'platform.errors.auditCursorInvalid',
   'locations.name_taken': 'platform.errors.locationsNameTaken',
   'locations.in_use': 'platform.errors.locationsInUse',
+  'devices.not_found': 'platform.errors.deviceNotFound',
   'inventory.warehouse_not_found': 'inventory.errors.warehouseNotFound',
   'inventory.location_not_found': 'inventory.errors.locationNotFound',
   'inventory.item_not_found': 'inventory.errors.itemNotFound',
@@ -144,6 +151,21 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'inventory.too_many_variants': 'inventory.errors.tooManyVariants',
   'inventory.bom_not_found': 'inventory.errors.bomNotFound',
   'inventory.bom_invalid': 'inventory.errors.bomInvalid',
+  'inventory.content_in_recipe': 'inventory.errors.contentInRecipe',
+  'inventory.barcode_taken': 'inventory.errors.barcodeTaken',
+  'inventory.expiry_required': 'inventory.errors.expiryRequired',
+  'inventory.item_has_stock': 'inventory.errors.itemHasStock',
+  'inventory.barcode_not_found': 'inventory.errors.barcodeNotFound',
+  'inventory.stock_count_not_found': 'inventory.errors.stockCountNotFound',
+  'inventory.stock_count_closed': 'inventory.errors.stockCountClosed',
+  'inventory.stock_count_line_not_found': 'inventory.errors.stockCountLineNotFound',
+  'inventory.stock_count_empty': 'inventory.errors.stockCountEmpty',
+  'billing.customer_not_found': 'billing.errors.customerNotFound',
+  'billing.invoice_not_found': 'billing.errors.invoiceNotFound',
+  'billing.invoice_not_draft': 'billing.errors.invoiceNotDraft',
+  'billing.invoice_not_issued': 'billing.errors.invoiceNotIssued',
+  'billing.invoice_incomplete': 'billing.errors.invoiceIncomplete',
+  'billing.credit_exceeds': 'billing.errors.creditExceeds',
   'orders.customer_not_found': 'orders.errors.customerNotFound',
   'orders.customer_code_taken': 'orders.errors.customerCodeTaken',
   'orders.order_not_found': 'orders.errors.orderNotFound',
@@ -182,6 +204,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.table_name_taken': 'pos.errors.tableNameTaken',
   'pos.floor_plan_not_found': 'pos.errors.floorPlanNotFound',
   'pos.floor_plan_changed': 'pos.errors.floorPlanChanged',
+  'pos.floor_plan_newer': 'pos.errors.floorPlanNewer',
   'pos.floor_plan_table_invalid': 'pos.errors.floorPlanTableInvalid',
   'pos.order_not_found': 'pos.errors.orderNotFound',
   'pos.order_closed': 'pos.errors.orderClosed',
@@ -190,6 +213,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.order_not_same_location': 'pos.errors.orderNotSameLocation',
   'pos.merge_same_order': 'pos.errors.mergeSameOrder',
   'pos.product_unavailable': 'pos.errors.productUnavailable',
+  'pos.product_sold_out': 'pos.errors.productSoldOut',
   'pos.line_not_found': 'pos.errors.lineNotFound',
   'pos.void_exceeds': 'pos.errors.voidExceeds',
   'pos.area_not_found': 'pos.errors.areaNotFound',
@@ -207,6 +231,17 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.print_job_not_found': 'pos.errors.printJobNotFound',
   'pos.print_job_not_claimed': 'pos.errors.printJobNotClaimed',
   'pos.print_job_not_reprintable': 'pos.errors.printJobNotReprintable',
+  'pos.device_print_invalid': 'pos.errors.devicePrintInvalid',
+  'pos.bill_not_found': 'pos.errors.billNotFound',
+  'pos.check_not_found': 'pos.errors.checkNotFound',
+  'pos.nothing_to_bill': 'pos.errors.nothingToBill',
+  'pos.line_billed': 'pos.errors.lineBilled',
+  'pos.discount_not_found': 'pos.errors.discountNotFound',
+  'pos.discount_invalid': 'pos.errors.discountInvalid',
+  'pos.discount_exists': 'pos.errors.discountExists',
+  'pos.discount_line_whole': 'pos.errors.discountLineWhole',
+  'pos.discount_active': 'pos.errors.discountActive',
+  'pos.orders_not_same_location': 'pos.errors.ordersNotSameLocation',
   'reservations.waitlist_entry_not_found': 'reservations.errors.waitlistEntryNotFound',
   'reservations.waitlist_closed': 'reservations.errors.waitlistClosed',
   'reservations.waitlist_no_email': 'reservations.errors.waitlistNoEmail',
@@ -237,6 +272,32 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'reservations.table_not_in_service': 'reservations.errors.tableNotInService',
   'reservations.busy': 'reservations.errors.busy',
   'reservations.guest_not_found': 'reservations.errors.guestNotFound',
+  'fiscal.not_configured': 'fiscal.errors.notConfigured',
+  'fiscal.location_not_found': 'fiscal.errors.locationNotFound',
+  'fiscal.address_missing': 'fiscal.errors.addressMissing',
+  'fiscal.not_ready': 'fiscal.errors.notReady',
+  'fiscal.check_not_found': 'fiscal.errors.checkNotFound',
+  'fiscal.check_paid': 'fiscal.errors.checkPaid',
+  'fiscal.check_cancelled': 'fiscal.errors.checkCancelled',
+  'fiscal.payment_mismatch': 'fiscal.errors.paymentMismatch',
+  'fiscal.cash_given_too_low': 'fiscal.errors.cashGivenTooLow',
+  'fiscal.receipt_not_found': 'fiscal.errors.receiptNotFound',
+  'fiscal.receipt_cancelled': 'fiscal.errors.receiptCancelled',
+  'fiscal.cannot_cancel': 'fiscal.errors.cannotCancel',
+  'fiscal.transaction_not_found': 'fiscal.errors.transactionNotFound',
+  'fiscal.closing_unsigned': 'fiscal.errors.closingUnsigned',
+  'fiscal.closing_empty': 'fiscal.errors.closingEmpty',
+  'fiscal.closing_not_found': 'fiscal.errors.closingNotFound',
+  'fiscal.export_not_found': 'fiscal.errors.exportNotFound',
+  'fiscal.export_not_ready': 'fiscal.errors.exportNotReady',
+  'fiscal.cannot_refund': 'fiscal.errors.cannotRefund',
+  'fiscal.refund_too_large': 'fiscal.errors.refundTooLarge',
+  'fiscal.receipt_link_not_found': 'fiscal.errors.receiptLinkNotFound',
+  'fiscal.voucher_not_found': 'fiscal.errors.voucherNotFound',
+  'fiscal.voucher_expired': 'fiscal.errors.voucherExpired',
+  'fiscal.voucher_insufficient': 'fiscal.errors.voucherInsufficient',
+  'fiscal.voucher_used': 'fiscal.errors.voucherUsed',
+  'fiscal.vat_rate_unsupported': 'fiscal.errors.vatRateUnsupported',
   'staff.unauthenticated': 'staff.errors.unauthenticated',
   'staff.invalid_credentials': 'staff.errors.invalidCredentials',
   'staff.reauth_required': 'staff.errors.reauthRequired',

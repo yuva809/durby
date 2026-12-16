@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js';
+import { type ContentUnit, contentConversion, type StockUnit } from '@durby/shared';
 
 /**
  * Pure rules of the inventory sub-modules (docs/modules/inventory.md → Step 5, ADR 0038): unit conversion, variant
@@ -23,6 +24,29 @@ export function toBaseUnits(
   const base = quantity3(quantity.times(factor));
   if (base.isZero()) return null;
   return { quantity: base, unitCost: cost4(unitCost.dividedBy(factor)) };
+}
+
+/**
+ * A recipe line's quantity in its item's unit (ADR 0087): as stored, or its content (e.g. 40 ml) as pieces of the item
+ * (a 0.7 l bottle → 0.0571…). Null when the item no longer has content of that dimension.
+ */
+export function recipeItemQuantity(
+  quantity: Decimal,
+  contentUnit: ContentUnit | null,
+  item: {
+    unit: StockUnit;
+    packSize: { toFixed(digits: number): string } | null;
+    packUnit: StockUnit | null;
+  },
+): Decimal | null {
+  if (contentUnit === null) return quantity;
+  const conversion = contentConversion(contentUnit, {
+    unit: item.unit,
+    packSize: item.packSize?.toFixed(3) ?? null,
+    packUnit: item.packUnit,
+  });
+  if (!conversion) return null;
+  return quantity.times(conversion.scale).dividedBy(conversion.packSize);
 }
 
 /** Every combination of one value per list, in list order: [[S, L], [x]] → [[S, x], [L, x]]. */

@@ -106,6 +106,85 @@ cd apps/web &amp;&amp; npx vitest run components/reports components/pos</pre>
         <tr><td>Sign out, sign in as someone else</td><td>No page or order of the first person is left</td></tr>
       </table></div>
 
+      <h3 id="manual-offline-printing">Offline: tickets from the ordering device (ADR 0104)</h3>
+      <p>
+        With the Durby Android app on the devices and the station printers on the restaurant's LAN.
+        "Offline" means the internet (or the server) is gone while the Wi-Fi to the printers stays:
+        unplug the router's uplink, or block the server's address on the router. Before each case,
+        open Service and a table once online, so the device keeps its printers.
+      </p>
+      <div class="scroll">
+        <table>
+          <tr>
+            <th>Step</th>
+            <th>Expected</th>
+          </tr>
+          <tr>
+            <td>
+              SUNMI with the app, signed in as a waiter, Service opened online once. Go offline,
+              close the app (swipe it away), open it again
+            </td>
+            <td>
+              Service opens with the tables (state "Unknown"), not the app's offline screen.
+              Ordering works
+            </td>
+          </tr>
+          <tr>
+            <td>Offline, send soup (kitchen) and beer (bar) from a waiter's phone with the app</td>
+            <td>
+              Within a few seconds the kitchen printer prints the soup and the bar printer the beer,
+              each "Offline order · no number yet". The waiting order shows "printed on …" per
+              printer
+            </td>
+          </tr>
+          <tr>
+            <td>Two phones send an order to the kitchen printer at the same moment</td>
+            <td>
+              Both tickets print, one after the other, each once. Neither shows "not printed" (the
+              second retries while the first prints)
+            </td>
+          </tr>
+          <tr>
+            <td>Switch the kitchen printer off, send a soup</td>
+            <td>
+              After about 15 s: "Kitchen: not printed on …" with Reprint. Switch it on, Reprint: it
+              prints once
+            </td>
+          </tr>
+          <tr>
+            <td>Printer still off, connection back</td>
+            <td>
+              The order is sent; the till prints the kitchen ticket (a job for the printer that
+              didn't print), once
+            </td>
+          </tr>
+          <tr>
+            <td>Offline: print an order on the device, then bring the connection back</td>
+            <td>
+              The order arrives, nothing prints a second time (no job for the printers that
+              printed). Audit log: "Ticket printed by the ordering device"
+            </td>
+          </tr>
+          <tr>
+            <td>
+              Location setting "Print jobs: maximum age" 60 s. Offline, switch a kitchen printer
+              off, send a soup, wait two minutes, connection back
+            </td>
+            <td>
+              Nothing prints by itself; the till and the kitchen screen show the ticket as too old
+              with Reprint
+            </td>
+          </tr>
+          <tr>
+            <td>Same in a browser (no app)</td>
+            <td>
+              Nothing prints on the device; at sync the tickets print as before (or show as too old
+              after the maximum age)
+            </td>
+          </tr>
+        </table>
+      </div>
+
       <h2 id="gaps">Known gaps</h2>
       <div class="callout">
       <ul>

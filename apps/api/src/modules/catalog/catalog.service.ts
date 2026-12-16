@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  type Additive,
+  type AllergenKey,
   type AuditActor,
   CATEGORY_IMAGE_MAX_BYTES,
   type CategoryImageType,
@@ -40,13 +42,21 @@ const PRODUCT_SELECT = {
   taxRate: true,
   sortOrder: true,
   archivedAt: true,
+  allergens: true,
+  additives: true,
+  allergensChecked: true,
   image: { select: { updatedAt: true } },
 } as const;
 
 /** Prisma returns `numeric` columns as Decimal objects; only their exact text is used here. */
 type DecimalValue = { toFixed(digits: number): string };
 
-type ProductRow = Omit<Product, 'price' | 'taxRate' | 'archivedAt' | 'imageVersion'> & {
+type ProductRow = Omit<
+  Product,
+  'price' | 'taxRate' | 'archivedAt' | 'imageVersion' | 'allergens' | 'additives'
+> & {
+  allergens: string[];
+  additives: string[];
   price: DecimalValue;
   taxRate: DecimalValue;
   archivedAt: Date | null;
@@ -395,6 +405,9 @@ export class CatalogService {
             price: body.price,
             taxRate: body.taxRate,
             sortOrder: body.sortOrder ?? 0,
+            allergens: body.allergens ?? [],
+            additives: body.additives ?? [],
+            allergensChecked: body.allergensChecked ?? false,
           },
           select: PRODUCT_SELECT,
         });
@@ -431,6 +444,9 @@ export class CatalogService {
           price: body.price === undefined ? before.price : fixed2(body.price),
           taxRate: body.taxRate === undefined ? before.taxRate : fixed2(body.taxRate),
           sortOrder: body.sortOrder ?? before.sortOrder,
+          allergens: body.allergens ?? before.allergens,
+          additives: body.additives ?? before.additives,
+          allergensChecked: body.allergensChecked ?? before.allergensChecked,
         };
         const nextArchivedAt = archivedAt(current.archivedAt, body.archived);
         next.archivedAt = nextArchivedAt?.toISOString() ?? null;
@@ -450,6 +466,9 @@ export class CatalogService {
             price: next.price,
             taxRate: next.taxRate,
             sortOrder: next.sortOrder,
+            allergens: next.allergens,
+            additives: next.additives,
+            allergensChecked: next.allergensChecked,
             archivedAt: nextArchivedAt,
           },
           select: PRODUCT_SELECT,
@@ -770,6 +789,8 @@ function productResponse(row: ProductRow): Product {
     ...rest,
     price: row.price.toFixed(2),
     taxRate: row.taxRate.toFixed(2),
+    allergens: row.allergens as AllergenKey[],
+    additives: row.additives as Additive[],
     archivedAt: row.archivedAt?.toISOString() ?? null,
     imageVersion: image ? String(image.updatedAt.getTime()) : null,
   };

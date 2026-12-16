@@ -1,0 +1,113 @@
+# Durby edge: TLS (Let's Encrypt), routing, request ids, access logs.
+# Values come from the server's .env via docker-compose.yml.
+{
+	email {$ACME_EMAIL}
+}
+
+# The Android app's updates (ADR 0033 §14): latest.json and the APKs it names, uploaded by hand to
+# downloads/android/ next to docker-compose.yml. Read-only, no directory listing.
+(android_downloads) {
+	handle /downloads/android/* {
+		root * /srv
+		@manifest path /downloads/android/latest.json
+		header @manifest Cache-Control "no-cache"
+		@apk path *.apk
+		header @apk Content-Type "application/vnd.android.package-archive"
+		file_server
+	}
+}
+
+# A former domain of this stack (ADR 0039): everything moves permanently to the main domain, path and query kept;
+# 308 keeps the method and body. Installed Android apps check for updates on the domain they were built with, so
+# their downloads stay served here. Sites using it are written by bin/deploy.sh from REDIRECT_DOMAINS in .env
+# (caddy/extra/redirects.caddy).
+(redirect_to_main) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+	import android_downloads
+	handle {
+		redir https://{$APP_DOMAIN}{uri} 308
+	}
+}
+
+# One Durby stack behind this edge: `import durby <api host:port> <web host:port>`. The same routes serve every
+# stack on this host (ADR 0034).
+(durby) {
+	# Live-update streams (ADR 0044, docs/platform/realtime.md) are never compressed: an encoder
+	# would hold messages back until its buffer fills.
+	@stream path /api/v1/*/stream
+	@compressible not path /api/v1/*/stream
+	encode @compressible zstd gzip
+
+	# One id per request, shared with the api logs. Client-supplied ids are overwritten.
+	request_header X-Request-Id {http.request.uuid}
+	log_append request_id {http.request.uuid}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Public since ADR 0018 (no basic auth): keep it out of search engines.
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+
+	# Guest booking pages may be framed by restaurants' own websites (embed.js, R2.6b, ADR 0085); every other page
+	# stays DENY. No session lives on /b/*, and cancelling there needs the emailed token plus a confirmation.
+	@embeddable path /b/*
+	header @embeddable {
+		-X-Frame-Options
+		Content-Security-Policy "frame-ancestors *"
+	}
+
+	# Caddy already redacts Authorization/Cookie headers; drop query strings too (may hold tokens).
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "\?.*$" "?[REDACTED]"
+			}
+		}
+	}
+
+	# Streams: every message goes out as soon as the api writes it.
+	handle @stream {
+		reverse_proxy {args[0]} {
+			flush_interval -1
+		}
+	}
+
+	handle /api/* {
+		reverse_proxy {args[0]}
+	}
+
+	import android_downloads
+
+	# Web: no basic auth since ADR 0018; the app's own sign-in protects it.
+	handle {
+		reverse_proxy {args[1]}
+	}
+}
+
+# This stack. Both domains of the two-domain demo (ADR 0015 §10): same routes, one certificate each. Web and api
+# read the original Host (Caddy passes it on and sets X-Forwarded-Host) to pick the partner theme. Production's
+# APP_DOMAIN is app.durby.tech (ADR 0039).
+{$APP_DOMAIN}, {$DEMO_DOMAIN} {
+	# Unique names on the shared network: there the plain `api`/`web` would also match another stack's.
+	import durby {$SHARED_ALIAS}-api:4000 {$SHARED_ALIAS}-web:3000
+}
+
+# Other stacks on this host (ADR 0034), one file each, written by bin/add-stack.sh; for example extra/dev.caddy:
+#   dev.durby.tech, partner-dev.durby.tech {
+#   	import durby dev-api:4000 dev-web:3000
+#   }
+import extra/*.caddy
+# Former domains redirected to this stack's main domain (ADR 0039), written by bin/deploy.sh.
+import redirects/*.caddy
+# Partners' own domains on this stack (ADR 0040), written by bin/deploy.sh from PARTNER_ORIGINS.
+import partners/*.caddy

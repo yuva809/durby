@@ -141,6 +141,7 @@ describe('appEnvSchema', () => {
       WORKER_CONCURRENCY: 5,
       REALTIME_HEARTBEAT_MS: 15_000,
       NOTIFICATION_EMAILS: 'on',
+      FISKALY_SHARED_ORGANIZATION: false,
       ...RATE_LIMIT_DEFAULTS,
     });
   });

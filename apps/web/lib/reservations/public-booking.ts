@@ -13,6 +13,7 @@ import {
   type PublicRequestRequest,
 } from '@durby/shared';
 import type { ApiErrorCode } from '../auth/errors';
+import { retryOnceIfBusy } from '../api-call';
 import { errorCode } from '../auth/session';
 
 /**
@@ -39,13 +40,18 @@ async function call<T>(
     const headers: Record<string, string> = {};
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     if (init.token) headers.authorization = `Bearer ${init.token}`;
-    const res = await fetchImpl(`${BASE}${path}`, {
-      method: init.method ?? 'GET',
-      headers,
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      cache: 'no-store',
-      credentials: 'omit',
-    });
+    // A busy database answers 503 with Retry-After: ask once more, as the signed-in app does (ADR 0021). Every
+    // public write is safe to repeat: a hold is replaced by its key, and a booking, request or cancel sent again
+    // returns the same answer.
+    const res = await retryOnceIfBusy(() =>
+      fetchImpl(`${BASE}${path}`, {
+        method: init.method ?? 'GET',
+        headers,
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+        cache: 'no-store',
+        credentials: 'omit',
+      }),
+    );
     if (!res.ok) return { ok: false, code: await errorCode(res) };
     const parsed = schema.safeParse(await res.json());
     return parsed.success ? { ok: true, data: parsed.data } : { ok: false, code: 'unknown' };

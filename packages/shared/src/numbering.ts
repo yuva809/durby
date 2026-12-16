@@ -45,6 +45,15 @@ export const NUMBER_SERIES = {
     pattern: '{prefix}-{YYYY}-{seq:6}',
     resetPolicy: 'yearly',
   },
+  // Stock counts (docs/modules/inventory.md → Stock counts); the approval's adjustment has its own ADJ number.
+  'inventory.stockCount': {
+    label: 'platform.numbering.series.inventoryStockCount.name',
+    description: 'platform.numbering.series.inventoryStockCount.description',
+    feature: 'inventory',
+    prefix: 'CNT',
+    pattern: '{prefix}-{YYYY}-{seq:6}',
+    resetPolicy: 'yearly',
+  },
   'inventory.stockTransfer': {
     label: 'platform.numbering.series.inventoryStockTransfer.name',
     description: 'platform.numbering.series.inventoryStockTransfer.description',
@@ -132,6 +141,22 @@ export const NUMBER_SERIES = {
     pattern: '{prefix}-{YYYY}-{seq:6}',
     resetPolicy: 'yearly',
   },
+  'billing.customer': {
+    label: 'platform.numbering.series.billingCustomer.name',
+    description: 'platform.numbering.series.billingCustomer.description',
+    feature: 'billing',
+    prefix: 'C',
+    pattern: '{prefix}-{seq:6}',
+    resetPolicy: 'never',
+  },
+  'billing.creditNote': {
+    label: 'platform.numbering.series.billingCreditNote.name',
+    description: 'platform.numbering.series.billingCreditNote.description',
+    feature: 'billing',
+    prefix: 'CN',
+    pattern: '{prefix}-{YYYY}-{seq:6}',
+    resetPolicy: 'yearly',
+  },
   'billing.invoice': {
     label: 'platform.numbering.series.billingInvoice.name',
     description: 'platform.numbering.series.billingInvoice.description',
@@ -155,6 +180,15 @@ export const NUMBER_SERIES = {
     description: 'platform.numbering.series.posGuestCheck.description',
     feature: 'pos',
     prefix: 'CHK',
+    pattern: '{prefix}-{YYYY}-{seq:6}',
+    resetPolicy: 'yearly',
+  },
+  /** TSE-signed receipts of paid guest checks (ADR 0090). */
+  'pos.receipt': {
+    label: 'platform.numbering.series.posReceipt.name',
+    description: 'platform.numbering.series.posReceipt.description',
+    feature: 'pos',
+    prefix: 'RE',
     pattern: '{prefix}-{YYYY}-{seq:6}',
     resetPolicy: 'yearly',
   },

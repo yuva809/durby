@@ -27,9 +27,30 @@ const MENU: PublicMenu = {
   categories: [
     {
       name: 'Vorspeisen',
-      products: [{ name: 'Tomatensuppe', description: 'Mit Basilikum', price: '6.90' }],
+      products: [
+        {
+          name: 'Tomatensuppe',
+          description: 'Mit Basilikum',
+          price: '6.90',
+          allergens: ['gluten', 'gluten.wheat', 'celery'],
+          additives: ['preservative'],
+          allergensChecked: true,
+        },
+      ],
     },
-    { name: 'Getränke', products: [{ name: 'Mango Lassi', description: null, price: '4.50' }] },
+    {
+      name: 'Getränke',
+      products: [
+        {
+          name: 'Mango Lassi',
+          description: null,
+          price: '4.50',
+          allergens: [],
+          additives: [],
+          allergensChecked: false,
+        },
+      ],
+    },
   ],
 };
 
@@ -53,6 +74,17 @@ describe('PublicMenuPage', () => {
       screen.getAllByTestId('menu-price').map((p) => p.textContent?.replace(/\s/g, ' ')),
     ).toEqual(['6,90 €', '4,50 €']);
     expect(screen.getByText('Powered by Product')).toBeTruthy();
+  });
+
+  it('tells guests the allergens and additives, and never passes "not recorded" off as "none"', async () => {
+    serve(200, MENU);
+    render(<PublicMenuPage link={LINK} />, { wrapper: Brand });
+    await screen.findAllByTestId('menu-item');
+    expect(screen.getAllByTestId('menu-allergens').map((p) => p.textContent)).toEqual([
+      'Allergene: Glutenhaltiges Getreide (Weizen), Sellerie',
+      'Zusatzstoffe: mit Konservierungsstoff',
+      'Allergene und Zusatzstoffe: Bitte fragen Sie unser Personal.',
+    ]);
   });
 
   it('filters by category chip and by search', async () => {

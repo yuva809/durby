@@ -1,6 +1,11 @@
-import { OrderPage } from '../../../../components/pos/order-page';
+import { Suspense } from 'react';
+import { ServicePage } from '../../../../components/pos/service-page';
 
-export default async function Page({ params }: { params: Promise<{ tableId: string }> }) {
-  const { tableId } = await params;
-  return <OrderPage tableId={tableId} />;
+// One page with the floor (ADR 0098). The floor reads its view from the address (useSearchParams), which needs a Suspense boundary.
+export default function Page() {
+  return (
+    <Suspense>
+      <ServicePage />
+    </Suspense>
+  );
 }

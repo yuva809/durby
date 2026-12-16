@@ -43,6 +43,11 @@ export const posErrors = {
       'Some products are unknown or archived.',
       { productIds },
     ),
+  /** ADR 0049 §4: marked sold out at this location today. */
+  productSoldOut: (productIds: string[]) =>
+    new ApiError(HttpStatus.CONFLICT, 'pos.product_sold_out', 'Some products are sold out.', {
+      productIds,
+    }),
   lineNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'pos.line_not_found', 'Not a sent item of this order.'),
   areaNotFound: () => new ApiError(HttpStatus.NOT_FOUND, 'pos.area_not_found', 'Area not found.'),
@@ -63,6 +68,13 @@ export const posErrors = {
       HttpStatus.CONFLICT,
       'pos.floor_plan_changed',
       'The floor plan was saved by someone else in the meantime.',
+    ),
+  /** D1-0 reads version 3 plans but cannot apply their table changes yet (ADR 0073 amendment 2026-12-11). */
+  floorPlanNewer: () =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'pos.floor_plan_newer',
+      'The floor plan has table changes this release cannot apply yet.',
     ),
   floorPlanTableInvalid: () =>
     new ApiError(
@@ -114,6 +126,12 @@ export const posErrors = {
       HttpStatus.BAD_REQUEST,
       'pos.printer_required',
       'A test print needs the printer it is for.',
+    ),
+  devicePrintInvalid: () =>
+    new ApiError(
+      HttpStatus.BAD_REQUEST,
+      'pos.device_print_invalid',
+      'A printer the order was printed on is not one of this location.',
     ),
   printJobNotFound: () =>
     new ApiError(HttpStatus.NOT_FOUND, 'pos.print_job_not_found', 'Print job not found.'),

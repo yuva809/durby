@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { billingInvoiceSendRequestedV1 } from './billing';
 import {
   configEntitlementsChangedV1,
   configLabelsChangedV1,
@@ -12,6 +13,8 @@ import {
   posOrderClosedV1,
   posOrderOpenedV1,
   posOrderUpdatedV1,
+  fiscalClosingUploadV1,
+  fiscalTransactionRetryV1,
 } from './pos';
 import {
   reservationsReservationCreatedV1,
@@ -64,6 +67,14 @@ export const EVENTS = {
     current: 1,
     versions: { 1: reservationsReservationStatusChangedV1 },
   },
+  'fiscal.closing.upload': {
+    current: 1,
+    versions: { 1: fiscalClosingUploadV1 },
+  },
+  'fiscal.transaction.retry': {
+    current: 1,
+    versions: { 1: fiscalTransactionRetryV1 },
+  },
   'reservations.pending.expiry_due': {
     current: 1,
     versions: { 1: reservationsPendingExpiryDueV1 },
@@ -75,6 +86,10 @@ export const EVENTS = {
   'reservations.waitlist.changed': {
     current: 1,
     versions: { 1: reservationsWaitlistChangedV1 },
+  },
+  'billing.invoice.send_requested': {
+    current: 1,
+    versions: { 1: billingInvoiceSendRequestedV1 },
   },
 } as const satisfies Record<string, EventDefinition>;
 

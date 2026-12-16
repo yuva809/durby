@@ -71,6 +71,10 @@ export interface SettingDefinition<S extends z.ZodType = z.ZodType> {
 
 const ALL_SCOPES = ['partner', 'organization', 'brand', 'location'] as const;
 
+/** When the ordering device prints kitchen and bar tickets itself (ADR 0104). */
+export const TICKETS_FROM_ORDERING_DEVICE = ['offline', 'always'] as const;
+export type TicketsFromOrderingDevice = (typeof TICKETS_FROM_ORDERING_DEVICE)[number];
+
 /** An IANA zone name, accepted by the runtime's time zone database (not offsets like `+01:00`). */
 const timeZone = z
   .string()
@@ -370,6 +374,17 @@ export const SETTINGS = {
     scopes: ALL_SCOPES,
     dataBound: false,
   }),
+  // Kitchen and bar tickets printed by the ordering device itself, over LAN in the Durby app (ADR 0104): only while the
+  // api can't be reached, or always. `always` is offered in the settings from its own step; until then it acts as
+  // `offline`.
+  'pos.ticketsFromOrderingDevice': define({
+    label: 'platform.settings.posTicketsFromOrderingDevice.name',
+    description: 'platform.settings.posTicketsFromOrderingDevice.description',
+    schema: z.enum(TICKETS_FROM_ORDERING_DEVICE),
+    default: 'offline',
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
   // Off: that station's items go straight to the bill, no ticket to prepare (ADR 0031).
   'pos.kitchenProcessing': define({
     label: 'platform.settings.posKitchenProcessing.name',
@@ -382,6 +397,15 @@ export const SETTINGS = {
   'pos.barProcessing': define({
     label: 'platform.settings.posBarProcessing.name',
     description: 'platform.settings.posBarProcessing.description',
+    schema: z.boolean(),
+    default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // On: waiters take payment at the table (Pay on the order screen) instead of only at Checkout (ADR 0090).
+  'pos.payAtTable': define({
+    label: 'platform.settings.posPayAtTable.name',
+    description: 'platform.settings.posPayAtTable.description',
     schema: z.boolean(),
     default: true,
     scopes: ALL_SCOPES,

@@ -68,6 +68,7 @@ import { Select } from '../ui/select';
 import { ConfirmAction, Loaded, NoAccess } from '../users/common';
 import { ArchiveToggle, Field, FormDialog } from '../form-dialog';
 import { BulkBar, type KeptRows } from './bulk-bar';
+import { AllergenFields, type AllergenForm } from './allergen-fields';
 import { CategoryDialog } from './category-dialog';
 import { ImportDialog } from './import-dialog';
 
@@ -515,6 +516,9 @@ function ProductTable({
   onDone: () => void;
 }) {
   const t = useT();
+  // Guests read them on the QR menu, so only with the till; and only editors can fill them in.
+  const { session } = useAuth();
+  const showAllergens = canManage && (session?.activeFeatures.includes('pos') ?? false);
   if (products.length === 0) {
     return <p className="text-muted-foreground">{t('catalog.page.emptyProducts')}</p>;
   }
@@ -591,6 +595,11 @@ function ProductTable({
                   )}
                   <span className="font-medium">{product.name}</span>
                   {product.archivedAt && <Badge>{t('catalog.page.archived')}</Badge>}
+                  {showAllergens && !product.archivedAt && !product.allergensChecked && (
+                    <Badge data-testid="product-allergens-missing">
+                      {t('catalog.allergenInfo.missing')}
+                    </Badge>
+                  )}
                 </div>
                 {product.description && (
                   <p className="text-muted-foreground [overflow-wrap:anywhere]">
@@ -709,6 +718,11 @@ function ProductDialog({
     price: '',
     taxRate: '',
   });
+  const [allergens, setAllergens] = useState<AllergenForm>({
+    allergens: [],
+    additives: [],
+    allergensChecked: false,
+  });
   const [checked, setChecked] = useState(false);
   // The picture goes once the product exists (ADR 0049): keep it, set a new resized one, or remove it.
   const [picture, setPicture] = useState<
@@ -752,6 +766,11 @@ function ProductDialog({
       onOpen={() => {
         setPicture({ kind: 'keep' });
         setPictureProblem(null);
+        setAllergens({
+          allergens: product?.allergens ?? [],
+          additives: product?.additives ?? [],
+          allergensChecked: product?.allergensChecked ?? false,
+        });
         setForm({
           menuNumber: product?.menuNumber ?? '',
           name: product?.name ?? '',
@@ -775,6 +794,7 @@ function ProductDialog({
           description: form.description.trim(),
           price: form.price.trim(),
           taxRate: form.taxRate.trim(),
+          ...allergens,
         };
         return (async () => {
           const saved = product
@@ -870,6 +890,7 @@ function ProductDialog({
           onChange={(e) => set('description')(e.target.value)}
         />
       </Field>
+      <AllergenFields value={allergens} onChange={setAllergens} />
       <div className="grid gap-1.5">
         <span className="text-sm font-medium" id={`${id}-picture-label`}>
           {t('catalog.productDialog.image')}

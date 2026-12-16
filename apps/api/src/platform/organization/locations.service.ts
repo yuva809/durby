@@ -204,7 +204,10 @@ export async function renameWarehouseSite(
   name: string,
 ): Promise<void> {
   await lockLocations(tx, tenantId);
-  const before = await tx.location.findUnique({ where: { id: locationId }, select: LOCATION_SELECT });
+  const before = await tx.location.findUnique({
+    where: { id: locationId },
+    select: LOCATION_SELECT,
+  });
   if (!before?.isWarehouseSite || before.name === name) return;
   if (await nameTaken(tx, name, locationId)) return;
   const row = await tx.location.update({

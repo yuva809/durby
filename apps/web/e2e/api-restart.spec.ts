@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { partiesOfEachTest } from './parties';
 import { DOMAINS } from './support';
 import { bookNow, hostRow, LIVE_WITHIN_MS, tablet } from './realtime-support';
 
@@ -8,6 +9,9 @@ import { bookNow, hostRow, LIVE_WITHIN_MS, tablet } from './realtime-support';
  * without a page refresh. Runs alone in its own project, after the others: it stops the api.
  */
 const SUPERVISOR = `http://127.0.0.1:${process.env.API_SUPERVISOR_PORT ?? 4999}`;
+
+// Every party a test makes is ended after it, passed or failed (e2e/parties.ts).
+const parties = partiesOfEachTest(test);
 
 test('after an api restart the open page reconnects and reloads without a refresh', async ({
   browser,
@@ -56,7 +60,7 @@ test('after an api restart the open page reconnects and reloads without a refres
   // Live again: another tablet's booking shows within 2 s.
   const acting = await tablet(browser, 'host@durby.local');
   await acting.goto(`${DOMAINS.durby}/host`);
-  const guest = `Restart ${Date.now()}`;
+  const guest = parties.guest('Restart');
   await bookNow(acting, guest);
   await expect(hostRow(watching, guest)).toHaveAttribute('data-status', 'booked', {
     timeout: LIVE_WITHIN_MS,

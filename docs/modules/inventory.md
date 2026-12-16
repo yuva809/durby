@@ -3,7 +3,7 @@
 Stock of ingredients and goods per warehouse: what is there, what it is worth, and every movement. Feature
 `inventory`. Step 1 (this document): warehouses, stock items, receipts, adjustments, transfers, stock on hand.
 Later steps: recipes and dish cost with sales consumption (Step 2), prices per location and time (Step 3, catalog, ADR 0030),
-the sales profit report (Step 4, reports). ADR 0027.
+the sales profit report (Step 4, reports, ADR 0107). ADR 0027.
 
 ## Entities
 
@@ -199,6 +199,10 @@ location (`warehouses.supplies_station`, at most one per location and station; s
 location's first active warehouse; no warehouse → nothing. Sales are never blocked by negative stock. A void ticket
 puts the quantities back at the unit cost the cancelled items went out at. A redelivered event changes nothing.
 
+In the same transaction it keeps what each order line cost (`stock_consumption_lines`: ticket, line, product, portions,
+cost = Σ recipe quantity × the unit cost booked; append-only, no FK to the document so an item purge leaves it). The
+profit report reads it through `ConsumptionCostReader` (ADR 0107). Lines without a recipe get no row.
+
 | Key                        | Scope        | admin | manager | others |
 | -------------------------- | ------------ | ----- | ------- | ------ |
 | `inventory.recipes.manage` | organization | ✓     | ✓       |        |
@@ -283,3 +287,56 @@ snapshot.
 ## Vendor invoice corrections (ADR 0078)
 
 An approved invoice's line can be corrected: `POST /inventory/invoices/:id/lines/:lineId/corrections` (approvers, `inventory.invoices.approve`). It books an adjustment (reason `correction`) for the line's current quantity and a receipt for the corrected quantity at the corrected unit cost, then records the correction. Pending invoices are changed as before. Lines of new items can't be corrected yet (approval doesn't record the item it created), and a correction is refused when the stock to take out has been used since.
+
+## Stock counts (ADR 0086)
+
+`/inventory/counts` (nav: Stock counts, `inventory.stock.adjust`). Start a count for a warehouse (all active items that
+hold stock, or chosen categories with their sub-categories): each line freezes the level and average cost then.
+
+- **Count sheet** (phone first): search, "Not counted yet", one big input per item, plus a packs input for items
+  counted by the piece with a pack count ≥ 2 (`3 cases + 5` → 41 pieces). Each line saves when left; the expected
+  quantity stays hidden while counting.
+- **Submit** closes counting (at least one line counted). **Variance report**: expected, counted, difference, value
+  (difference × frozen cost; `0.00` without `inventory.prices.read`), largest value first, total, CSV download, and a
+  warning for uncounted lines.
+- **Approve** books one adjustment, reason `count`, note = the count's number, of counted − expected per counted line,
+  on today's levels (what moved meanwhile stays). Nothing differs: approved without a document. **Cancel** while open
+  or submitted.
+- Tables `stock_counts` (status `open|submitted|approved|cancelled`, `adjustment_document_id`) and
+  `stock_count_lines` (`expected`, `unit_cost`, `counted?`), RLS; number series `inventory.stockCount` (`CNT`).
+- API `/api/v1/inventory/counts`: `GET`, `GET :id`, `POST` (start), `PUT :id/lines/:itemId` (`{ quantity, packs? }`,
+  `quantity: null` clears), `POST :id/submit|approve|cancel`. Errors `inventory.stock_count_not_found`,
+  `…_closed` (409), `…_line_not_found`, `…_empty`. Audit `inventory.stock_count.started|submitted|approved|cancelled`.
+
+## Pack conversions (ADR 0087)
+
+- **Cases**: items counted by the piece with a pack count ≥ 2 can be received and transferred in their own cases
+  (the form's unit picker offers "Case (12)"; API line `inPacks: true`): booked as pieces, a receipt's cost per case
+  becomes cost per piece. Stock shows "4 cases + 3" under the pieces. Stock counts take packs + loose pieces.
+- **Content**: a recipe line may take such an item by content (`contentUnit` `g|kg|ml|l` of the same dimension as its
+  content per piece, e.g. 40 ml of a 0.7 l bottle). Stored as entered, converted when used (consumption, dish cost,
+  read-out as `itemQuantity`); a ticket's consumption per item is rounded to 3 decimals once. The item's unit and
+  content can't change dimension while a recipe uses it by content (409 `inventory.content_in_recipe`). Recipes have
+  no web editor yet, so this is API-only for now.
+
+## Barcodes (ADR 0088)
+
+- Items have up to 10 barcodes, each the piece's or the case's (case codes only for items counted in cases); set in
+  the item dialog (comma separated, with Scan) or as `barcodes: [{ code, case? }]` on item create/update. Unique per
+  organization (409 `inventory.barcode_taken`). `GET /inventory/barcodes/:code` → `{ itemId, itemName, case }`.
+- **Scan** (camera): `BarcodeDetector` where the browser has it, else zxing loaded on demand; no camera → type the
+  code. USB/Bluetooth scanners type into the count sheet's search + Enter.
+- Count sheet: jumps to the line (packs input for a case code). Receipts and transfers: adds the item's line, in
+  cases for a case code. Table `stock_item_barcodes` (RLS).
+
+## Lots (ADR 0089)
+
+- An item may **track lots** (item dialog). Receipts of such items need a best-before date and take an optional lot
+  number; each delivery joins the lot with the same number and date or becomes a new one.
+- Everything that goes out (sales, waste, transfers, issues, production, count losses) takes the earliest
+  best-before first; transfers arrive in the same lots. The level's date is the earliest lot's. Shortfalls are booked
+  without a lot. Vendor-invoice receipts without a date make a dateless lot (it leaves last).
+- **Expiring soon** (`/inventory/lots`, `inventory.stock.read`): lots by date within 7/14/30 days or all, past
+  dates marked. API `GET /inventory/lots?warehouseId&itemId&expiringWithinDays`.
+- Turning lots on makes one lot of what each warehouse holds; off only when no lot holds stock (409
+  `inventory.item_has_stock`). Tables `stock_lots`, `stock_lot_movements` (RLS).

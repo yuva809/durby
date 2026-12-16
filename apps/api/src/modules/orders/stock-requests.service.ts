@@ -640,12 +640,13 @@ export class StockRequestsService {
       async (tx, row) => {
         const sent = row.lines.filter((l) => l.pickedQuantity && !isZero(l.pickedQuantity));
         const received = quantitiesFor(sent, body.lines, (l) => l.pickedQuantity!);
-        for (const line of row.lines) {
-          await tx.stockRequestLine.update({
-            where: { id: line.id },
-            data: { receivedQuantity: received.get(line.id) ?? '0.000' },
-          });
-        }
+        await tx.$executeRaw`
+          UPDATE stock_request_lines AS l SET received_quantity = n.quantity::numeric
+          FROM unnest(
+            ${row.lines.map((l) => l.id)}::text[]::uuid[],
+            ${row.lines.map((l) => received.get(l.id) ?? '0.000')}::text[]
+          ) AS n (id, quantity)
+          WHERE l.id = n.id`;
         const transit = await this.stock.transitWarehouse(tx, row.fromLocationId);
         // Into the branch's store; without one (branches keep no stock, ADR 0080, or it was archived since) the goods
         // are delivered: they leave In transit for good.
@@ -695,12 +696,13 @@ export class StockRequestsService {
         if ([...approved.values()].every((q) => new Decimal(q).isZero())) {
           throw ordersErrors.requestInvalid();
         }
-        for (const line of row.lines) {
-          await tx.stockRequestLine.update({
-            where: { id: line.id },
-            data: { approvedQuantity: approved.get(line.id)! },
-          });
-        }
+        await tx.$executeRaw`
+          UPDATE stock_request_lines AS l SET approved_quantity = n.quantity::numeric
+          FROM unnest(
+            ${row.lines.map((l) => l.id)}::text[]::uuid[],
+            ${row.lines.map((l) => approved.get(l.id)!)}::text[]
+          ) AS n (id, quantity)
+          WHERE l.id = n.id`;
         const { number } = await this.numbering.next('orders.stockTransfer', tx);
         return { transferNumber: number };
       },
@@ -792,12 +794,13 @@ export class StockRequestsService {
         ) {
           throw ordersErrors.requestInvalid();
         }
-        for (const line of row.lines) {
-          await tx.stockRequestLine.update({
-            where: { id: line.id },
-            data: { pickedQuantity: picked.get(line.id) ?? '0.000' },
-          });
-        }
+        await tx.$executeRaw`
+          UPDATE stock_request_lines AS l SET picked_quantity = n.quantity::numeric
+          FROM unnest(
+            ${row.lines.map((l) => l.id)}::text[]::uuid[],
+            ${row.lines.map((l) => picked.get(l.id) ?? '0.000')}::text[]
+          ) AS n (id, quantity)
+          WHERE l.id = n.id`;
         if (body.driverUserId) await this.assertDriver(tx, row.fromLocationId, body.driverUserId);
         const transit = await this.stock.transitWarehouse(tx, row.fromLocationId);
         await this.stock.bookForRequest(tx, {

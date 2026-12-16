@@ -6,6 +6,7 @@ import {
   productCategoryListResponseSchema,
   productCategorySchema,
   requestDriverListResponseSchema,
+  STOCK_REQUEST_MAX_LINES,
   stockItemSchema,
   stockLevelListResponseSchema,
   stockRequestListResponseSchema,
@@ -104,6 +105,61 @@ describe('branch stock requests (ADR 0045)', () => {
         .parse((await get(token, `/inventory/stock?warehouseId=${warehouseId}`).expect(200)).body)
         .data.map((l) => [l.itemName, l.quantity]),
     );
+
+  it('carries a request of the most items through every step, with stock following', async () => {
+    const s = await setup();
+    const items = await seed.as(s.org.id, (db) =>
+      db.stockItem.createManyAndReturn({
+        data: Array.from({ length: STOCK_REQUEST_MAX_LINES }, (_, n) => ({
+          tenantId: s.org.id,
+          name: `Item ${String(n).padStart(3, '0')}`,
+          unit: 'pc' as const,
+        })),
+        select: { id: true },
+      }),
+    );
+    // Stocked in documents of at most 200 lines.
+    for (let at = 0; at < items.length; at += 200) {
+      await post(s.owner.token, '/inventory/receipts', {
+        warehouseId: s.main,
+        lines: items
+          .slice(at, at + 200)
+          .map((i) => ({ itemId: i.id, quantity: '5', unitCost: '1.00' })),
+      }).expect(201);
+    }
+    const body = {
+      fromWarehouseId: s.main,
+      toWarehouseId: s.branch,
+      lines: items.map((i) => ({ itemId: i.id, quantity: '2' })),
+    };
+    // One more than the most is refused.
+    await post(s.branchUser.token, '/stock-requests', {
+      ...body,
+      lines: [...body.lines, { itemId: s.rice, quantity: '1' }],
+    }).expect(400);
+    const created = stockRequestSchema.parse(
+      (await post(s.branchUser.token, '/stock-requests', body).expect(201)).body,
+    );
+    expect(created.lines).toHaveLength(STOCK_REQUEST_MAX_LINES);
+    const lines = (quantity: string) => created.lines.map((l) => ({ lineId: l.id, quantity }));
+    const step = async (token: string, name: string, stepBody: object = {}) => {
+      const response = await post(token, `/stock-requests/${created.id}/${name}`, stepBody);
+      expect(response.status).toBeLessThan(300);
+    };
+    await step(s.owner.token, 'approve', { lines: lines('2') });
+    await step(s.lager.token, 'start-picking');
+    await step(s.lager.token, 'pack', { lines: lines('2') });
+    await step(s.owner.token, 'driver', { driverUserId: s.driver.userId });
+    await step(s.driver.token, 'pick-up');
+    await step(s.driver.token, 'deliver');
+    // One of the two of each is missing.
+    await step(s.branchUser.token, 'receive', { lines: lines('1') });
+    const main = await levels(s.owner.token, s.main);
+    const branch = await levels(s.owner.token, s.branch);
+    for (const n of ['000', '250', '499']) {
+      expect([main[`Item ${n}`], branch[`Item ${n}`]]).toEqual(['3.000', '1.000']);
+    }
+  }, 60_000);
 
   it('runs a request from the branch to the shelf and back to the branch, with stock following', async () => {
     const s = await setup();

@@ -7,9 +7,12 @@ import { defineConfig, devices } from '@playwright/test';
  * loopback.
  */
 const ci = Boolean(process.env.CI);
+const BOOKS_NOW = /(host-map|realtime|reservations|service-plan|designer-rotate)\.spec\.ts/;
 
 export default defineConfig({
   testDir: 'e2e',
+  // Ends open e2e parties an interrupted run left, before any test (e2e/parties.ts).
+  globalSetup: './e2e/global-setup.ts',
   fullyParallel: true,
   forbidOnly: ci,
   retries: ci ? 1 : 0,
@@ -19,13 +22,24 @@ export default defineConfig({
     viewport: { width: 1280, height: 800 },
     trace: 'retain-on-failure',
     // Optional locally, e.g. PLAYWRIGHT_CHANNEL=chrome to use an installed Chrome instead of
-    // downloading Playwright's Chromium. CI uses Playwright's Chromium.
+    // downloading Playwright's Chromium. CI uses Playwright's Chromium. An installed Chrome newer than
+    // this Playwright supports can leave a new context unanswered when several workers start at once
+    // (the test then times out "setting up context", in whichever spec it hits): prefer
+    // `npx playwright install chromium`.
     ...(process.env.PLAYWRIGHT_CHANNEL && { channel: process.env.PLAYWRIGHT_CHANNEL }),
   },
   projects: [
-    { name: 'chromium', testIgnore: /api-restart\.spec\.ts/ },
+    { name: 'chromium', testIgnore: [/api-restart\.spec\.ts/, BOOKS_NOW] },
+    // These share Demo Bistro's dining room: some book "a party of 2, now" and let the system pick the table, others
+    // publish or turn its plan. In parallel they race ("already booked", a stale plan), so they run one at a time,
+    // next to the rest.
+    { name: 'books-now', testMatch: BOOKS_NOW, workers: 1 },
     // Restarts the api: alone, after everything else (docs/platform/realtime.md → Tests).
-    { name: 'api-restart', testMatch: /api-restart\.spec\.ts/, dependencies: ['chromium'] },
+    {
+      name: 'api-restart',
+      testMatch: /api-restart\.spec\.ts/,
+      dependencies: ['chromium', 'books-now'],
+    },
   ],
   webServer: [
     {

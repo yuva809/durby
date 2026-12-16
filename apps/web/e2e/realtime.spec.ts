@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { partiesOfEachTest } from './parties';
 import { DOMAINS } from './support';
 import { bookNow, hostRow, LIVE_WITHIN_MS, tablet } from './realtime-support';
+
+// Every party a test makes is ended after it, passed or failed (e2e/parties.ts).
+const parties = partiesOfEachTest(test);
 
 /**
  * RT.1 (docs/platform/realtime.md, ADR 0044): a change on one tablet shows on another within 2 s
@@ -9,7 +13,7 @@ import { bookNow, hostRow, LIVE_WITHIN_MS, tablet } from './realtime-support';
  */
 test('a booking and its seating show on a second tablet within 2 s', async ({ browser }) => {
   test.setTimeout(60_000);
-  const guest = `Live ${Date.now()}`;
+  const guest = parties.guest('Live');
   const watching = await tablet(browser, 'host@durby.local', { slowPolling: true });
   const live = watching.waitForResponse(
     (r) => r.url().includes('/api/v1/reservations/stream') && r.status() === 200,

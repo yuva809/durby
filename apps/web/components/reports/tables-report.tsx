@@ -55,7 +55,10 @@ function Tables({ context }: { context: ReportContext }) {
             rowKey={(o) => o.tableId}
             columns={[
               ...place<(typeof data.open)[number]>(),
-              { label: 'reports.columns.table', cell: (o) => o.name },
+              {
+                label: 'reports.columns.table',
+                cell: (o) => o.name ?? t('reports.page.removedTable'),
+              },
               {
                 label: 'reports.columns.openFor',
                 cell: (o) => duration(minutesSince(o.openedAt, now)),
@@ -78,7 +81,10 @@ function Tables({ context }: { context: ReportContext }) {
             rowKey={(row) => row.tableId}
             columns={[
               ...place<(typeof data.tables)[number]>(),
-              { label: 'reports.columns.table', cell: (row) => row.name },
+              {
+                label: 'reports.columns.table',
+                cell: (row) => row.name ?? t('reports.page.removedTable'),
+              },
               { label: 'reports.columns.orders', cell: (row) => String(row.orders), number: true },
               {
                 label: 'reports.columns.averageMinutes',

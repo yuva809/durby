@@ -84,6 +84,7 @@ describe('visibleNav', () => {
       'home',
       'inventory',
       'catalog',
+      'billing',
       'service',
       'checkout',
       'kitchen',
@@ -96,7 +97,7 @@ describe('visibleNav', () => {
       'settings',
       'audit',
     ]);
-    expect(NAV_ITEMS.filter((i) => i.planned).map((i) => i.id)).toEqual(['billing', 'pos']);
+    expect(NAV_ITEMS.filter((i) => i.planned).map((i) => i.id)).toEqual(['pos']);
   });
 
   it('shows Reports only with the till or reservations, and the key for it', () => {
@@ -157,6 +158,7 @@ describe('Inventory pages', () => {
       'inventory-variants',
       'inventory-attributes',
       'inventory-units',
+      'inventory-lots',
       'inventory-bom',
       'inventory-production',
     ]);

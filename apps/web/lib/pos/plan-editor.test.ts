@@ -206,4 +206,93 @@ describe('floor plan editor', () => {
     const renamed = [{ id: id(1), name: 'T2' }];
     expect(withExisting(LAYOUT, renamed)).toBe(LAYOUT);
   });
+
+  it('keeps a version 2 layout and its rotations through every edit (C0 reads them, it does not draw them)', () => {
+    const v2: FloorPlanLayout = {
+      ...LAYOUT,
+      schemaVersion: 2,
+      tables: LAYOUT.tables.map((t, i) => (i === 0 ? { ...t, rotation: 90 } : t)),
+      pieces: LAYOUT.pieces.map((p) => ({ ...p, y: 200, rotation: 90 })),
+    };
+    const state = run(
+      initialEditor(v2),
+      place('t-1', { x: 200 }),
+      { type: 'addPiece', kind: 'bar' },
+      { type: 'rename', key: 't-2', create: { name: 'Window' } },
+      { type: 'room', room: { width: 1000, height: 800 } },
+      { type: 'undo' },
+      { type: 'redo' },
+    );
+    expect(state.layout.schemaVersion).toBe(2);
+    expect(state.layout.tables.map((t) => t.rotation)).toEqual([90, undefined]);
+    expect(state.layout.pieces[0]!.rotation).toBe(90);
+    expect(withoutGone(state.layout, new Set()).schemaVersion).toBe(2);
+  });
+
+  it('rotates as one step each, whole degrees 0–359, and makes the plan version 2', () => {
+    let state = run(start(), { type: 'rotate', key: 't-1', rotation: 15 });
+    expect(state.layout.tables[0]!.rotation).toBe(15);
+    expect(state.layout.schemaVersion).toBe(2);
+    state = run(
+      state,
+      { type: 'rotate', key: 't-1', rotation: -15 },
+      { type: 'rotate', key: 'wall-1', rotation: 372.4 },
+    );
+    expect(state.layout.tables[0]!.rotation).toBe(345);
+    expect(state.layout.pieces[0]!.rotation).toBe(12);
+    expect(state.past).toHaveLength(3);
+    state = run(state, { type: 'undo' }, { type: 'undo' });
+    expect(state.layout.tables[0]!.rotation).toBe(15);
+    state = run(state, { type: 'redo' });
+    expect(state.layout.tables[0]!.rotation).toBe(345);
+    // Back to 0: no angle stored.
+    expect(
+      run(state, { type: 'rotate', key: 't-1', rotation: 360 }).layout.tables[0]!.rotation,
+    ).toBeUndefined();
+    // The same angle again changes nothing.
+    expect(run(state, { type: 'rotate', key: 't-1', rotation: 345 })).toBe(state);
+    // A version 3 plan (ADR 0073 amendment 2026-12-11) stays version 3.
+    const v3 = initialEditor({ ...LAYOUT, schemaVersion: 3 });
+    expect(run(v3, { type: 'rotate', key: 't-1', rotation: 15 }).layout.schemaVersion).toBe(3);
+  });
+
+  it('a rotate handle drag is one step, and Escape-like cancel goes back', () => {
+    const dragged = run(
+      start(),
+      { type: 'dragStart', key: 't-1' },
+      { type: 'rotate', key: 't-1', rotation: 15 },
+      { type: 'rotate', key: 't-1', rotation: 30 },
+      { type: 'rotate', key: 't-1', rotation: 45 },
+      { type: 'dragEnd' },
+    );
+    expect(dragged.layout.tables[0]!.rotation).toBe(45);
+    expect(dragged.past).toHaveLength(1);
+    expect(run(dragged, { type: 'undo' }).layout).toBe(LAYOUT);
+    const cancelled = run(
+      start(),
+      { type: 'dragStart', key: 't-1' },
+      { type: 'rotate', key: 't-1', rotation: 90 },
+      { type: 'dragCancel' },
+    );
+    expect(cancelled.layout).toBe(LAYOUT);
+  });
+
+  it('turning an item against a wall moves it back into the room', () => {
+    // The wall is 300 × 20 at the top: upright at y 0; turned 90° it would poke out above, so it moves down.
+    const state = run(start(), { type: 'rotate', key: 'wall-1', rotation: 90 });
+    const wall = state.layout.pieces[0]!;
+    expect(wall.y).toBeGreaterThanOrEqual(140);
+    expect(wall.x).toBe(0);
+  });
+
+  it('snaps the centre of a turned table to the grid when dragged', () => {
+    const state = run(
+      start(),
+      { type: 'rotate', key: 't-1', rotation: 45 },
+      place('t-1', { x: 213, y: 207 }),
+    );
+    const t = state.layout.tables[0]!;
+    expect((t.x + t.width / 2) % 10).toBe(0);
+    expect((t.y + t.height / 2) % 10).toBe(0);
+  });
 });

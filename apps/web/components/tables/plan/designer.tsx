@@ -7,11 +7,12 @@ import {
   type FloorPlanBox,
   type FloorPlanLayout,
   overlappingTables,
+  rotationOf,
   TABLE_NAME_MAX_LENGTH,
 } from '@durby/shared';
 import { Redo2, Undo2 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useId, useReducer, useState } from 'react';
+import { useEffect, useId, useMemo, useReducer, useState } from 'react';
 import { Notice } from '../../../app/auth-layout';
 import { useT } from '../../../app/labels-provider';
 import { useAuth } from '../../../app/providers';
@@ -32,6 +33,7 @@ import {
   withExisting,
   withoutGone,
 } from '../../../lib/pos/plan-editor';
+import { chairsFor, crowdedTables, seatingOf } from '../../../lib/pos/chairs';
 import { useActionKey } from '../../../lib/use-action-key';
 import { Field } from '../../form-dialog';
 import { Button } from '../../ui/button';
@@ -80,6 +82,15 @@ export function PlanPicture({
             shape={look.shape}
             color={table?.color ?? 'neutral'}
             className={item.create ? 'border-dashed' : undefined}
+            look={{
+              width: item.width,
+              height: item.height,
+              rotation: item.rotation,
+              seats: look.seats,
+              chairs: true,
+              seating: seatingOf(layout).get(item.key),
+              chairTone: 'text-muted-foreground/40',
+            }}
           >
             <span className="text-sm font-semibold">{look.name}</span>
             <span className="text-xs text-muted-foreground">{look.seats}</span>
@@ -187,6 +198,19 @@ export function Designer({
     return (item?.tableId ? byId.get(item.tableId)?.name : item?.create?.name) ?? '';
   };
   const overlaps = [...overlappingTables(layout)].map(nameOf);
+  // Chairs that touch: a soft hint (Feature C). Memoised on the layout and the tables, not on each render.
+  const crowdedKeys = useMemo(() => {
+    const seats = new Map(allTables.map((x) => [x.id, x]));
+    // The chairs as drawn (D1-0): none on sides that touch something, so only chairs that are there count.
+    const seating = seatingOf(layout);
+    return crowdedTables(layout, (item) => {
+      const look = (item.tableId ? seats.get(item.tableId) : undefined) ?? item.create;
+      return look
+        ? chairsFor(look.shape, look.seats, item.width, item.height, seating.get(item.key))
+        : [];
+    });
+  }, [layout, allTables]);
+  const crowded = [...crowdedKeys].map(nameOf);
   const room = ROOM_KEYS.find(
     (r) => ROOMS[r].width === layout.room.width && ROOMS[r].height === layout.room.height,
   );
@@ -338,10 +362,25 @@ export function Designer({
                   </Select>
                 </span>
               </div>
-              <DesignerCanvas state={state} dispatch={dispatch} tables={byId} />
+              <DesignerCanvas
+                state={state}
+                dispatch={dispatch}
+                tables={byId}
+                crowded={crowdedKeys}
+              />
               {overlaps.length > 0 ? (
                 <p role="status" className="text-sm text-destructive" data-testid="plan-overlaps">
                   {t('pos.plan.overlaps', { names: overlaps.join(', ') })}
+                </p>
+              ) : null}
+              {crowded.length > 0 ? (
+                // Soft: it never blocks saving or publishing.
+                <p
+                  role="status"
+                  className="text-sm text-muted-foreground"
+                  data-testid="plan-crowded"
+                >
+                  {t('pos.plan.crowded', { names: crowded.join(', ') })}
                 </p>
               ) : null}
               <p className="text-xs text-muted-foreground">
@@ -489,7 +528,8 @@ function Inspector({
               id={`${id}-${side}`}
               value={String(item[side])}
               commit={(text) => {
-                if (!/^\d{1,4}$/.test(text.trim())) return false;
+                // At an angle the unrotated corner may lie left of or above the room.
+                if (!/^-?\d{1,4}$/.test(text.trim())) return false;
                 dispatch({
                   type: 'place',
                   key: item.key,
@@ -502,6 +542,17 @@ function Inspector({
           </Field>
         ))}
       </div>
+      <Field id={`${id}-rotation`} label={t('pos.plan.fields.rotation')} problem={null}>
+        <DraftInput
+          id={`${id}-rotation`}
+          value={String(rotationOf(item))}
+          commit={(text) => {
+            if (!/^-?\d{1,4}$/.test(text.trim())) return false;
+            dispatch({ type: 'rotate', key: item.key, rotation: Number(text) });
+            return true;
+          }}
+        />
+      </Field>
       <Button
         variant="outline"
         data-testid="plan-remove"

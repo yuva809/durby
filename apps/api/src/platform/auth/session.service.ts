@@ -15,6 +15,7 @@ import { authErrors } from './auth-errors';
 import { AuthRateLimits } from './auth-rate-limits';
 import { Clock } from './clock';
 import { emailKey, normalizeEmail } from './crypto';
+import { DeviceRegistry } from './device-registry';
 import { LockoutService, LockoutUnavailableError } from './lockout.service';
 import { MembershipLookup, type OrganizationScope } from './membership-lookup';
 import { PasswordHasher } from './password-hasher';
@@ -28,6 +29,12 @@ import { SecurityLog } from './security-log';
 export interface IssuedSession {
   body: SessionResponse;
   refresh: IssuedRefreshToken;
+}
+
+/** The browser a request came from (ADR 0100). */
+export interface RequestDevice {
+  keyHash: string;
+  userAgent: string | undefined;
 }
 
 /** Login, refresh, logout and organization switch (docs/platform/auth.md). */
@@ -49,12 +56,14 @@ export class SessionService {
     private readonly tenantContext: TenantContext,
     private readonly audit: AuditService,
     private readonly passwordPolicy: PasswordPolicy,
+    private readonly devices: DeviceRegistry,
   ) {}
 
   /** `host`: the request's host; it picks which organizations the session offers (ADR 0042). */
   async login(
     input: { email: string; password: string },
     ip: string,
+    device: RequestDevice,
     host?: string,
   ): Promise<IssuedSession> {
     const key = emailKey(input.email);
@@ -87,36 +96,49 @@ export class SessionService {
     const organizations = await this.memberships.organizationsOf(user.id, scope);
     const active =
       organizations.find((org) => org.id === user.lastOrganizationId) ?? organizations[0] ?? null;
-    const refresh = await this.refreshTokens.startFamily(user.id, active?.id ?? null);
+    const refresh = await this.refreshTokens.startFamily(
+      user.id,
+      active?.id ?? null,
+      device.keyHash,
+    );
     this.security.event('auth.login.succeeded', {
       userId: user.id,
       sessionId: refresh.familyId,
       organizationId: active?.id ?? null,
       ip,
     });
-    return this.issue(user.id, active?.id ?? null, refresh, organizations);
+    return this.issue(user.id, active?.id ?? null, refresh, organizations, device);
   }
 
   /**
    * Rotates the refresh token; the organization is kept only while the user is still a member. One of another site
    * (ADR 0042) is replaced by this site's last used or first organization.
    */
-  async refresh(token: string | undefined, ip: string, host?: string): Promise<IssuedSession> {
+  async refresh(
+    token: string | undefined,
+    ip: string,
+    device: RequestDevice,
+    host?: string,
+  ): Promise<IssuedSession> {
     await this.limits.enforce([this.limits.rules.refreshIp, ip]);
     if (!token) throw authErrors.refreshInvalid();
     const scope = await this.memberships.scopeForHost(host);
-    const result = await this.refreshTokens.rotate(token, async (session) => {
-      if (
-        session.organizationId === null ||
-        !(await this.memberships.isMember(session.userId, session.organizationId))
-      ) {
-        return null;
-      }
-      return (await this.memberships.inScope(session.organizationId, scope))
-        ? session.organizationId
-        : this.siteDefault(session.userId, scope);
-    });
-    return this.afterRotation(result, ip, scope);
+    const result = await this.refreshTokens.rotate(
+      token,
+      async (session) => {
+        if (
+          session.organizationId === null ||
+          !(await this.memberships.isMember(session.userId, session.organizationId))
+        ) {
+          return null;
+        }
+        return (await this.memberships.inScope(session.organizationId, scope))
+          ? session.organizationId
+          : this.siteDefault(session.userId, scope);
+      },
+      device.keyHash,
+    );
+    return this.afterRotation(result, ip, scope, device);
   }
 
   /** The site's organization to open: the last one used when it is among them, else the first (ADR 0042). */
@@ -151,6 +173,7 @@ export class SessionService {
     organizationId: string,
     token: string | undefined,
     ip: string,
+    device: RequestDevice,
     host?: string,
   ): Promise<IssuedSession> {
     // Another site's organization is switched to on that site (ADR 0042): answered like a non-member.
@@ -162,11 +185,16 @@ export class SessionService {
       throw authErrors.notAMember();
     }
     if (!token) throw authErrors.refreshInvalid();
-    const result = await this.refreshTokens.rotate(token, () => Promise.resolve(organizationId), {
-      userId: auth.userId,
-      familyId: auth.sessionId,
-    });
-    const session = await this.afterRotation(result, ip, scope);
+    const result = await this.refreshTokens.rotate(
+      token,
+      () => Promise.resolve(organizationId),
+      device.keyHash,
+      {
+        userId: auth.userId,
+        familyId: auth.sessionId,
+      },
+    );
+    const session = await this.afterRotation(result, ip, scope, device);
     // Audited in the organization switched to (ADR 0008 §8), with the remembered organization.
     await this.tenantContext.run({ tenantId: organizationId, userId: auth.userId }, () =>
       this.tenantDb.$transaction(async (tx) => {
@@ -236,6 +264,7 @@ export class SessionService {
     auth: Readonly<AuthContextValue>,
     input: { currentPassword: string; newPassword: string },
     ip: string,
+    device: RequestDevice,
     host?: string,
   ): Promise<IssuedSession> {
     await this.limits.enforce([this.limits.rules.loginIp, ip]);
@@ -272,12 +301,13 @@ export class SessionService {
       (await this.memberships.isMember(user.id, auth.organizationId))
         ? auth.organizationId
         : null;
-    const refresh = await this.refreshTokens.startFamily(user.id, organizationId);
+    const refresh = await this.refreshTokens.startFamily(user.id, organizationId, device.keyHash);
     return this.issue(
       user.id,
       organizationId,
       refresh,
       await this.memberships.organizationsOf(user.id, scope),
+      device,
     );
   }
 
@@ -285,6 +315,7 @@ export class SessionService {
     result: Awaited<ReturnType<RefreshTokenStore['rotate']>>,
     ip: string,
     scope: OrganizationScope,
+    device: RequestDevice,
   ): Promise<IssuedSession> {
     if (result.kind === 'invalid') throw authErrors.refreshInvalid();
     if (result.kind === 'reused') {
@@ -303,6 +334,7 @@ export class SessionService {
       result.session.organizationId,
       result.next,
       await this.memberships.organizationsOf(result.session.userId, scope),
+      device,
     );
   }
 
@@ -321,7 +353,11 @@ export class SessionService {
     organizationId: string | null,
     refresh: IssuedRefreshToken,
     organizations: OrganizationSummary[],
+    device: RequestDevice,
   ): Promise<IssuedSession> {
+    if (organizationId !== null && refresh.deviceKeyHash !== null) {
+      await this.devices.seen(organizationId, userId, refresh.deviceKeyHash, device.userAgent);
+    }
     const user = await this.db.user.findUniqueOrThrow({ where: { id: userId } });
     const changeRequired = await this.passwordPolicy.changeRequired(user);
     const accessToken = await this.accessTokens.sign(

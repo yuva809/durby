@@ -12,7 +12,7 @@ the dev domains: changes to the edge (Caddyfile, ports) affect both.
 
 ## Moving production to app.durby.tech (once)
 
-What changes: the main domain (`STAGING_DOMAIN` in `/opt/durby/.env`) becomes `app.durby.tech`, so sign-in, email and
+What changes: the main domain (`APP_DOMAIN` in `/opt/durby/.env`) becomes `app.durby.tech`, so sign-in, email and
 invitation links, the CSRF origin check (`WEB_ORIGINS`) and the deploy health check use it. `staging.durby.tech` stays
 on the server as a **redirect**: every request goes to the same path on `app.durby.tech` (308), except
 `/downloads/android/`, which installed Android apps keep updating from. Data, accounts and the database don't move.
@@ -63,11 +63,11 @@ ssh <you>@<server>
 sudo -iu deploy
 cd /opt/durby
 cp .env .env.before-app-domain                     # kept for rollback (mode 600, like .env)
-sed -i 's/^STAGING_DOMAIN=.*/STAGING_DOMAIN=app.durby.tech/' .env
+sed -i 's/^APP_DOMAIN=.*/APP_DOMAIN=app.durby.tech/' .env
 grep -q '^REDIRECT_DOMAINS=' .env || echo 'REDIRECT_DOMAINS=staging.durby.tech' >> .env
 # Only if MAIL_FROM is set and uses the old name (with a real relay the domain must be verified there):
 #   sed -i 's/^MAIL_FROM=.*/MAIL_FROM='"'"'Durby <no-reply@app.durby.tech>'"'"'/' .env
-grep -E '^(STAGING_DOMAIN|STAGING_DEMO_DOMAIN|REDIRECT_DOMAINS|MAIL_FROM)=' .env
+grep -E '^(APP_DOMAIN|DEMO_DOMAIN|REDIRECT_DOMAINS|MAIL_FROM)=' .env
 ```
 
 ### 4. Redeploy
@@ -107,7 +107,7 @@ android/` (ADR 0033 §14). Older tills fetch it through `staging.durby.tech/down
 ```bash
 cd /opt/durby
 cp .env.before-app-domain .env
-bin/release.sh                         # STAGING_DOMAIN back to staging.durby.tech, redirect file removed
+bin/release.sh                         # APP_DOMAIN back to staging.durby.tech, redirect file removed
 ```
 
 Keep `app.durby.tech` pointing at this server (it is on the Android allow-list). Keep `staging.durby.tech` and its

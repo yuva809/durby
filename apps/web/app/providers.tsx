@@ -20,10 +20,14 @@ import {
   type SignedInAccount,
   slotOfEmail,
 } from '../lib/auth/accounts';
+import { reportUnreachable } from '../lib/offline/connection';
+import { restoreGood } from '../lib/offline/last-good';
+import { ownerKey, tillStore } from '../lib/offline/till-store';
 import {
   type AuthResult,
   createSessionStore,
   isSessionEnded,
+  RECONNECT_MS,
   type Session,
   type SessionStore,
 } from '../lib/auth/session';
@@ -66,8 +70,29 @@ function browserStore(storage: AccountStorage): SessionStore {
  * sign-in ended are dropped from the list; an outage stops the search (the accounts may be fine).
  */
 async function restore(store: SessionStore, storage: AccountStorage): Promise<void> {
-  const first = await store.refresh();
+  const till = await tillStore()?.open(store.slot());
+  const refreshed = store.refresh();
+  // Wi-Fi without internet can leave the request hanging: with a till to open, don't wait longer than this.
+  const first = till
+    ? await Promise.race([
+        refreshed,
+        new Promise<AuthResult>((resolve) =>
+          setTimeout(
+            () => resolve({ ok: false, code: 'unknown', unreachable: true }),
+            RECONNECT_MS,
+          ),
+        ),
+      ])
+    : await refreshed;
   if (first.ok) return;
+  if (first.unreachable) {
+    reportUnreachable();
+    if (till) {
+      restoreGood(ownerKey(till.me.user.id, till.me.activeOrganizationId!), till.answers);
+      store.openOffline(till.me);
+    }
+    return;
+  }
   if (!isSessionEnded(first.code)) return;
   forgetAccount(storage, store.slot());
   await openAnother(store, storage);
@@ -100,6 +125,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (next) {
           rememberAccount(storage, { slot: store.slot(), email: next.user.email });
           rememberActiveSlot(storage, store.slot());
+          if (!next.offline) void tillStore()?.saveSession(next, store.slot());
+        } else {
+          void tillStore()?.clear();
         }
         setList(listAccounts(storage));
       }),

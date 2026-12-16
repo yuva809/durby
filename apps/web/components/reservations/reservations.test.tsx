@@ -62,6 +62,8 @@ const table = (n: number, name: string) => ({
   state: 'free' as const,
   overrun: false,
   walkInOnly: false,
+  minParty: 1,
+  maxParty: null,
   current: null,
   next: null,
   occupied: false,
@@ -76,6 +78,7 @@ const FLOOR: ReservationsFloorResponse = {
   live: true,
   timeZone: 'Europe/Berlin',
   horizonMinutes: 60,
+  slotIntervalMinutes: 15,
   serviceWindows: [{ start: T('11:00'), end: T('23:00') }],
 };
 

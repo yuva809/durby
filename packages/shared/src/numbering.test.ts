@@ -30,6 +30,7 @@ describe('number series registry', () => {
     expect(NUMBER_SERIES_KEYS).toEqual([
       'inventory.goodsReceipt',
       'inventory.stockAdjustment',
+      'inventory.stockCount',
       'inventory.stockTransfer',
       'inventory.stockConsumption',
       'inventory.stockProduction',
@@ -40,16 +41,19 @@ describe('number series registry', () => {
       'orders.stockRequest',
       'orders.stockTransfer',
       'orders.salesOrder',
+      'billing.customer',
+      'billing.creditNote',
       'billing.invoice',
       'pos.order',
       'pos.guestCheck',
+      'pos.receipt',
       'reservations.booking',
     ]);
   });
 
   it('recognizes registered keys only', () => {
     expect(isNumberSeriesKey('billing.invoice')).toBe(true);
-    expect(isNumberSeriesKey('billing.creditNote')).toBe(false);
+    expect(isNumberSeriesKey('billing.nope')).toBe(false);
     expect(isNumberSeriesKey('toString')).toBe(false);
   });
 

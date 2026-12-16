@@ -125,9 +125,14 @@ export function controlOf(key: SettingKey): SettingControl | null {
 
 /**
  * Keys switched on a page of their own, not in this list: whether stock transfers need approval is on the operations
- * menu's Branches page (ADR 0056), so organizations without that menu never see it.
+ * menu's Branches page (ADR 0056), so organizations without that menu never see it; printing tickets from the ordering
+ * device is on Settings → Printers.
  */
-const OWN_PAGE: ReadonlySet<SettingKey> = new Set<SettingKey>(['orders.requestsNeedApproval']);
+const OWN_PAGE: ReadonlySet<SettingKey> = new Set<SettingKey>([
+  'orders.requestsNeedApproval',
+  // Per location on Settings → Printers (ADR 0104), next to the printers it prints on.
+  'pos.ticketsFromOrderingDevice',
+]);
 
 /** Keys this page edits: those that may be stored at organization scope, in registry order. */
 export const ORGANIZATION_SETTING_KEYS: readonly SettingKey[] = SETTING_KEYS.filter(

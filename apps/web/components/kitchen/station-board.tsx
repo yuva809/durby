@@ -21,6 +21,7 @@ import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
 import { cn } from '../../lib/utils';
+import { AvailabilityDialog } from '../catalog/availability-dialog';
 import { NoLocations } from '../settings/locations-page';
 import { Button } from '../ui/button';
 import { Label } from '../ui/label';
@@ -116,6 +117,7 @@ function Board({ station, locations }: { station: PrepStation; locations: Locati
           </h1>
           <p className="text-sm text-muted-foreground">{t('pos.kitchen.updated')}</p>
         </div>
+        <AvailabilityDialog locationId={locationId} />
         {locations.length > 1 && (
           <div className="grid min-w-56 gap-1.5">
             <Label htmlFor={`${id}-location`}>{t('pos.kitchen.location')}</Label>
@@ -231,22 +233,14 @@ function TicketCard({
       data-table={ticket.tableName}
     >
       <header className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-2xl leading-tight font-bold">
-            {t('pos.kitchen.table', { table: ticket.tableName })}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {t('pos.kitchen.ticket', {
-              number: ticket.orderNumber,
-              sequence: String(ticket.sequence),
-            })}
-          </p>
-        </div>
+        <p className="min-w-0 text-2xl leading-tight font-bold break-words">
+          {t('pos.kitchen.table', { table: ticket.tableName })}
+        </p>
         <span
           className={cn(
-            'rounded-md px-2 py-0.5 text-sm font-semibold tabular-nums',
+            'shrink-0 rounded-md px-2 py-0.5 text-sm font-semibold whitespace-nowrap tabular-nums',
             minutes >= VERY_LATE_MINUTES
-              ? 'bg-destructive text-primary-foreground'
+              ? 'bg-destructive text-card'
               : minutes >= LATE_MINUTES
                 ? 'bg-accent text-accent-foreground'
                 : 'bg-muted text-foreground',
@@ -256,6 +250,13 @@ function TicketCard({
           {t('pos.kitchen.age', { minutes: String(minutes) })}
         </span>
       </header>
+      {/* Its own line: beside the age it broke into four on a tablet's narrow columns. */}
+      <p className="text-sm text-muted-foreground">
+        {t('pos.kitchen.ticket', {
+          number: ticket.orderNumber,
+          sequence: String(ticket.sequence),
+        })}
+      </p>
       {ticket.kind === 'void' && (
         <p className="text-xl font-bold text-destructive">{t('pos.kitchen.cancelled')}</p>
       )}

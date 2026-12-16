@@ -145,7 +145,7 @@ describe('reports projection', () => {
       }),
       lines: (
         await db.reportLineFact.findMany({ omit: { id: true }, orderBy: { lineId: 'asc' } })
-      ).map((l) => ({ ...l, gross: l.gross.toFixed(2) })),
+      ).map((l) => ({ ...l, gross: l.gross.toFixed(2), net: l.net?.toFixed(2) ?? null })),
       bookings: await db.reportReservationFact.findMany({
         omit: { id: true },
         orderBy: { reservationId: 'asc' },
@@ -157,6 +157,7 @@ describe('reports projection', () => {
     return {
       items: lines.reduce((n, l) => n + l.quantity, 0),
       gross: lines.reduce((n, l) => n + Math.round(Number(l.gross) * 100), 0) / 100,
+      net: lines.reduce((n, l) => n + Math.round(Number(l.net) * 100), 0) / 100,
     };
   };
 
@@ -191,8 +192,8 @@ describe('reports projection', () => {
       [s.cola, 3],
     ]);
     await deliver(s.org);
-    // 2 × 6.90 + 3 × 3.80 = 25.20
-    expect(await totals(s.org)).toEqual({ items: 5, gross: 25.2 });
+    // 2 × 6.90 + 3 × 3.80 = 25.20; without 7 % VAT per line: 12.90 + 10.65 (ADR 0107).
+    expect(await totals(s.org)).toEqual({ items: 5, gross: 25.2, net: 23.55 });
     expect(await orderFact(s.org, order.id)).toMatchObject({
       rounds: 1,
       mergedAway: false,
@@ -214,7 +215,7 @@ describe('reports projection', () => {
     }).expect(201);
     await post(s.owner, `/pos/orders/${order.id}/close`).expect(201);
     await deliver(s.org);
-    expect(await totals(s.org)).toEqual({ items: 5, gross: 25.2 });
+    expect(await totals(s.org)).toMatchObject({ items: 5, gross: 25.2 });
     const fact = await orderFact(s.org, order.id);
     expect(fact?.rounds).toBe(1);
     expect(fact?.closedAt).not.toBeNull();
@@ -228,7 +229,7 @@ describe('reports projection', () => {
       lines: [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }],
     }).expect(201);
     await deliver(s.org);
-    expect(await totals(s.org)).toEqual({ items: 0, gross: 0 });
+    expect(await totals(s.org)).toMatchObject({ items: 0, gross: 0 });
     expect(await orderFact(s.org, order.id)).toMatchObject({ rounds: 0, firstSentAt: null });
     await expectRebuildEqual(s.org);
   });
@@ -246,13 +247,13 @@ describe('reports projection', () => {
       ).body,
     );
     await deliver(s.org);
-    expect(await totals(s.org)).toEqual({ items: 2, gross: 12.42 });
+    expect(await totals(s.org)).toMatchObject({ items: 2, gross: 12.42 });
 
     await post(s.owner, `/pos/orders/${order.id}/discounts/${discount.id}/void`).expect(201);
     await patch(s.owner, `/pos/orders/${order.id}`, { covers: 3 }).expect(200);
     await post(s.owner, `/pos/orders/${order.id}/move`, { tableId: s.t2 }).expect(201);
     await deliver(s.org);
-    expect(await totals(s.org)).toEqual({ items: 2, gross: 13.8 });
+    expect(await totals(s.org)).toMatchObject({ items: 2, gross: 13.8 });
     expect(await orderFact(s.org, order.id)).toMatchObject({ covers: 3, tableId: s.t2 });
     await expectRebuildEqual(s.org);
   });
@@ -269,7 +270,7 @@ describe('reports projection', () => {
       ).body,
     );
     await deliver(s.org);
-    expect(await totals(s.org)).toEqual({ items: 3, gross: 20.7 });
+    expect(await totals(s.org)).toMatchObject({ items: 3, gross: 20.7 });
     expect((await orderFact(s.org, order.id))?.rounds).toBe(1);
     expect((await orderFact(s.org, target.id))?.rounds).toBe(0);
     await expectRebuildEqual(s.org);
@@ -283,7 +284,7 @@ describe('reports projection', () => {
       (await post(s.owner, `/pos/orders/${a.id}/merge`, { orderId: b.id }).expect(201)).body,
     );
     await deliver(s.org);
-    expect(await totals(s.org)).toEqual({ items: 4, gross: 21.4 });
+    expect(await totals(s.org)).toMatchObject({ items: 4, gross: 21.4 });
     expect((await orderFact(s.org, a.id))?.mergedAway).toBe(true);
     expect((await orderFact(s.org, b.id))?.mergedAway).toBe(false);
 
@@ -294,7 +295,7 @@ describe('reports projection', () => {
       lines: [{ lineId: soupLine, quantity: 1 }],
     }).expect(201);
     await deliver(s.org);
-    expect(await totals(s.org)).toEqual({ items: 3, gross: 14.5 });
+    expect(await totals(s.org)).toMatchObject({ items: 3, gross: 14.5 });
     await post(s.owner, `/pos/orders/${b.id}/discounts`, {
       orderLineId: soupLine,
       kind: 'percent',
@@ -303,7 +304,7 @@ describe('reports projection', () => {
     }).expect(201);
     await deliver(s.org);
     // 6.90 − 3.45 + 7.60
-    expect(await totals(s.org)).toEqual({ items: 3, gross: 11.05 });
+    expect(await totals(s.org)).toMatchObject({ items: 3, gross: 11.05 });
     await expectRebuildEqual(s.org);
   });
 
@@ -318,7 +319,7 @@ describe('reports projection', () => {
       lines: [{ lineId: a.tickets[0]!.lines[0]!.id, quantity: 1 }],
     }).expect(201);
     await deliver(s.org);
-    expect(await totals(s.org)).toEqual({ items: 3, gross: 14.5 });
+    expect(await totals(s.org)).toMatchObject({ items: 3, gross: 14.5 });
     expect((await orderFact(s.org, a.id))?.mergedAway).toBe(true);
     expect((await orderFact(s.org, b.id))?.mergedAway).toBe(true);
     await expectRebuildEqual(s.org);
@@ -331,7 +332,7 @@ describe('reports projection', () => {
     await post(s.owner, `/pos/orders/${order.id}/close`).expect(201);
     await deliver(s.org, { reverse: true });
     const once = await facts(s.org);
-    expect(await totals(s.org)).toEqual({ items: 3, gross: 14.5 });
+    expect(await totals(s.org)).toMatchObject({ items: 3, gross: 14.5 });
     await runProjection(s.org, order.id);
     expect(await facts(s.org)).toEqual(once);
     await Promise.all([1, 2, 3, 4].map(() => runProjection(s.org, order.id)));

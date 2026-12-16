@@ -244,6 +244,16 @@ const withOrder = (order: Order | null) => ({
   }),
 });
 
+/** A phone's width for this test: the other tests run without matchMedia, as on a till. */
+const onPhone = () =>
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: 390 >= Number(/min-width: (\d+)px/.exec(query)?.[1] ?? 0),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+// Only this one: the other stubs are the file's own.
+afterEach(() => vi.stubGlobal('matchMedia', undefined));
+
 describe('FloorPage', () => {
   const floor = () =>
     api({
@@ -277,6 +287,40 @@ describe('FloorPage', () => {
     expect(within(tiles[0]!).getByText('ORD-2026-000001')).toBeTruthy();
     expect(within(tiles[1]!).getByText('4 seats')).toBeTruthy();
     expect(within(tiles[0]!).getByRole('link').getAttribute('href')).toBe(`/service/${TABLE.id}`);
+  });
+
+  it('on a phone: short rows, one area at a time, filters with its counts', async () => {
+    onPhone();
+    signedInAs('waiter');
+    floor();
+    render(<FloorPage />);
+    const rows = await screen.findAllByTestId('floor-table');
+    const shown = () => screen.queryAllByTestId('floor-table').map((r) => r.dataset.name);
+    expect(shown()).toEqual(['T1', 'T2']);
+    expect(await within(rows[0]!).findByText('€13.80')).toBeTruthy();
+    expect(within(rows[0]!).queryByText('ORD-2026-000001')).toBeNull();
+    expect(within(rows[1]!).getByText('Free')).toBeTruthy();
+    expect(within(rows[1]!).getByRole('link').getAttribute('href')).toBe(`/service/${id(5)}`);
+
+    const bar = within(screen.getByTestId('floor-bar'));
+    expect(
+      within(bar.getByRole('group', { name: 'Show tables' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['All2', 'Open1', 'Free1']);
+    const areas = () =>
+      within(screen.getByTestId('floor-areas'))
+        .getAllByRole('button')
+        .map((b) => b.textContent);
+    expect(areas()).toEqual(['Dining room', 'Terrace']);
+    await userEvent.click(bar.getByRole('button', { name: 'Terrace' }));
+    expect(shown()).toEqual(['Terrace 1']);
+    expect(bar.getByRole('button', { name: 'Terrace' }).getAttribute('aria-pressed')).toBe('true');
+
+    // The areas stay when the filter leaves nothing in this one.
+    await userEvent.click(bar.getByRole('button', { name: /^Open/ }));
+    expect(shown()).toEqual([]);
+    expect(areas()).toEqual(['Dining room', 'Terrace']);
   });
 
   it('filters open and free tables', async () => {
@@ -368,6 +412,31 @@ describe('OrderPage (till)', () => {
     (await screen.findAllByTestId('menu-product')).find((b) => b.dataset.name === name)!;
   const cartLine = (name: string) =>
     screen.getAllByTestId('cart-line').find((l) => l.dataset.name === name)!;
+
+  it('on a phone: the order opens over the menu, and a failed send says so beside Send', async () => {
+    onPhone();
+    signedInAs('waiter');
+    api({
+      ...withOrder(null),
+      [`POST /api/v1/pos/tables/${TABLE.id}/tickets`]: () =>
+        Response.json({ code: 'platform.busy', message: 'busy' }, { status: 503 }),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await tile('Soup'));
+    expect(screen.queryByTestId('cart-line')).toBeNull();
+    await userEvent.click(screen.getByTestId('view-order'));
+    const sheet = within(await screen.findByRole('dialog', { name: 'T1' }));
+    expect(sheet.getAllByTestId('cart-line').map((l) => l.dataset.name)).toEqual(['Soup']);
+    // Guests can be set before anything is sent.
+    expect(sheet.getByTestId('guests')).toBeTruthy();
+    expect(sheet.getByTestId('send-to-kitchen')).toBeTruthy();
+    await userEvent.click(sheet.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('cart-line')).toBeNull();
+
+    const bar = within(screen.getByTestId('send-bar'));
+    await userEvent.click(bar.getByRole('button', { name: /kitchen/i }));
+    expect(await bar.findByRole('alert')).toBeTruthy();
+  });
 
   it('builds the new items, sends them to the kitchen and prints the ticket', async () => {
     signedInAs('waiter');
@@ -515,6 +584,65 @@ describe('OrderPage (till)', () => {
     expect(asked[0]).toBe(TABLE.locationId);
     await userEvent.click(cola);
     expect(screen.getByTestId('cart-total').textContent).toBe('€3.04');
+  });
+
+  it('shows a sold-out product but does not let it be ordered, and marks one sold out', async () => {
+    signedInAs('waiter');
+    let soldOut = false;
+    const writes = api({
+      ...withOrder(null),
+      'GET /api/v1/catalog/prices': () =>
+        Response.json({
+          locationId: TABLE.locationId,
+          at: '2026-11-06T17:00:00.000Z',
+          data: [
+            {
+              productId: SOUP.id,
+              price: '6.90',
+              ruleId: null,
+              ruleName: null,
+              timed: false,
+              soldOut,
+            },
+          ],
+        }),
+      'GET /api/v1/catalog/availability': () =>
+        Response.json({
+          data: [
+            {
+              productId: SOUP.id,
+              name: 'Soup',
+              menuNumber: null,
+              categoryName: 'Food',
+              soldOut,
+              allergens: ['milk'],
+              additives: [],
+              allergensChecked: true,
+            },
+          ],
+        }),
+      'POST /api/v1/catalog/availability': () => {
+        soldOut = true;
+        return Response.json({ productId: SOUP.id, soldOut: true });
+      },
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await tile('Soup');
+    await userEvent.click(screen.getByTestId('availability-open'));
+    const row = await screen.findByTestId('availability-item');
+    expect(row.textContent).toContain('Allergens: Milk (including lactose)');
+    await userEvent.click(within(row).getByTestId('availability-toggle'));
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({
+        locationId: TABLE.locationId,
+        productId: SOUP.id,
+        soldOut: true,
+      }),
+    );
+    await waitFor(() => expect(screen.getByTestId('menu-sold-out')).toBeTruthy());
+    await userEvent.keyboard('{Escape}');
+    expect(((await tile('Soup')) as HTMLButtonElement).disabled).toBe(true);
+    expect(((await tile('Cola')) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('prints the kitchen and the bar ticket of one send as two print jobs', async () => {
@@ -927,6 +1055,229 @@ describe('OrderPage (till)', () => {
     expect(within(printed).getByTestId('bill-number').textContent).toBe('Bill no. CHK-2026-000001');
   });
 
+  it('cancels an unpaid bill at the table, so its items can be changed; not a paid one, not as a waiter', async () => {
+    const bill = (receiptId?: string): Order => ({
+      ...ORDER,
+      unbilled: '0.00',
+      bills: [
+        {
+          id: id(71),
+          kind: 'single',
+          shareCount: null,
+          createdAt: '2026-10-27T12:30:00.000Z',
+          cancelled: false,
+          checks: [
+            {
+              id: CHECK_ID,
+              number: 'CHK-2026-000001',
+              shareIndex: null,
+              gross: '13.80',
+              receiptId,
+            },
+          ],
+        },
+      ],
+    });
+    signedInAs('manager');
+    const writes = api({
+      ...withOrder(bill()),
+      [`POST /api/v1/pos/bills/${id(71)}/cancel`]: () =>
+        Response.json(
+          {
+            ...bill().bills[0],
+            cancelled: true,
+            locationId: ORDER.locationId,
+            orderIds: [ORDER.id],
+            gross: '13.80',
+          },
+          { status: 201 },
+        ),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('cancel-bill-at-table'));
+    expect((await screen.findByRole('dialog')).textContent).toContain('CHK-2026-000001');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(writes.filter((w) => w.path.endsWith('/cancel'))).toEqual([]);
+    await userEvent.type(screen.getByTestId('checkout-cancel-reason'), 'Biryani nicht bestellt');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(writes.filter((w) => w.path.endsWith('/cancel')).map((w) => w.body)).toEqual([
+        { reason: 'Biryani nicht bestellt' },
+      ]),
+    );
+    cleanup();
+
+    api(withOrder(bill(id(90))));
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await screen.findByTestId('check-paid');
+    expect(screen.queryByTestId('cancel-bill-at-table')).toBeNull();
+    cleanup();
+
+    signedInAs('waiter');
+    api(withOrder(bill()));
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await screen.findByTestId('order-check');
+    expect(screen.queryByTestId('cancel-bill-at-table')).toBeNull();
+  });
+
+  it('pays a check at the table and prints the TSE receipt, no trip to the counter', async () => {
+    signedInAs('cashier');
+    const billed: Order = {
+      ...ORDER,
+      unbilled: '0.00',
+      bills: [
+        {
+          id: id(71),
+          kind: 'single',
+          shareCount: null,
+          createdAt: '2026-10-27T12:30:00.000Z',
+          cancelled: false,
+          checks: [{ id: CHECK_ID, number: 'CHK-2026-000001', shareIndex: null, gross: '13.80' }],
+        },
+      ],
+    };
+    const receipt = {
+      id: id(90),
+      number: 'RE-2026-000001',
+      guestCheckNumber: 'CHK-2026-000001',
+      kind: 'sale',
+      training: false,
+      cancels: null,
+      reason: null,
+      cancelledBy: null,
+      refunds: null,
+      refundedBy: [],
+      tip: '0.00',
+      voucherSale: null,
+      cashGiven: null,
+      change: null,
+      vouchers: [],
+      locationId: ORDER.locationId,
+      operatorName: 'Bistro GmbH',
+      locationName: 'Mitte',
+      operatorAddress: 'Hauptstraße 1, 10115 Berlin',
+      timeZone: 'Europe/Berlin',
+      createdAt: '2026-10-27T12:31:00.000Z',
+      gross: '13.80',
+      byTaxRate: ORDER.totals.byTaxRate,
+      items: [],
+      payments: [{ method: 'cash', amount: '13.80' }],
+      tse: null,
+      tseFailed: true,
+    };
+    const writes = api({
+      ...withOrder(billed),
+      'POST /api/v1/fiscal/checkout': () => Response.json(receipt, { status: 201 }),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('pay-check-at-table'));
+    expect((await screen.findByRole('dialog')).textContent).toContain('Pay CHK-2026-000001');
+    await userEvent.click(await screen.findByTestId('pay-submit'));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    expect(writes.filter((w) => w.path === '/api/v1/fiscal/checkout').map((w) => w.body)).toEqual([
+      { guestCheckId: CHECK_ID, payments: [{ method: 'cash', amount: '13.80' }] },
+    ]);
+    const printed = within(document.getElementById('print-root')!).getByTestId('printed-receipt');
+    expect(printed.textContent).toContain('RE-2026-000001');
+  });
+
+  it('shows a paid check as paid everywhere: Receipt and reprint give the TSE receipt, not the bill', async () => {
+    signedInAs('cashier');
+    const receipt = {
+      id: id(90),
+      number: 'RE-2026-000001',
+      guestCheckNumber: 'CHK-2026-000001',
+      kind: 'sale',
+      training: false,
+      cancels: null,
+      reason: null,
+      cancelledBy: null,
+      refunds: null,
+      refundedBy: [],
+      tip: '0.00',
+      voucherSale: null,
+      cashGiven: null,
+      change: null,
+      vouchers: [],
+      locationId: ORDER.locationId,
+      operatorName: 'Bistro GmbH',
+      locationName: 'Mitte',
+      operatorAddress: 'Hauptstraße 1, 10115 Berlin',
+      timeZone: 'Europe/Berlin',
+      createdAt: '2026-10-27T12:31:00.000Z',
+      gross: '13.80',
+      byTaxRate: ORDER.totals.byTaxRate,
+      items: [],
+      payments: [{ method: 'cash', amount: '13.80' }],
+      tse: null,
+      tseFailed: true,
+    };
+    const billed: Order = {
+      ...ORDER,
+      unbilled: '0.00',
+      bills: [
+        {
+          id: id(71),
+          kind: 'single',
+          shareCount: null,
+          createdAt: '2026-10-27T12:30:00.000Z',
+          cancelled: false,
+          checks: [
+            {
+              id: CHECK_ID,
+              number: 'CHK-2026-000001',
+              shareIndex: null,
+              gross: '13.80',
+              receiptId: receipt.id,
+            },
+          ],
+        },
+      ],
+    };
+    api({
+      ...withOrder(billed),
+      [`GET /api/v1/pos/checks/${CHECK_ID}`]: () =>
+        Response.json({ ...checkOf(billed), receiptId: receipt.id }),
+      [`GET /api/v1/fiscal/receipts/${receipt.id}`]: () => Response.json(receipt),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    expect((await screen.findByTestId('check-paid')).textContent).toBe('Paid');
+    expect(screen.queryByTestId('pay-check-at-table')).toBeNull();
+    await userEvent.click(screen.getByTestId('show-receipt-at-table'));
+    expect((await screen.findByTestId('check-receipt-paid')).textContent).toContain(
+      'RE-2026-000001',
+    );
+    expect(screen.queryByTestId('pay-submit')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByTestId('print-bill'));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    const root = within(document.getElementById('print-root')!);
+    expect(root.getByTestId('printed-receipt').textContent).toContain('RE-2026-000001');
+    expect(root.queryByTestId('printed-bill')).toBeNull();
+  });
+
+  it('Pay bills what is unbilled and opens the pay form at once; off by setting, no Pay', async () => {
+    signedInAs('cashier');
+    const writes = api(withOrder(ORDER));
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('pay-now'));
+    expect((await screen.findByRole('dialog')).textContent).toContain('Pay CHK-2026-000001');
+    expect(await screen.findByTestId('pay-submit')).toBeTruthy();
+    expect(writes.filter((w) => w.path === '/api/v1/pos/bills').map((w) => w.body)).toEqual([
+      { orderIds: [ORDER.id] },
+    ]);
+    cleanup();
+
+    api({
+      ...withOrder(ORDER),
+      [`GET /api/v1/pos/tables/${TABLE.id}/order`]: () =>
+        Response.json({ table: TABLE, order: ORDER, processing: ON, payAtTable: false }),
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    expect(await screen.findByTestId('print-bill')).toBeTruthy();
+    expect(screen.queryByTestId('pay-now')).toBeNull();
+  });
+
   it('lets a cashier see and print the bill with prices, without the menu', async () => {
     signedInAs('cashier');
     api({
@@ -1253,6 +1604,8 @@ describe('with reservations', () => {
     state: 'free',
     overrun: false,
     walkInOnly: false,
+    minParty: 1,
+    maxParty: null,
     current: null,
     next: null,
     occupied: false,
@@ -1281,6 +1634,7 @@ describe('with reservations', () => {
       live: true,
       timeZone: 'Europe/Berlin',
       horizonMinutes: 60,
+      slotIntervalMinutes: 15,
       serviceWindows: [],
     });
 

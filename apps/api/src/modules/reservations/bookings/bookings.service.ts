@@ -11,7 +11,6 @@ import {
   type ReservationsListQuery,
   turnTimeFor,
   type UpdateReservationRequest,
-  zonedDayBounds,
   zonedParts,
 } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../../platform/audit';
@@ -31,6 +30,7 @@ import {
 } from '../../../platform/tenancy';
 import { evaluateBooking, type RuleBreach } from '../availability/engine';
 import { AvailabilityLoader } from '../availability/loader';
+import { serviceDayBounds } from '../floor/service-day';
 import { PosFloorReader } from '../../pos';
 import { reservationErrors } from '../reservations-errors';
 import { shortLockWaits } from './busy';
@@ -363,8 +363,15 @@ export class BookingsService {
       let from: Date;
       let to: Date;
       if (query.date) {
-        const timeZone = await this.settings.get('timezone', { locationId: query.locationId }, tx);
-        ({ start: from, end: to } = zonedDayBounds(query.date, timeZone));
+        // A service day (Host map): the hours after midnight belong to a late service that runs past it.
+        const scope = { locationId: query.locationId };
+        const timeZone = await this.settings.get('timezone', scope, tx);
+        const hours = {
+          openingHours: await this.settings.get('openingHours', scope, tx),
+          closedDates: await this.settings.get('closedDates', scope, tx),
+          serviceHours: await this.settings.get('reservations.serviceHours', scope, tx),
+        };
+        ({ start: from, end: to } = serviceDayBounds(query.date, timeZone, hours));
       } else {
         from = new Date(query.from!);
         to = new Date(query.to!);

@@ -18,7 +18,7 @@ describe('event registry', () => {
     expect(eventRegistryProblems(EVENTS)).toEqual([]);
   });
 
-  it('has the config, pos and reservations events', () => {
+  it('has the events of every module', () => {
     expect(EVENT_TYPES).toEqual([
       'config.settings.changed',
       'config.labels.changed',
@@ -33,9 +33,12 @@ describe('event registry', () => {
       'reservations.reservation.created',
       'reservations.reservation.updated',
       'reservations.reservation.status_changed',
+      'fiscal.closing.upload',
+      'fiscal.transaction.retry',
       'reservations.pending.expiry_due',
       'reservations.reminder.due',
       'reservations.waitlist.changed',
+      'billing.invoice.send_requested',
     ]);
   });
 

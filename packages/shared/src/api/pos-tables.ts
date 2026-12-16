@@ -107,6 +107,7 @@ export const POS_ERROR_CODES = [
   'pos.order_not_same_location',
   'pos.merge_same_order',
   'pos.product_unavailable',
+  'pos.product_sold_out',
   'pos.line_not_found',
   'pos.void_exceeds',
   'pos.area_not_found',
@@ -114,6 +115,7 @@ export const POS_ERROR_CODES = [
   'pos.area_not_empty',
   'pos.floor_plan_not_found',
   'pos.floor_plan_changed',
+  'pos.floor_plan_newer',
   'pos.floor_plan_table_invalid',
   'pos.menu_not_found',
   'pos.ticket_not_found',
@@ -127,6 +129,17 @@ export const POS_ERROR_CODES = [
   'pos.print_job_not_found',
   'pos.print_job_not_claimed',
   'pos.print_job_not_reprintable',
+  'pos.device_print_invalid',
+  'pos.bill_not_found',
+  'pos.check_not_found',
+  'pos.nothing_to_bill',
+  'pos.line_billed',
+  'pos.discount_not_found',
+  'pos.discount_invalid',
+  'pos.discount_exists',
+  'pos.discount_line_whole',
+  'pos.discount_active',
+  'pos.orders_not_same_location',
 ] as const;
 
 export type PosErrorCode = (typeof POS_ERROR_CODES)[number];

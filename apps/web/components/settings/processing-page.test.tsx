@@ -132,10 +132,11 @@ describe('Settings → Kitchen & bar (ADR 0031)', () => {
       'straight onto the bill',
     );
     await userEvent.click(screen.getByTestId('processing-use-organization'));
-    await waitFor(() => expect(writes).toHaveLength(2));
+    await waitFor(() => expect(writes).toHaveLength(3));
     expect(writes.map((w) => `${w.method} ${w.url}`)).toEqual([
       `DELETE /api/v1/settings/pos.kitchenProcessing?locationId=${MAIN.id}`,
       `DELETE /api/v1/settings/pos.barProcessing?locationId=${MAIN.id}`,
+      `DELETE /api/v1/settings/pos.payAtTable?locationId=${MAIN.id}`,
     ]);
   });
 

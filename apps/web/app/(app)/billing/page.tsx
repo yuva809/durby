@@ -1,5 +1,5 @@
-import { ModulePlaceholder } from '../../../components/module-placeholder';
+import { InvoicesPage } from '../../../components/billing/invoices-page';
 
 export default function Page() {
-  return <ModulePlaceholder feature="billing" title="billing.nav.title" />;
+  return <InvoicesPage />;
 }

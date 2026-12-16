@@ -30,6 +30,8 @@ const item = (n: number, name: string, sku: string | null, extra: Partial<StockI
     packCount: null,
     packSize: null,
     packUnit: null,
+    barcodes: [],
+    tracksLots: false,
     archivedAt: null,
     ...extra,
   }) satisfies StockItem;
@@ -386,5 +388,22 @@ describe('packed lines as invoiced or by the piece (ADR 0058)', () => {
     expect(pieces[0]).toMatchObject({ quantity: '48', unitCost: '2.51', include: false });
     expect(pieces[1]).toMatchObject({ quantity: '3', unitCost: '2.00', target: TILAPIA.id });
     expect(recount(pieces, 'invoiced')[0]).toMatchObject({ quantity: '4', unitCost: '30.12' });
+  });
+});
+
+describe('one product in two sizes', () => {
+  it('keeps the pack size in both new names, so neither is a duplicate', () => {
+    const rows = matchInvoice(
+      [
+        line(null, 'INDIA GATE PREMIUM BASMATI RICE (2KG*4)'),
+        line(null, 'INDIA GATE PREMIUM BASMATI RICE (5.5KG*4)'),
+      ],
+      [],
+    );
+    expect(rows.map((r) => r.newName)).toEqual([
+      'INDIA GATE PREMIUM BASMATI RICE (2KG*4)',
+      'INDIA GATE PREMIUM BASMATI RICE (5.5KG*4)',
+    ]);
+    expect(rowProblems(rows, true, [])).toEqual([[], []]);
   });
 });

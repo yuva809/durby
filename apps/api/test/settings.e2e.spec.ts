@@ -152,8 +152,10 @@ describe('/api/v1/settings', () => {
           ['pos.ticketText', DEFAULT_TICKET_TEXT],
           ['pos.printers', DEFAULT_POS_PRINTERS],
           ['pos.printJobMaxAgeSeconds', 600],
+          ['pos.ticketsFromOrderingDevice', 'offline'],
           ['pos.kitchenProcessing', true],
           ['pos.barProcessing', true],
+          ['pos.payAtTable', true],
         ].map(([key, value]) => ({ key, value, source: 'default', dataBound: false })),
         {
           key: 'inventory.valuationMethod',

@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockState, resetMocks } from '../../test/mocks';
-import { DiscountList } from './discount-dialog';
+import { DiscountDialog, DiscountList } from './discount-dialog';
 
 vi.mock('../../app/providers', async () => (await import('../../test/mocks')).providersMock());
 vi.mock('../../app/labels-provider', async () => (await import('../../test/mocks')).labelsMock());
@@ -68,5 +68,23 @@ describe('DiscountList', () => {
     const [path, init] = mockState.store.apiFetch.mock.calls[0]!;
     expect(path).toBe(`/api/v1/pos/orders/${id(1)}/discounts/${id(4)}/void`);
     expect(init?.method).toBe('POST');
+  });
+});
+
+describe('DiscountDialog', () => {
+  it('says why a discount was refused, once (an order with a discount already)', async () => {
+    mockState.store.apiFetch.mockResolvedValue(
+      Response.json(
+        { code: 'pos.discount_exists', message: 'The item or order already has a discount.' },
+        { status: 409 },
+      ),
+    );
+    render(<DiscountDialog order={ORDER} onDone={() => undefined} />);
+    await userEvent.click(screen.getByTestId('give-discount'));
+    await userEvent.type(screen.getByTestId('discount-value'), '50');
+    await userEvent.click(screen.getByTestId('form-save'));
+    const shown = await screen.findAllByText(/already has a discount/);
+    expect(shown).toHaveLength(1);
+    expect(screen.queryByText(/Something went wrong/)).toBeNull();
   });
 });

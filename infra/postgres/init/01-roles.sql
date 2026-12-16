@@ -3,7 +3,7 @@
 -- volumes via `pnpm db:roles` (infra/postgres/apply-roles.sh).
 --
 -- PASSWORDS HERE ARE FOR LOCAL DEVELOPMENT AND TESTS ONLY.
--- Staging uses infra/staging/postgres-init/01-roles.sh (same roles; keep the two in sync).
+-- The server uses infra/server/postgres-init/01-roles.sh (same roles; keep the two in sync).
 --
 -- durby_migrator: owns the database and schema, runs migrations.
 --   CREATEDB is local-only: Prisma `migrate dev` needs it for the shadow database.

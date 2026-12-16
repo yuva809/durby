@@ -89,6 +89,13 @@ export function formatValue(field: string, value: unknown, ctx: FormatContext): 
       return formatValue('', parsed.value, ctx);
     }
   }
+  // Only the names are recorded, never the values (ADR 0101).
+  if (field === 'changedFields' && typeof value === 'string') {
+    return value
+      .split(', ')
+      .map((name) => changedFieldName(name, ctx))
+      .join(', ');
+  }
   if (Array.isArray(value)) {
     if (value.length === 0) return t('platform.auditPage.none');
     return value.map((item) => formatValue(singular(field), item, ctx)).join(', ');
@@ -124,6 +131,14 @@ export function formatValue(field: string, value: unknown, ctx: FormatContext): 
     }).format(new Date(text));
   }
   return text;
+}
+
+function changedFieldName(name: string, { t }: FormatContext): string {
+  for (const area of ['platform.businessPage', 'billing.customers']) {
+    const key = `${area}.${name}`;
+    if (isLabelKey(key)) return t(key);
+  }
+  return name;
 }
 
 /** Display names of registry keys and enum values, or null. */

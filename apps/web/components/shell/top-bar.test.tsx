@@ -194,7 +194,7 @@ describe('account card (ADR 0046)', () => {
     mockState.store.switchOrganization.mockResolvedValue({ ok: true });
     render(<AccountCard />);
     const card = screen.getByTestId('account-card');
-    expect(within(card).getByTestId('organization').textContent).toBe('Demo Bistro');
+    expect(within(card).getByTestId('account-active-organization').textContent).toBe('Demo Bistro');
     await userEvent.click(card);
     const orgs = await screen.findAllByTestId('account-organization');
     expect(orgs.map((o) => o.textContent)).toEqual(['Demo Bistro', 'AsiaMight']);

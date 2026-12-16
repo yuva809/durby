@@ -125,6 +125,24 @@ export const appEnvSchema = z
     /** `off`: updates go to the bell and push only (ADR 0083). Account emails are not affected. */
     NOTIFICATION_EMAILS: z.enum(['on', 'off']).default('on'),
 
+    // Fiscal (docs/modules/fiscal.md, ADR 0090): Durby's fiskaly account (SIGN DE cloud TSE). All three or none;
+    // without them the fiscal module answers "not configured" (outside production: an in-memory fake fiskaly).
+    FISKALY_API_KEY: optionalText(z.string().min(8)),
+    FISKALY_API_SECRET: optionalText(z.string().min(8)),
+    /** 64 hex characters (openssl rand -hex 32): seals each location's fiskaly secret and TSS admin PIN. */
+    FISCAL_ENCRYPTION_KEY: optionalText(
+      z.string().regex(/^[0-9a-f]{64}$/i, 'must be 64 hex characters (openssl rand -hex 32)'),
+    ),
+    FISKALY_SIGN_URL: optionalText(z.url({ protocol: /^https$/ })),
+    FISKALY_MANAGEMENT_URL: optionalText(z.url({ protocol: /^https$/ })),
+    FISKALY_DSFINVK_URL: optionalText(z.url({ protocol: /^https$/ })),
+    /**
+     * Testing only: every location's TSE under the key's own fiskaly organization (no managed organization per
+     * location), for a key that belongs to a managed organization itself. Never for real restaurants: each needs
+     * its own fiskaly organization (ADR 0090).
+     */
+    FISKALY_SHARED_ORGANIZATION: z.stringbool().default(false),
+
     // Durby staff and the admin portal (docs/platform/admin-portal.md, ADR 0017).
     /** Only these domains can be invited as staff. */
     STAFF_EMAIL_DOMAINS: domainList,
@@ -167,6 +185,14 @@ export const appEnvSchema = z
           });
         }
       }
+    }
+    const fiskaly = [env.FISKALY_API_KEY, env.FISKALY_API_SECRET, env.FISCAL_ENCRYPTION_KEY];
+    if (fiskaly.some((v) => v !== undefined) && fiskaly.some((v) => v === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FISKALY_API_KEY'],
+        message: 'FISKALY_API_KEY, FISKALY_API_SECRET and FISCAL_ENCRYPTION_KEY go together',
+      });
     }
     const push = [env.WEB_PUSH_PUBLIC_KEY, env.WEB_PUSH_PRIVATE_KEY, env.WEB_PUSH_SUBJECT];
     if (push.some((v) => v !== undefined) && push.some((v) => v === undefined)) {

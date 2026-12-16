@@ -21,10 +21,16 @@ import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { ConsumptionCostReader } from '../src/modules/inventory';
 import { ConsumptionHandler } from '../src/modules/inventory/consumption.handler';
 import { EntitlementsAdmin } from '../src/platform/config/entitlements';
 import { type OutboxEvent, OutboxEventRunner, type RunOutcome } from '../src/platform/outbox';
-import { TENANT_PRISMA, TenantContext, type TenantPrismaClient } from '../src/platform/tenancy';
+import {
+  asTenantDb,
+  TENANT_PRISMA,
+  TenantContext,
+  type TenantPrismaClient,
+} from '../src/platform/tenancy';
 import { withIdempotencyKey } from './support/idempotency';
 import { RbacSeed, type SeededOrg } from './support/rbac';
 
@@ -211,8 +217,22 @@ describe('inventory recipes and sales consumption', () => {
         ).body,
       );
       expect(recipe.lines).toEqual([
-        { itemId: r.cream, itemName: 'Cream', unit: 'l', quantity: '0.050' },
-        { itemId: r.tomatoes, itemName: 'Tomatoes', unit: 'kg', quantity: '0.300' },
+        {
+          itemId: r.cream,
+          itemName: 'Cream',
+          unit: 'l',
+          quantity: '0.050',
+          contentUnit: null,
+          itemQuantity: '0.0500',
+        },
+        {
+          itemId: r.tomatoes,
+          itemName: 'Tomatoes',
+          unit: 'kg',
+          quantity: '0.300',
+          contentUnit: null,
+          itemQuantity: '0.3000',
+        },
       ]);
       await putRecipe(r, r.soup, [
         { itemId: r.cream, quantity: '0.050' },
@@ -340,6 +360,58 @@ describe('inventory recipes and sales consumption', () => {
       expect(docs[0]!.number).toMatch(/^CON-/);
     });
 
+    it('takes a bottle by its content: 40 ml of a 0.7 l bottle per drink (ADR 0087)', async () => {
+      const r = await restaurant();
+      const rum = stockItemSchema.parse(
+        (
+          await send('post', r.owner, '/inventory/items', {
+            name: 'Rum 0.7',
+            unit: 'pc',
+            packCount: 6,
+            packSize: '0.7',
+            packUnit: 'l',
+          }).expect(201)
+        ).body,
+      ).id;
+      await send('post', r.owner, '/inventory/receipts', {
+        warehouseId: r.bar,
+        lines: [{ itemId: rum, quantity: '6', unitCost: '14' }],
+      }).expect(201);
+      // Grams of a bottle sold by the litre: refused.
+      await putRecipe(r, r.beerDish, [{ itemId: rum, quantity: '40', contentUnit: 'g' }]).expect(
+        400,
+      );
+      const recipe = recipeSchema.parse(
+        (
+          await putRecipe(r, r.beerDish, [
+            { itemId: rum, quantity: '40', contentUnit: 'ml' },
+          ]).expect(200)
+        ).body,
+      );
+      expect(recipe.lines[0]).toMatchObject({
+        quantity: '40.000',
+        contentUnit: 'ml',
+        itemQuantity: '0.0571',
+      });
+      const costs = dishCostListResponseSchema.parse(
+        (await get(r.owner, '/inventory/costs').expect(200)).body,
+      ).data;
+      expect(costs.find((c) => c.productId === r.beerDish)?.cost).toBe('0.80');
+      await sendItems(r, [{ productId: r.beerDish, quantity: 3 }]);
+      await deliver(r.org.id);
+      // 3 × 0.0571… = 0.171 bottles.
+      expect(await level(r, r.bar, 'Rum 0.7')).toBe('5.829');
+      // Its content can't turn into a weight while the recipe uses it.
+      await send('patch', r.owner, `/inventory/items/${rum}`, {
+        packSize: '1',
+        packUnit: 'kg',
+      }).expect(409);
+      await send('patch', r.owner, `/inventory/items/${rum}`, {
+        packSize: '1',
+        packUnit: 'l',
+      }).expect(200);
+    });
+
     it('puts voided dishes back, and a redelivered event books nothing twice', async () => {
       const r = await restaurant();
       await withRecipes(r);
@@ -359,6 +431,52 @@ describe('inventory recipes and sales consumption', () => {
         (await get(r.owner, `/inventory/documents/${docs[0]!.id}`).expect(200)).body,
       );
       expect(back.lines.find((l) => l.itemName === 'Tomatoes')?.quantity).toBe('0.300');
+    });
+
+    it('keeps what each sold line cost when it was sent, whatever costs do later (ADR 0107)', async () => {
+      const r = await restaurant();
+      await withRecipes(r);
+      const { order } = await sendItems(r, [
+        { productId: r.soup, quantity: 2 },
+        { productId: r.beerDish, quantity: 3 },
+      ]);
+      const soupLine = order.tickets.flatMap((t) => t.lines).find((l) => l.productId === r.soup)!;
+      await send('post', r.owner, `/pos/orders/${order.id}/voids`, {
+        lines: [{ lineId: soupLine.id, quantity: 1 }],
+      }).expect(201);
+      await deliver(r.org.id);
+      await redeliverLast(r.org.id);
+      const rows = await seed.as(r.org.id, (db) =>
+        db.stockConsumptionLine.findMany({
+          orderBy: [{ createdAt: 'asc' }, { quantity: 'desc' }],
+          select: { lineId: true, quantity: true, cost: true },
+        }),
+      );
+      // Soup 2 × 0.80, beer 3 × 0.80, then the voided soup back: -1 × 0.80. Booked once each.
+      expect(rows.map((x) => [x.quantity, x.cost.toFixed(4)]).sort()).toEqual(
+        [
+          [-1, '-0.8000'],
+          [2, '1.6000'],
+          [3, '2.4000'],
+        ].sort(),
+      );
+      // A later, dearer delivery changes no past line.
+      await send('post', r.owner, '/inventory/receipts', {
+        warehouseId: r.kitchen,
+        lines: [{ itemId: r.tomatoes, quantity: '10', unitCost: '20' }],
+      }).expect(201);
+      const reader = app.get(ConsumptionCostReader);
+      const costs = await seed.as(r.org.id, (db) =>
+        reader.lineCosts([soupLine.id, uuidv7()], asTenantDb(db)),
+      );
+      expect(costs).toEqual([{ lineId: soupLine.id, perPortion: '0.8000' }]);
+      // Append-only.
+      await expect(
+        seed.as(r.org.id, (db) => db.stockConsumptionLine.updateMany({ data: { quantity: 9 } })),
+      ).rejects.toThrow();
+      await expect(
+        seed.as(r.org.id, (db) => db.stockConsumptionLine.deleteMany({})),
+      ).rejects.toThrow();
     });
 
     it('goes below zero for a sale whatever the stock setting says', async () => {

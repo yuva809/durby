@@ -22,7 +22,7 @@ import type {
   StockUnit,
   TransferRequest,
 } from '@durby/shared';
-import { checkOpeningStockRows, ITEM_MOVEMENTS_LIMIT } from '@durby/shared';
+import { checkOpeningStockRows, countPackSize, ITEM_MOVEMENTS_LIMIT } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { SettingsService } from '../../platform/config/settings';
 import { IdempotencyService } from '../../platform/idempotency';
@@ -39,7 +39,8 @@ import {
 import { CatalogService } from '../catalog';
 import { inventoryErrors } from './inventory-errors';
 import { ITEM_SELECT, itemResponse, itemSnapshot } from './setup.service';
-import { componentNeeds, outputUnitCost, toBaseUnits } from './item-rules';
+import { applyLots } from './lot-booking';
+import { componentNeeds, outputUnitCost, recipeItemQuantity, toBaseUnits } from './item-rules';
 import { bookIn, bookOut, costText, type Level, quantityText, valueOf } from './valuation';
 
 /** Prisma returns `numeric` columns as Decimal objects; only their exact text is used here. */
@@ -117,6 +118,8 @@ interface PlannedMovement {
   quantity: Decimal;
   unitCost: Decimal;
   expiresOn?: string | null;
+  /** The supplier's lot number, for an item that tracks lots (ADR 0089). */
+  lotNumber?: string | null;
 }
 
 /** A date column as "2027-03-31" (Prisma reads DATE as UTC midnight). */
@@ -155,6 +158,7 @@ export class StockService {
   receive(body: ReceiptRequest): Promise<StockDocument> {
     // Best before per line, as given (ADR 0062).
     const expiry = body.lines.map((l) => l.expiresOn ?? null);
+    const lotNumbers = body.lines.map((l) => l.lotNumber ?? null);
     let lines = body.lines.map((l) => ({
       itemId: l.itemId,
       quantity: new Decimal(l.quantity),
@@ -166,8 +170,17 @@ export class StockService {
       warehouseId: body.warehouseId,
       itemIds: body.lines.map((l) => l.itemId),
       prepare: async (tx) => {
+        // Lots need a best-before date on every line (ADR 0089).
+        const undated = body.lines.filter((l) => !l.expiresOn).map((l) => l.itemId);
+        if (undated.length > 0) {
+          const lotItems = await tx.stockItem.findMany({
+            where: { id: { in: undated }, tracksLots: true },
+            select: { id: true },
+          });
+          if (lotItems.length > 0) throw inventoryErrors.expiryRequired(lotItems.map((i) => i.id));
+        }
         const unitIds = [...new Set(body.lines.flatMap((l) => (l.unitId ? [l.unitId] : [])))];
-        if (unitIds.length === 0) return;
+        if (unitIds.length === 0 && !body.lines.some((l) => l.inPacks)) return;
         const [units, items] = await Promise.all([
           tx.unitOfMeasure.findMany({
             where: { id: { in: unitIds }, archivedAt: null },
@@ -175,15 +188,32 @@ export class StockService {
           }),
           tx.stockItem.findMany({
             where: { id: { in: body.lines.map((l) => l.itemId) } },
-            select: { id: true, unit: true },
+            select: { id: true, unit: true, packCount: true },
           }),
         ]);
+        const perPack = new Map(items.map((i) => [i.id, countPackSize(i)]));
         const unitById = new Map(units.map((u) => [u.id, u]));
         const missing = unitIds.filter((id) => !unitById.has(id));
         if (missing.length > 0) throw inventoryErrors.unitNotFound(missing);
         const itemUnit = new Map(items.map((i) => [i.id, i.unit]));
         const mismatched: string[] = [];
         lines = body.lines.map((line, i) => {
+          if (line.inPacks) {
+            // The item's own case (ADR 0087): cases × pack count pieces, the cost per piece.
+            const pieces = perPack.get(line.itemId);
+            if (!pieces || line.unitId) {
+              mismatched.push(line.itemId);
+              return lines[i]!;
+            }
+            return {
+              itemId: line.itemId,
+              ...toBaseUnits(
+                new Decimal(line.quantity),
+                new Decimal(line.unitCost),
+                new Decimal(pieces),
+              )!,
+            };
+          }
           const unit = line.unitId ? unitById.get(line.unitId)! : null;
           if (!unit) return lines[i]!;
           const base =
@@ -219,6 +249,7 @@ export class StockService {
             quantity,
             unitCost: booked.unitCost,
             expiresOn: booked.expiresOn,
+            lotNumber: lotNumbers[index],
           };
         }),
     });
@@ -424,8 +455,15 @@ export class StockService {
     return result;
   }
 
-  adjust(body: AdjustmentRequest): Promise<StockDocument> {
+  /** `complete`: runs in the booking's transaction (a stock count marked approved). */
+  adjust(
+    body: AdjustmentRequest,
+    options: {
+      complete?: (tx: TenantTransactionClient, document: StockDocument) => Promise<unknown>;
+    } = {},
+  ): Promise<StockDocument> {
     return this.post({
+      complete: options.complete,
       kind: 'adjustment',
       key: 'inventory.stock.adjust',
       warehouseId: body.warehouseId,
@@ -452,7 +490,25 @@ export class StockService {
 
   transfer(body: TransferRequest): Promise<StockDocument> {
     if (body.fromWarehouseId === body.toWarehouseId) throw inventoryErrors.sameWarehouse();
+    // Lines in the item's own cases become pieces (ADR 0087).
+    const pieces = body.lines.map((l) => new Decimal(l.quantity));
     return this.post({
+      prepare: async (tx) => {
+        if (!body.lines.some((l) => l.inPacks)) return;
+        const items = await tx.stockItem.findMany({
+          where: { id: { in: body.lines.map((l) => l.itemId) } },
+          select: { id: true, unit: true, packCount: true },
+        });
+        const perPack = new Map(items.map((i) => [i.id, countPackSize(i)]));
+        const mismatched = body.lines.flatMap((line, i) => {
+          if (!line.inPacks) return [];
+          const size = perPack.get(line.itemId);
+          if (!size) return [line.itemId];
+          pieces[i] = pieces[i]!.times(size);
+          return [];
+        });
+        if (mismatched.length > 0) throw inventoryErrors.unitMismatch(mismatched);
+      },
       kind: 'transfer',
       key: 'inventory.stock.transfer',
       warehouseId: body.fromWarehouseId,
@@ -460,8 +516,8 @@ export class StockService {
       itemIds: body.lines.map((l) => l.itemId),
       header: { note: body.note || null },
       plan: (levels) =>
-        body.lines.flatMap((line) => {
-          const quantity = new Decimal(line.quantity);
+        body.lines.flatMap((line, index) => {
+          const quantity = pieces[index]!;
           const out = bookOut(levels.get(body.fromWarehouseId, line.itemId), quantity);
           levels.set(body.fromWarehouseId, line.itemId, out.level);
           // The stock brings its cost and expiry date along, like a receipt at the source's average.
@@ -566,7 +622,7 @@ export class StockService {
         quantity: true,
         averageCost: true,
         expiresOn: true,
-        item: { select: { name: true, unit: true, minQuantity: true } },
+        item: { select: { name: true, unit: true, minQuantity: true, packCount: true } },
       },
       orderBy: [{ item: { name: 'asc' } }, { itemId: 'asc' }, { warehouseId: 'asc' }],
     });
@@ -579,6 +635,7 @@ export class StockService {
         itemId: row.itemId,
         itemName: row.item.name,
         unit: row.item.unit,
+        packCount: countPackSize(row.item),
         quantity: quantityText(quantity),
         averageCost: prices ? costText(averageCost) : null,
         value: prices ? valueOf(quantity, averageCost).toFixed(2) : null,
@@ -879,13 +936,28 @@ export class StockService {
     if (booked) return 'nothing';
     const recipe = await tx.recipeLine.findMany({
       where: { productId: { in: [...new Set(payload.lines.map((l) => l.productId))] } },
-      select: { productId: true, itemId: true, quantity: true },
+      select: {
+        productId: true,
+        itemId: true,
+        quantity: true,
+        contentUnit: true,
+        item: { select: { unit: true, packSize: true, packUnit: true } },
+      },
     });
     const totals = new Map<string, Decimal>();
+    // What each order line used per item, for its cost when sold (ADR 0107).
+    const perLine = new Map<string, Map<string, Decimal>>();
     for (const line of payload.lines) {
+      const used = new Map<string, Decimal>();
+      perLine.set(line.lineId, used);
       for (const r of recipe.filter((x) => x.productId === line.productId)) {
-        const used = new Decimal(r.quantity.toFixed(3)).times(line.quantity);
-        totals.set(r.itemId, (totals.get(r.itemId) ?? new Decimal(0)).plus(used));
+        // By content, a share of a piece (ADR 0087); the item keeps its content while a recipe uses it.
+        const perPortion =
+          recipeItemQuantity(new Decimal(r.quantity.toFixed(3)), r.contentUnit as never, r.item) ??
+          new Decimal(0);
+        const qty = perPortion.times(line.quantity).toDecimalPlaces(3);
+        totals.set(r.itemId, (totals.get(r.itemId) ?? new Decimal(0)).plus(qty));
+        used.set(r.itemId, (used.get(r.itemId) ?? new Decimal(0)).plus(qty));
       }
     }
     const itemIds = [...totals.keys()].filter((id) => !totals.get(id)!.isZero()).sort();
@@ -935,6 +1007,24 @@ export class StockService {
       movements,
       levels,
     });
+    const unitCost = new Map(movements.map((m) => [m.itemId, m.unitCost]));
+    const lines = payload.lines.flatMap((line) => {
+      const used = perLine.get(line.lineId)!;
+      if (used.size === 0) return [];
+      let cost = new Decimal(0);
+      for (const [itemId, qty] of used) cost = cost.plus(qty.times(unitCost.get(itemId) ?? 0));
+      return [
+        {
+          tenantId,
+          ticketId: payload.ticketId,
+          lineId: line.lineId,
+          productId: line.productId,
+          quantity: line.quantity,
+          cost: cost.toDecimalPlaces(4),
+        },
+      ];
+    });
+    if (lines.length > 0) await tx.stockConsumptionLine.createMany({ data: lines });
     return 'booked';
   }
 
@@ -1272,7 +1362,8 @@ export class StockService {
       },
       select: { id: true },
     });
-    await tx.stockMovement.createMany({
+    const written = await tx.stockMovement.createManyAndReturn({
+      select: { id: true },
       data: input.movements.map((m) => ({
         tenantId,
         documentId: document.id,
@@ -1284,15 +1375,36 @@ export class StockService {
         expiresOn: m.expiresOn ? new Date(`${m.expiresOn}T00:00:00.000Z`) : null,
       })),
     });
-    for (const [warehouseId, itemId, level] of input.levels.entries()) {
-      await tx.$executeRaw`
-        UPDATE stock_levels
-        SET quantity = ${quantityText(level.quantity)}::numeric,
-            average_cost = ${costText(level.averageCost)}::numeric,
-            expires_on = ${level.expiresOn}::date,
-            updated_at = now()
-        WHERE warehouse_id = ${warehouseId}::uuid AND item_id = ${itemId}::uuid`;
+    // Items that track lots (ADR 0089): FEFO out, lots in; their level's date is their earliest lot's.
+    const earliestLot = await applyLots(
+      tx,
+      tenantId,
+      input.kind,
+      input.movements.map((m, i) => ({ ...m, id: written[i]!.id })),
+    );
+    for (const [key, expiresOn] of earliestLot) {
+      const [warehouseId, itemId] = key.split(':') as [string, string];
+      const level = input.levels.get(warehouseId, itemId);
+      input.levels.set(warehouseId, itemId, {
+        ...level,
+        expiresOn: level.quantity.greaterThan(0) ? expiresOn : null,
+      });
     }
+    const changed = input.levels.entries();
+    await tx.$executeRaw`
+      UPDATE stock_levels AS s
+      SET quantity = n.quantity::numeric,
+          average_cost = n.average_cost::numeric,
+          expires_on = NULLIF(n.expires_on, '')::date,
+          updated_at = now()
+      FROM unnest(
+        ${changed.map(([w]) => w)}::text[]::uuid[],
+        ${changed.map(([, i]) => i)}::text[]::uuid[],
+        ${changed.map(([, , l]) => quantityText(l.quantity))}::text[],
+        ${changed.map(([, , l]) => costText(l.averageCost))}::text[],
+        ${changed.map(([, , l]) => l.expiresOn ?? '')}::text[]
+      ) AS n (warehouse_id, item_id, quantity, average_cost, expires_on)
+      WHERE s.warehouse_id = n.warehouse_id AND s.item_id = n.item_id`;
     await this.notifyLowStock(tx, input.levels);
     const row: DocumentRow = await tx.stockDocument.findUniqueOrThrow({
       where: { id: document.id },
@@ -1399,29 +1511,43 @@ async function lockLevels(
   const pairs = warehouseIds
     .flatMap((w) => itemIds.map((i) => [w, i] as const))
     .sort(([w1, i1], [w2, i2]) => (w1 === w2 ? i1.localeCompare(i2) : w1.localeCompare(w2)));
-  for (const [warehouseId, itemId] of pairs) {
-    await tx.$executeRaw`
-      INSERT INTO stock_levels (tenant_id, warehouse_id, item_id, quantity, average_cost, updated_at)
-      VALUES (${tenantId}::uuid, ${warehouseId}::uuid, ${itemId}::uuid, 0, 0, now())
-      ON CONFLICT (tenant_id, warehouse_id, item_id) DO NOTHING`;
-  }
+  // One statement each, however many items (a request of 500 has 1,000 pairs), still in the fixed order.
+  await tx.$executeRaw`
+    INSERT INTO stock_levels (tenant_id, warehouse_id, item_id, quantity, average_cost, updated_at)
+    SELECT ${tenantId}::uuid, p.w, p.i, 0, 0, now()
+    FROM unnest(
+      ${pairs.map(([w]) => w)}::text[]::uuid[],
+      ${pairs.map(([, i]) => i)}::text[]::uuid[]
+    ) AS p (w, i)
+    ORDER BY p.w, p.i
+    ON CONFLICT (tenant_id, warehouse_id, item_id) DO NOTHING`;
   const map = new Map<string, Level>();
   const locked = new Map<string, Level>();
   const touched = new Set<string>();
-  for (const [warehouseId, itemId] of pairs) {
-    const [row] = await tx.$queryRaw<
-      { quantity: string; average_cost: string; expires_on: string | null }[]
-    >`
-      SELECT quantity::text, average_cost::text, expires_on::text FROM stock_levels
-      WHERE warehouse_id = ${warehouseId}::uuid AND item_id = ${itemId}::uuid
-      FOR UPDATE`;
+  // `pairs` is every warehouse with every item, so the two lists name exactly its rows.
+  const rows = await tx.$queryRaw<
+    {
+      warehouse_id: string;
+      item_id: string;
+      quantity: string;
+      average_cost: string;
+      expires_on: string | null;
+    }[]
+  >`
+    SELECT warehouse_id::text, item_id::text, quantity::text, average_cost::text, expires_on::text
+    FROM stock_levels
+    WHERE warehouse_id = ANY(${warehouseIds}::text[]::uuid[])
+      AND item_id = ANY(${itemIds}::text[]::uuid[])
+    ORDER BY stock_levels.warehouse_id, stock_levels.item_id
+    FOR UPDATE`;
+  for (const row of rows) {
     const level = {
-      quantity: new Decimal(row!.quantity),
-      averageCost: new Decimal(row!.average_cost),
-      expiresOn: row!.expires_on,
+      quantity: new Decimal(row.quantity),
+      averageCost: new Decimal(row.average_cost),
+      expiresOn: row.expires_on,
     };
-    map.set(`${warehouseId}:${itemId}`, level);
-    locked.set(`${warehouseId}:${itemId}`, level);
+    map.set(`${row.warehouse_id}:${row.item_id}`, level);
+    locked.set(`${row.warehouse_id}:${row.item_id}`, level);
   }
   return {
     get: (w, i) => map.get(`${w}:${i}`)!,

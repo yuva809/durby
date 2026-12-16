@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { TableColor, TableShape } from '@durby/shared';
+import type { LivePlan, TableColor, TableShape } from '@durby/shared';
 import { z } from 'zod';
 import {
   asTenantDb,
@@ -7,6 +7,7 @@ import {
   type TenantPrismaClient,
   type TenantTransactionClient,
 } from '../../platform/tenancy';
+import { readLivePlans } from './live-plans';
 
 /** A dining table as other modules see it (docs/modules/reservations.md → R0.3). */
 export interface FloorTable {
@@ -40,6 +41,8 @@ export interface OpenOrderRef {
   openedAt: Date;
   /** Guests at the table, or null when not recorded. */
   covers: number | null;
+  /** Who opened it (the waiter, ADR 0025): a user id only; names come from MemberNames. */
+  openedByUserId: string;
 }
 
 const TABLE_SELECT = {
@@ -81,6 +84,18 @@ export class PosFloorReader {
       orderBy: [...FLOOR_ORDER],
     });
     return rows.map(toFloorTable);
+  }
+
+  /**
+   * The published floor plan of each of the location's areas (ADR 0073): layout only, no orders. The host map reads
+   * them with its own booking key (docs/modules/reservations.md → Host map). `tx` as above.
+   */
+  async livePlans(locationId: string, tx?: TenantTransactionClient): Promise<LivePlan[]> {
+    if (!uuid.safeParse(locationId).success) return [];
+    if (tx) return readLivePlans(tx, locationId);
+    return this.db.$transaction((t) => readLivePlans(t, locationId), {
+      isolationLevel: 'RepeatableRead',
+    });
   }
 
   /** One table, archived or not; null if it doesn't exist in this tenant. */
@@ -133,7 +148,7 @@ export class PosFloorReader {
     if (!uuid.safeParse(locationId).success) return [];
     const rows = await asTenantDb(tx ?? this.db).posOrder.findMany({
       where: { locationId, status: 'open' },
-      select: { id: true, tableId: true, openedAt: true, covers: true },
+      select: { id: true, tableId: true, openedAt: true, covers: true, openedByUserId: true },
       orderBy: [{ table: { sortOrder: 'asc' } }, { table: { name: 'asc' } }, { tableId: 'asc' }],
     });
     return rows.map((r) => ({
@@ -141,6 +156,7 @@ export class PosFloorReader {
       orderId: r.id,
       openedAt: r.openedAt,
       covers: r.covers,
+      openedByUserId: r.openedByUserId,
     }));
   }
 }

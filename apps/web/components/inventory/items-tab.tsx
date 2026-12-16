@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  BARCODE_PATTERN,
+  ITEM_BARCODES_MAX,
   EMPTY_PACK,
   type PackSize,
   packFields,
@@ -37,8 +39,10 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Checkbox } from '../ui/checkbox';
+import { Label } from '../ui/label';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
+import { BarcodeScanButton } from './barcode-scanner';
 import { LocationFilter, stockQueryOf } from './location-filter';
 import type { InventoryData } from './inventory-page';
 
@@ -324,6 +328,10 @@ export function ItemDialog({
   const [categoryId, setCategoryId] = useState('');
   // Brand and pack size (ADR 0055): "8 × 1 kg" is 8 pieces of 1 kg in a box.
   const [brand, setBrand] = useState('');
+  // Barcodes (ADR 0088), comma separated: the piece's and the case's.
+  const [codes, setCodes] = useState('');
+  const [caseCodes, setCaseCodes] = useState('');
+  const [lots, setLots] = useState(false);
   const [pack, setPack] = useState<PackSize>(EMPTY_PACK);
   const [warehouseId, setWarehouseId] = useState('');
   const [opening, setOpening] = useState('');
@@ -414,6 +422,19 @@ export function ItemDialog({
         setSalePrice(item?.salePrice ?? '');
         setCategoryId(item ? (item.categoryId ?? '') : (defaultCategoryId ?? ''));
         setBrand(item?.brand ?? '');
+        setLots(item?.tracksLots ?? false);
+        setCodes(
+          (item?.barcodes ?? [])
+            .filter((b) => !b.case)
+            .map((b) => b.code)
+            .join(', '),
+        );
+        setCaseCodes(
+          (item?.barcodes ?? [])
+            .filter((b) => b.case)
+            .map((b) => b.code)
+            .join(', '),
+        );
         setPack(
           item
             ? {
@@ -450,6 +471,8 @@ export function ItemDialog({
         if (name.trim() === '' || (min.trim() !== '' && !isQuantity(min))) return null;
         if (!stockOnly && packProblems(pack).length > 0) return null;
         const packed = packFields(pack);
+        const barcodes = barcodeList(codes, caseCodes);
+        if (barcodes === null) return null;
         if (salePrice.trim() !== '' && !priceSchema.safeParse(salePrice.trim()).success)
           return null;
         if (item) {
@@ -480,6 +503,8 @@ export function ItemDialog({
                   packCount: packed.packCount ?? null,
                   packSize: packed.packSize ?? null,
                   packUnit: packed.packUnit ?? null,
+                  barcodes,
+                  tracksLots: lots,
                 });
             if (!updated.ok || !adding) return updated;
             const note = remarks.trim() ? { note: remarks.trim().slice(0, 500) } : {};
@@ -518,6 +543,8 @@ export function ItemDialog({
             ...(categories && categoryId ? { categoryId } : {}),
             ...(brand.trim() ? { brand: brand.trim().slice(0, 100) } : {}),
             ...packed,
+            ...(barcodes.length > 0 ? { barcodes } : {}),
+            ...(lots ? { tracksLots: true } : {}),
           });
           // Opening stock goes into the chosen warehouse only, as a receipt.
           if (!created.ok || !created.data || openingQty === '' || Number(openingQty) <= 0) {
@@ -625,6 +652,36 @@ export function ItemDialog({
               data-testid="item-brand"
             />
           </Field>
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id={`${id}-lots`}
+              checked={lots}
+              onCheckedChange={(v) => setLots(v === true)}
+              data-testid="item-tracks-lots"
+            />
+            <div className="grid gap-0.5">
+              <Label htmlFor={`${id}-lots`} className="font-normal">
+                {t('inventory.lots.tracks')}
+              </Label>
+              <p className="text-xs text-muted-foreground">{t('inventory.lots.tracksHint')}</p>
+            </div>
+          </div>
+          <BarcodeField
+            id={`${id}-codes`}
+            label={t('inventory.barcodes.piece')}
+            value={codes}
+            onChange={setCodes}
+            invalid={checked && barcodeList(codes, '') === null}
+            testId="item-barcodes"
+          />
+          <BarcodeField
+            id={`${id}-case-codes`}
+            label={t('inventory.barcodes.case')}
+            value={caseCodes}
+            onChange={setCaseCodes}
+            invalid={checked && barcodeList('', caseCodes) === null}
+            testId="item-case-barcodes"
+          />
           <Field
             id={`${id}-pack-count`}
             label={t('inventory.invoice.packSize')}
@@ -853,5 +910,56 @@ export function ItemDialog({
         </section>
       )}
     </FormDialog>
+  );
+}
+
+/** The barcodes typed (comma or space separated), case codes marked; null when one isn't a barcode (ADR 0088). */
+function barcodeList(codes: string, caseCodes: string): { code: string; case?: true }[] | null {
+  const split = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
+  const list = [
+    ...split(codes).map((code) => ({ code })),
+    ...split(caseCodes).map((code) => ({ code, case: true as const })),
+  ];
+  if (list.some((b) => !BARCODE_PATTERN.test(b.code))) return null;
+  // The same code twice counts once (the case wins).
+  const unique = new Map(list.map((b) => [b.code, b]));
+  return [...unique.values()].slice(0, ITEM_BARCODES_MAX);
+}
+
+function BarcodeField({
+  id,
+  label,
+  value,
+  onChange,
+  invalid,
+  testId,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  invalid: boolean;
+  testId: string;
+}) {
+  const t = useT();
+  return (
+    <Field id={id} label={label} problem={invalid ? t('inventory.barcodes.invalid') : null}>
+      <div className="flex w-full min-w-0 items-center gap-2">
+        <Input
+          id={id}
+          value={value}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={invalid || undefined}
+          onChange={(e) => onChange(e.target.value)}
+          className="min-w-0 flex-1"
+          data-testid={testId}
+        />
+        <BarcodeScanButton
+          testId={`${testId}-scan`}
+          onCode={(code) => onChange(value.trim() ? `${value.trim()}, ${code}` : code)}
+        />
+      </div>
+    </Field>
   );
 }

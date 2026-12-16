@@ -189,8 +189,11 @@ describe('custom-role editor', () => {
       'platform.settings',
       'platform.labels',
       'platform.audit',
+      'platform.devices',
+      'platform.businessProfile',
       'platform.feedback',
       'catalog.products',
+      'catalog.availability',
       'inventory.stock',
       'inventory.invoices',
       'inventory.warehouses',
@@ -206,6 +209,8 @@ describe('custom-role editor', () => {
       'reservations.bookings',
       'reservations.waitlist',
       'reservations.setup',
+      'billing.invoices',
+      'billing.customers',
       'orders.orders',
       'orders.customers',
       'orders.picking',
@@ -213,6 +218,7 @@ describe('custom-role editor', () => {
       'orders.requests',
       'reports.sales',
       'reports.reservations',
+      'reports.profit',
     ]);
     expect(groups.flatMap((g) => g.keys)).toEqual([...PERMISSION_KEYS]);
     for (const locale of LOCALES) {

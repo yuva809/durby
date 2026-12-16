@@ -42,6 +42,8 @@ export const INVENTORY_PAGES: readonly NavItem[] = [
     'inventory.nav.adjustments',
     'inventory.stock.adjust',
   ),
+  page('counts', '/inventory/counts', 'inventory.nav.counts', 'inventory.stock.adjust'),
+  page('lots', '/inventory/lots', 'inventory.nav.lots', 'inventory.stock.read'),
   page('bom', '/inventory/bom', 'inventory.nav.bom', 'inventory.stock.read'),
   page('production', '/inventory/production', 'inventory.nav.production', 'inventory.stock.read'),
 ];

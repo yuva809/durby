@@ -75,6 +75,11 @@ export interface InventoryData {
   categories: ProductCategory[] | null;
   can: (key: PermissionKey) => boolean;
   reload: () => void;
+  /**
+   * Goes up with every `reload`: views that load stock themselves (the category overview) reload it too, so an item
+   * added with opening stock shows its quantity at once.
+   */
+  version?: number;
 }
 
 /** "Location · Warehouse" when there are several locations, else the warehouse's name. */
@@ -143,7 +148,9 @@ function Inventory({
     // Branches send requests; those who approve them don't.
     !can('orders.requests.approve');
   const tabs = TABS.filter((x) => !x.permission || can(x.permission));
+  const [version, setVersion] = useState(0);
   const reload = () => {
+    setVersion((v) => v + 1);
     reloadLocations();
     reloadWarehouses();
     reloadItems();
@@ -166,6 +173,7 @@ function Inventory({
               categories: readsCategories && categories.status === 'ready' ? categories.data : null,
               can,
               reload,
+              version,
             })
           }
         </Loaded>

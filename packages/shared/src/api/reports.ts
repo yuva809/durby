@@ -115,8 +115,9 @@ export const salesItemsResponseSchema = z.object({
   data: z.array(
     z.object({
       productId: z.uuid(),
-      name: z.string(),
-      categoryName: z.string(),
+      /** null: no longer in the catalog; its sales still count. */
+      name: z.string().nullable(),
+      categoryName: z.string().nullable(),
       quantity: z.int(),
       gross: money,
     }),
@@ -127,8 +128,9 @@ export const salesCategoriesResponseSchema = z.object({
   currency: z.string(),
   data: z.array(
     z.object({
-      categoryId: z.uuid(),
-      name: z.string(),
+      /** null: products no longer in the catalog, together. */
+      categoryId: z.uuid().nullable(),
+      name: z.string().nullable(),
       quantity: z.int(),
       gross: money,
       /** Percent of the period's gross, one decimal; null when that is zero. */
@@ -145,7 +147,8 @@ export const tablesReportResponseSchema = z.object({
     z.object({
       tableId: z.uuid(),
       locationId: z.uuid(),
-      name: z.string(),
+      /** null: the table was removed since. */
+      name: z.string().nullable(),
       orders: z.int(),
       averageMinutes: z.int(),
     }),
@@ -155,7 +158,7 @@ export const tablesReportResponseSchema = z.object({
     z.object({
       tableId: z.uuid(),
       locationId: z.uuid(),
-      name: z.string(),
+      name: z.string().nullable(),
       openedAt: z.iso.datetime(),
       covers: z.int().nullable(),
     }),
@@ -189,7 +192,53 @@ export const reservationsReportResponseSchema = z.object({
   ),
 });
 
+/** Revenue without VAT against the ingredient cost booked when sold (ADR 0107); `costed*` covers lines with a cost. */
+const profitFiguresSchema = z.object({
+  /** All sales without VAT. */
+  net: money,
+  /** Sales without VAT of the lines with a recorded cost. */
+  costedNet: money,
+  /** net − costedNet: left out of cost and profit (no recipe, or sold before costs were kept). */
+  uncostedNet: money,
+  cost: money,
+  /** costedNet − cost. */
+  profit: money,
+  /** cost ÷ costedNet as a percentage, one decimal; null without costed sales. */
+  costPercent: z.string().nullable(),
+});
+
+export const profitReportResponseSchema = z.object({
+  currency: z.string(),
+  /** `inventory.targetFoodCostPercent`: dishes above it are marked. */
+  targetCostPercent: z.int(),
+  totals: profitFiguresSchema,
+  /** Business days with sales, oldest first. */
+  days: z.array(profitFiguresSchema.extend({ day: z.iso.date() })),
+  /** Dishes sold, most profit first; those without any recorded cost last. */
+  dishes: z.array(
+    profitFiguresSchema.extend({
+      productId: z.uuid(),
+      /** null: no longer in the catalog. */
+      name: z.string().nullable(),
+      quantity: z.int(),
+      /** Average cost of one portion; null without a recorded cost. */
+      costPerPortion: money.nullable(),
+      /** Its cost share is above `targetCostPercent`. */
+      aboveTarget: z.boolean(),
+    }),
+  ),
+});
+
+/** The locations a report tab may show, each with its business day now, and how to format (docs/modules/reports.md). */
+export const reportPlacesResponseSchema = z.object({
+  locale: z.string(),
+  currency: z.string(),
+  asOf: z.iso.datetime(),
+  places: z.array(z.object({ locationId: z.uuid(), name: z.string(), today: z.iso.date() })),
+});
+
 export type ReportQuery = z.infer<typeof reportQuerySchema>;
+export type ReportPlacesResponse = z.infer<typeof reportPlacesResponseSchema>;
 export type SalesFigures = z.infer<typeof salesFiguresSchema>;
 export type SalesCard = z.infer<typeof salesCardSchema>;
 export type SalesSummaryResponse = z.infer<typeof salesSummaryResponseSchema>;
@@ -199,6 +248,7 @@ export type SalesItemsResponse = z.infer<typeof salesItemsResponseSchema>;
 export type SalesCategoriesResponse = z.infer<typeof salesCategoriesResponseSchema>;
 export type TablesReportResponse = z.infer<typeof tablesReportResponseSchema>;
 export type ReservationsReportResponse = z.infer<typeof reservationsReportResponseSchema>;
+export type ProfitReportResponse = z.infer<typeof profitReportResponseSchema>;
 
 export const REPORTS_ERROR_CODES = ['reports.location_not_found'] as const;
 export type ReportsErrorCode = (typeof REPORTS_ERROR_CODES)[number];

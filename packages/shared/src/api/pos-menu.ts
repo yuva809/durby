@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CURRENCY_CODES } from '../currencies';
+import { additiveList, allergenList } from './catalog';
 
 /** The public table menu (docs/modules/pos.md → QR menu, ADR 0026). No ids, VAT or staff data. */
 
@@ -25,6 +26,10 @@ export const publicMenuSchema = z.object({
           description: z.string().nullable(),
           /** Gross, two decimals. */
           price: z.string(),
+          /** ADR 0097. Unless `allergensChecked`, guests are told to ask the staff. */
+          allergens: allergenList.default([]),
+          additives: additiveList.default([]),
+          allergensChecked: z.boolean().default(false),
         }),
       ),
     }),

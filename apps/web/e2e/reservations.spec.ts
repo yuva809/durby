@@ -1,5 +1,6 @@
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { DOMAINS, signIn } from './support';
+import { partiesOfEachTest } from './parties';
 
 /**
  * The host flow end to end (docs/modules/reservations.md → R1.9): the host books, marks arrived,
@@ -37,11 +38,14 @@ async function as(browser: Browser, email: string): Promise<Page> {
   return page;
 }
 
+// Every party a test makes is ended after it, passed or failed (e2e/parties.ts).
+const parties = partiesOfEachTest(test);
+
 test('book, arrive, seat, undo, seat; the till closes the order and finishes the booking', async ({
   browser,
 }) => {
   test.setTimeout(120_000);
-  const guest = `Smoke ${Date.now()}`;
+  const guest = parties.guest('Smoke');
   const host = await as(browser, 'host@durby.local');
   await host.goto(`${DOMAINS.durby}/host`);
 
@@ -76,7 +80,8 @@ test('book, arrive, seat, undo, seat; the till closes the order and finishes the
 
   // The waiter's floor shows the seated booking; the till pre-fills its guests.
   const waiter = await as(browser, 'waiter@durby.local');
-  await waiter.goto(`${DOMAINS.durby}/service`);
+  // The list view: a published plan (service-plan.spec, host-map.spec) would show the map instead of the tiles.
+  await waiter.goto(`${DOMAINS.durby}/service?view=list`);
   const tile = waiter.locator(`[data-testid="floor-table"][data-name="${table}"]`);
   await expect(tile.getByTestId('floor-booking')).toContainText('From booking');
   await tile.getByRole('link').click();

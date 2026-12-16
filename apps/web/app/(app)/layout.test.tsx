@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockState, resetMocks } from '../../test/mocks';
 import { sessionFixture } from '../../test/session-fixture';
+import { reportAnswered, reportUnreachable } from '../../lib/offline/connection';
 import { BrandProvider } from '../../components/theme-provider';
 import AppLayout from './layout';
 
@@ -30,6 +31,15 @@ describe('signed-in guard', () => {
     render(<AppLayout>content</AppLayout>);
     expect(mockState.router.replace).toHaveBeenCalledWith('/login?next=%2Finventory');
     expect(screen.queryByText('content')).toBeNull();
+  });
+
+  it('says there is no connection instead of leading to a sign-in page that cannot load', () => {
+    mockState.status = 'anonymous';
+    reportUnreachable();
+    render(<AppLayout>content</AppLayout>);
+    expect(screen.getByTestId('no-connection')).toBeTruthy();
+    expect(mockState.router.replace).not.toHaveBeenCalled();
+    reportAnswered();
   });
 
   it('renders the shell with a skip link and the main landmark when signed in', () => {

@@ -5,7 +5,7 @@ import { type ResolvedSettings, SettingsService } from '../../platform/config/se
 import { EntitlementService } from '../../platform/config/entitlements';
 import { OrganizationService } from '../../platform/organization';
 import { TENANT_PRISMA, TenantContext, type TenantPrismaClient } from '../../platform/tenancy';
-import { CatalogService, PricingService } from '../catalog';
+import { AvailabilityService, CatalogService, PricingService } from '../catalog';
 import { posErrors } from './pos-errors';
 
 /** No user reads the public menu; audit and RLS only need an id. */
@@ -38,6 +38,7 @@ export class PublicMenuService {
     private readonly organization: OrganizationService,
     private readonly catalog: CatalogService,
     private readonly pricing: PricingService,
+    private readonly availability: AvailabilityService,
     private readonly clock: Clock,
   ) {}
 
@@ -53,16 +54,22 @@ export class PublicMenuService {
           select: { name: true, locationId: true },
         });
         if (!table || !(await this.entitlements.isEnabled('pos'))) throw posErrors.menuNotFound();
-        const [resolved, organizationName, categories, products, prices] = await Promise.all([
-          this.settings.all({ locationId: table.locationId }),
-          this.organization.name(),
-          this.catalog.listCategories({ includeArchived: false }),
-          this.catalog.listProducts({ includeArchived: false }),
-          // What this location charges now, after price rules (ADR 0030).
-          this.db.$transaction((tx) =>
-            this.pricing.pricesAt(tx, { locationId: table.locationId, at: this.clock.now() }),
-          ),
-        ]);
+        const [resolved, organizationName, categories, products, { prices, soldOut }] =
+          await Promise.all([
+            this.settings.all({ locationId: table.locationId }),
+            this.organization.name(),
+            this.catalog.listCategories({ includeArchived: false }),
+            this.catalog.listProducts({ includeArchived: false }),
+            // What this location charges now, after price rules (ADR 0030).
+            this.db.$transaction(async (tx) => {
+              const { locationId } = table;
+              const at = this.clock.now();
+              return {
+                prices: await this.pricing.pricesAt(tx, { locationId, at }),
+                soldOut: await this.availability.soldOutIds(tx, locationId, at),
+              };
+            }),
+          ]);
         const header = setting(resolved, 'pos.billHeader');
         return {
           name: header.name ?? organizationName,
@@ -74,11 +81,14 @@ export class PublicMenuService {
             .map((category) => ({
               name: category.name,
               products: products
-                .filter((p) => p.categoryId === category.id)
+                .filter((p) => p.categoryId === category.id && !soldOut.has(p.id))
                 .map((p) => ({
                   name: p.name,
                   description: p.description,
                   price: prices.get(p.id)?.price ?? p.price,
+                  allergens: p.allergens,
+                  additives: p.additives,
+                  allergensChecked: p.allergensChecked,
                 })),
             }))
             .filter((category) => category.products.length > 0),

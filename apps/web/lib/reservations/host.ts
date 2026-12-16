@@ -1,3 +1,4 @@
+import type { LabelKey } from '@durby/i18n';
 import {
   addDays,
   anonymiseGuestResponseSchema,
@@ -341,4 +342,38 @@ export function timeOptions(
     }
   }
   return options.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+/** Whole minutes a table has been held since `since` (0 when `since` is ahead of `now`). */
+export function minutesSeated(since: string, now: number): number {
+  return Math.max(0, Math.floor((now - Date.parse(since)) / 60_000));
+}
+
+type Translate = (key: LabelKey, params?: Record<string, string>) => string;
+
+/**
+ * A till order without a booking on the host floor (docs/modules/reservations.md → Host map): "Walk-in · since
+ * 13:05", the minutes seated, and when its turn time ends or that it is running over. Never amounts or items:
+ * the floor carries none.
+ */
+export function walkInFacts(
+  table: Pick<ReservationsFloorTable, 'current' | 'overrun'>,
+  now: number,
+  timeZone: string,
+  t: Translate,
+): { since: string; minutes: string; turn: string | null } | null {
+  const current = table.current;
+  if (!current || current.reservationId !== null) return null;
+  const until = current.until;
+  return {
+    since: t('reservations.host.walkInSince', { time: clockTime(current.since, timeZone) }),
+    minutes: t('reservations.host.minutesSeated', {
+      minutes: String(minutesSeated(current.since, now)),
+    }),
+    turn: table.overrun
+      ? t('reservations.host.state.overrun')
+      : until
+        ? t('reservations.host.turnUntil', { time: clockTime(until, timeZone) })
+        : null,
+  };
 }

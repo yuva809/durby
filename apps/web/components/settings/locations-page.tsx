@@ -1,13 +1,17 @@
 'use client';
 
 import type { LabelKey } from '@durby/i18n';
-import { LOCATION_NAME_MAX_LENGTH, type LocationSummary } from '@durby/shared';
+import {
+  LOCATION_ADDRESS_MAX_LENGTH,
+  LOCATION_NAME_MAX_LENGTH,
+  type LocationSummary,
+} from '@durby/shared';
 import { MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
-import { createLocation, deleteLocation, renameLocation } from '../../lib/settings/api';
+import { createLocation, deleteLocation, updateLocation } from '../../lib/settings/api';
 import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { loadLocations } from '../../lib/users/api';
@@ -67,7 +71,17 @@ export function LocationsPage({ title = 'platform.nav.locations' }: { title?: La
                   >
                     <span className="flex min-w-0 items-center gap-3">
                       <MapPin aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate font-medium">{location.name}</span>
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate font-medium">{location.name}</span>
+                        {location.address && (
+                          <span
+                            className="truncate text-sm text-muted-foreground"
+                            data-testid="location-address"
+                          >
+                            {location.address}
+                          </span>
+                        )}
+                      </span>
                     </span>
                     {canManage && (
                       <span className="flex shrink-0 gap-2">
@@ -89,13 +103,14 @@ export function LocationsPage({ title = 'platform.nav.locations' }: { title?: La
   );
 }
 
-/** Add (no `location`) or rename a location. */
+/** Add (no `location`) or edit a location: its name and address (the receipt and the TSE need the address). */
 function LocationDialog({ location, onDone }: { location?: LocationSummary; onDone: () => void }) {
   const t = useT();
   const { store } = useAuth();
   const action = useActionKey();
   const id = useId();
   const [name, setName] = useState('');
+  const [address, setAddress] = useState('');
   const [checked, setChecked] = useState(false);
   const problem = checked && name.trim() === '' ? t('platform.locationsPage.nameRequired') : null;
   return (
@@ -111,15 +126,21 @@ function LocationDialog({ location, onDone }: { location?: LocationSummary; onDo
       title={t(location ? 'platform.locationsPage.renameTitle' : 'platform.locationsPage.addTitle')}
       onOpen={() => {
         setName(location?.name ?? '');
+        setAddress(location?.address ?? '');
         setChecked(false);
       }}
       submit={() => {
         setChecked(true);
         const trimmed = name.trim();
         if (trimmed === '') return null;
+        const where = address.trim().slice(0, LOCATION_ADDRESS_MAX_LENGTH);
         return location
-          ? renameLocation(store, action, location.id, trimmed)
-          : createLocation(store, action, trimmed);
+          ? updateLocation(store, action, location.id, {
+              name: trimmed,
+              // Only a changed address is sent (an empty field clears it).
+              ...(where !== (location.address ?? '') ? { address: where || null } : {}),
+            })
+          : createLocation(store, action, trimmed, where || undefined);
       }}
       onDone={onDone}
     >
@@ -132,6 +153,16 @@ function LocationDialog({ location, onDone }: { location?: LocationSummary; onDo
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? `${id}-name-problem` : undefined}
           onChange={(e) => setName(e.target.value)}
+        />
+      </Field>
+      <Field id={`${id}-address`} label={t('platform.locationsPage.address')} problem={null}>
+        <Input
+          id={`${id}-address`}
+          data-testid="location-address-input"
+          value={address}
+          maxLength={LOCATION_ADDRESS_MAX_LENGTH}
+          placeholder={t('platform.locationsPage.addressPlaceholder')}
+          onChange={(e) => setAddress(e.target.value)}
         />
       </Field>
     </FormDialog>
