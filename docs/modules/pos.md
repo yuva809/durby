@@ -303,6 +303,8 @@ footer }`, the effective values there. An unknown or unreadable location → 404
 - Every print path draws the same receipt and ticket (browser print, and the Android app's and LAN printers' raster
   images), so the sizes apply to bills, guest checks, reprints and tickets alike. The type inside is in `em`, scaled
   per part; the paper width stays 72 mm, so larger text wraps sooner.
+- The raster images are drawn from a copy on the page (`lib/print/bill-image.ts`), inside a zero-size clipped box: it
+  never shows on screen, also not while a waiting job is retried (`e2e/print-picture.spec.ts`).
 - Web: Settings → **Bill** → Text size: four buttons for the overall bill and ticket size, a "Same as overall" or size
   choice per part, and the previews show the result before saving. Saved and reset together with header and footer.
 
