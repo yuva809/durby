@@ -420,8 +420,8 @@ Reasons are free text and stay out of snapshots.
 - **Checkout** (`/checkout`, nav "Checkout", `pos.bills.print`): **Open tables** (table, order, total, unbilled;
   opens the till), **Recent checks** (24 h), **History** (dates, number search, more pages). A check opens as its
   receipt with **Reprint** (same number) and, with `pos.bills.cancel`, **Cancel bill** (with a reason).
-- **Till:** **Print bill** bills everything unbilled and prints the check (nothing unbilled: reprints the last
-  check); **Split bill**: one dialog with three big choices. **By item**: each unbilled line with its price and
+- **Till:** **Print bill** bills everything unbilled and prints the check (nothing unbilled: no such button,
+  each bill in the order's list has its own **Reprint**); **Split bill**: one dialog with three big choices. **By item**: each unbilled line with its price and
   what is left, − / + and All per line, Select all / Clear, and the new bill's item count and total; **Equally**:
   2–6 at one tap (starting from the table's guests) or − / + up to 20, with "about … each" (the api gives left-over
   cents to the first checks); **Join tables**: other open tables of the location with their amounts and the

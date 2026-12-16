@@ -1019,7 +1019,7 @@ describe('OrderPage (till)', () => {
     expect(screen.getByTestId('close-order')).toBeTruthy();
   });
 
-  it('bills what is unbilled once; with everything billed it reprints the check, same number', async () => {
+  it('bills what is unbilled once; with everything billed only its own Reprint is left, same number', async () => {
     signedInAs('cashier');
     const writes = api(withOrder(ORDER));
     render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
@@ -1046,9 +1046,12 @@ describe('OrderPage (till)', () => {
     };
     const again = api(withOrder(billed));
     render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
-    expect((await screen.findByTestId('print-bill')).textContent).toContain('Reprint bill');
-    expect(screen.getByTestId('order-check').textContent).toContain('CHK-2026-000001');
-    await userEvent.click(screen.getByTestId('print-bill'));
+    expect((await screen.findByTestId('order-check')).textContent).toContain('CHK-2026-000001');
+    expect(screen.queryByTestId('print-bill')).toBeNull();
+    // Pay stays, also in the bar of a narrow screen.
+    expect(screen.getByTestId('pay-now')).toBeTruthy();
+    expect(screen.getByTestId('pay-now-bar')).toBeTruthy();
+    await userEvent.click(screen.getByTestId('reprint-check'));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(2));
     expect(again.filter((w) => w.path === '/api/v1/pos/bills')).toEqual([]);
     const printed = within(document.getElementById('print-root')!).getByTestId('printed-bill');
@@ -1249,7 +1252,7 @@ describe('OrderPage (till)', () => {
     );
     expect(screen.queryByTestId('pay-submit')).toBeNull();
     await userEvent.keyboard('{Escape}');
-    await userEvent.click(screen.getByTestId('print-bill'));
+    await userEvent.click(screen.getByTestId('reprint-check'));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     const root = within(document.getElementById('print-root')!);
     expect(root.getByTestId('printed-receipt').textContent).toContain('RE-2026-000001');
@@ -1420,73 +1423,94 @@ describe('OrderPage (till)', () => {
     expect(document.getElementById('print-root')?.textContent ?? '').toBe('');
   });
 
-  it("in a browser, sends the bill to the till's receipt printer instead of the print screen", async () => {
-    signedInAs('cashier');
-    const at = '2026-11-09T12:00:00.000Z';
-    const receipt = (n: number, name: string) => ({
-      id: id(90 + n),
-      locationId: TABLE.locationId,
-      name,
-      host: `192.168.64.2${n}`,
-      port: 9100,
-      widthDots: 576,
-      cutter: true,
-      imageMode: 'gsV0',
-      enabled: true,
-      printsBills: true,
-      stations: [],
-      archivedAt: null,
-      createdAt: at,
-      updatedAt: at,
-    });
-    const writes = api({
-      ...withOrder(ORDER),
-      'GET /api/v1/pos/bill-layout': () =>
-        Response.json({
-          header: { logo: null, name: null, phone: null, email: null, website: null },
-          footer: { lines: [] },
-          printers: { bill: null },
-          printerList: [receipt(1, 'Till 1'), receipt(2, 'Till 2')],
-        }),
-      'POST /api/v1/pos/print-jobs/bill': () =>
-        Response.json(
-          {
-            id: id(80),
-            locationId: TABLE.locationId,
-            printerId: id(92),
-            kind: 'bill',
-            orderId: ORDER.id,
-            ticketId: null,
-            checkId: null,
-            status: 'pending',
-            stale: false,
-            expired: false,
-            attempts: 0,
-            lastCode: null,
-            notBefore: at,
-            expiresAt: '2026-11-09T12:10:00.000Z',
-            createdAt: at,
-            claimedAt: null,
-            completedAt: null,
-          },
-          { status: 201 },
-        ),
-    });
-    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
-    await screen.findAllByTestId('bill-line');
-    await userEvent.click(screen.getByTestId('print-bill'));
-    // Two receipt printers: this device chooses once.
-    const choose = await screen.findByTestId('native-print-choose');
-    await userEvent.click(within(choose).getByText('Till 2'));
-    expect(await screen.findByText('Sent to Till 2. The till prints it.')).toBeTruthy();
-    await userEvent.click(screen.getByTestId('print-bill'));
-    await waitFor(() => expect(writes.filter((w) => w.path.endsWith('/bill'))).toHaveLength(2));
-    expect(writes.filter((w) => w.path.endsWith('/bill')).map((w) => w.body)).toEqual([
-      { orderId: ORDER.id, printerId: id(92), checkId: CHECK_ID },
-      { orderId: ORDER.id, printerId: id(92), checkId: CHECK_ID },
-    ]);
-    expect(print).not.toHaveBeenCalled();
-  });
+  // Everything billed: no large button, but the bill's Reprint still says where it went.
+  const BILLED: Order = {
+    ...ORDER,
+    unbilled: '0.00',
+    bills: [
+      {
+        id: id(71),
+        kind: 'single',
+        shareCount: null,
+        createdAt: '2026-10-27T12:30:00.000Z',
+        cancelled: false,
+        checks: [{ id: CHECK_ID, number: 'CHK-2026-000001', shareIndex: null, gross: '13.80' }],
+      },
+    ],
+  };
+  it.each([
+    ['print-bill', ORDER],
+    ['reprint-check', BILLED],
+  ])(
+    "in a browser, %s sends the bill to the till's receipt printer, not the print screen",
+    async (button, order) => {
+      signedInAs('cashier');
+      const at = '2026-11-09T12:00:00.000Z';
+      const receipt = (n: number, name: string) => ({
+        id: id(90 + n),
+        locationId: TABLE.locationId,
+        name,
+        host: `192.168.64.2${n}`,
+        port: 9100,
+        widthDots: 576,
+        cutter: true,
+        imageMode: 'gsV0',
+        enabled: true,
+        printsBills: true,
+        stations: [],
+        archivedAt: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      const writes = api({
+        ...withOrder(order),
+        'GET /api/v1/pos/bill-layout': () =>
+          Response.json({
+            header: { logo: null, name: null, phone: null, email: null, website: null },
+            footer: { lines: [] },
+            printers: { bill: null },
+            printerList: [receipt(1, 'Till 1'), receipt(2, 'Till 2')],
+          }),
+        'POST /api/v1/pos/print-jobs/bill': () =>
+          Response.json(
+            {
+              id: id(80),
+              locationId: TABLE.locationId,
+              printerId: id(92),
+              kind: 'bill',
+              orderId: ORDER.id,
+              ticketId: null,
+              checkId: null,
+              status: 'pending',
+              stale: false,
+              expired: false,
+              attempts: 0,
+              lastCode: null,
+              notBefore: at,
+              expiresAt: '2026-11-09T12:10:00.000Z',
+              createdAt: at,
+              claimedAt: null,
+              completedAt: null,
+            },
+            { status: 201 },
+          ),
+      });
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      await screen.findAllByTestId('bill-line');
+      await userEvent.click(screen.getByTestId(button));
+      // Two receipt printers: this device chooses once.
+      const choose = await screen.findByTestId('native-print-choose');
+      await userEvent.click(within(choose).getByText('Till 2'));
+      expect(await screen.findByText('Sent to Till 2. The till prints it.')).toBeTruthy();
+      await userEvent.click(screen.getByTestId(button));
+      await waitFor(() => expect(writes.filter((w) => w.path.endsWith('/bill'))).toHaveLength(2));
+      expect(writes.filter((w) => w.path.endsWith('/bill')).map((w) => w.body)).toEqual([
+        { orderId: ORDER.id, printerId: id(92), checkId: CHECK_ID },
+        { orderId: ORDER.id, printerId: id(92), checkId: CHECK_ID },
+      ]);
+      expect(print).not.toHaveBeenCalled();
+    },
+  );
 
   it('focuses the menu search with "/"', async () => {
     signedInAs('waiter');

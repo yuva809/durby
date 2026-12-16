@@ -476,8 +476,8 @@ function TableOrder({
     </>
   );
 
-  // Print bill (docs/modules/pos.md → Step 4): what is unbilled becomes a numbered guest check; with nothing
-  // unbilled the newest check is printed again, with its number.
+  // Print bill (docs/modules/pos.md → Step 4): what is unbilled becomes a numbered guest check. With nothing
+  // unbilled there is no such button: each bill in the list has its own Reprint.
   const billKey = useActionKey();
   // Paying a check right at the table (ADR 0090): the same TSE-signed receipt as at the billing counter.
   const [payingCheckId, setPayingCheckId] = useState<string | null>(null);
@@ -717,13 +717,14 @@ function TableOrder({
                   ),
               }
             : null;
-        const reprint = order !== null && order.unbilled === '0.00';
         const printAction =
-          order && order.totals.itemCount > 0 && !(offline && access.canPrintBill)
+          order &&
+          order.totals.itemCount > 0 &&
+          !(access.canPrintBill && (offline || order.unbilled === '0.00'))
             ? access.canPrintBill
               ? {
-                  label: t(reprint ? 'pos.order.reprintBill' : 'pos.order.printBill'),
-                  short: t(reprint ? 'pos.order.reprintBill' : 'pos.order.printBill'),
+                  label: t('pos.order.printBill'),
+                  short: t('pos.order.printBill'),
                   run: () => void printBill(order),
                   testId: 'print-bill',
                   icon: <Printer aria-hidden />,
@@ -753,7 +754,9 @@ function TableOrder({
         const barAction = sendAction ?? printAction;
         // On a phone the order opens over the menu instead of far below it.
         const sheet = phone && access.canTake;
-        const bar = barAction !== null || sheet;
+        const bar = barAction !== null || payAction !== null || sheet;
+        // A bill on its way to the printer shows its status here, also once nothing is left to press.
+        const printing = nativeJob !== null || queuedBill !== null;
         /*
                 From 1024 px the panel stays in view while the menu scrolls: its own scroll area for
                 the cart, the bill and the tickets, with Send and Print pinned below it. Below
@@ -860,7 +863,7 @@ function TableOrder({
                 />
               )}
             </div>
-            {(sendAction || printAction || payAction || error) && (
+            {(sendAction || printAction || payAction || error || printing) && (
               <div
                 className={cn(
                   'shrink-0 flex-col gap-2 border-t border-border',

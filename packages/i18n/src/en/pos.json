@@ -191,7 +191,6 @@
   "pos.tableShapes.round": "Round",
   "pos.tableShapes.long": "Long",
   "pos.order.printBill": "Print bill",
-  "pos.order.reprintBill": "Reprint bill",
   "pos.order.billedCount": "{billed} of {count} billed",
   "pos.order.bills": "Bills",
   "pos.order.unbilled": "Still to bill",

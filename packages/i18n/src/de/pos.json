@@ -191,7 +191,6 @@
   "pos.tableShapes.round": "Rund",
   "pos.tableShapes.long": "Lang",
   "pos.order.printBill": "Rechnung drucken",
-  "pos.order.reprintBill": "Rechnung erneut drucken",
   "pos.order.billedCount": "{billed} von {count} abgerechnet",
   "pos.order.bills": "Rechnungen",
   "pos.order.unbilled": "Noch abzurechnen",
