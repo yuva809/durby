@@ -44,6 +44,13 @@ export interface ReportContext {
   manyLocations: boolean;
 }
 
+/** Tabs with a key of their own ask for their own locations. */
+const PLACES: Readonly<Record<string, PlacesKind>> = {
+  'report-reservations': 'reservations',
+  'report-profit': 'profit',
+  'report-tips': 'tips',
+};
+
 /** A report page: access, title, tabs, and the one row of filters its content follows. */
 export function ReportFrame({
   tab,
@@ -64,17 +71,7 @@ export function ReportFrame({
   if (!session || other) return null;
   if (tabs.length === 0) return <NoAccess title="reports.nav.title" />;
   return (
-    <Frame
-      session={session}
-      tabs={tabs}
-      kind={
-        tab === 'report-reservations'
-          ? 'reservations'
-          : tab === 'report-profit'
-            ? 'profit'
-            : 'sales'
-      }
-    >
+    <Frame session={session} tabs={tabs} kind={PLACES[tab] ?? 'sales'}>
       {children}
     </Frame>
   );

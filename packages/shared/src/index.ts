@@ -41,6 +41,7 @@ export * from './api/pos-tables';
 export * from './api/rbac';
 export * from './api/team';
 export * from './api/reports';
+export * from './api/reservation-import';
 export * from './api/reservations';
 export * from './api/waitlist';
 export * from './api/booking-pages';

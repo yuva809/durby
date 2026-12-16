@@ -523,6 +523,13 @@ export const PERMISSIONS = {
     matrix: { row: 'reports.profit', column: 'read' },
     needs: ['pos', 'inventory'],
   },
+  // Tips by who took the payment (ADR 0108).
+  'reports.tips.read': {
+    scope: 'location',
+    label: 'reports.permissions.tipsRead',
+    matrix: { row: 'reports.tips', column: 'read' },
+    needs: 'pos',
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -668,6 +675,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'grant',
     'reports.reservations.read': 'grant',
     'reports.profit.read': 'grant',
+    'reports.tips.read': 'grant',
   },
   manager: {
     'platform.org.read': 'grant',
@@ -761,6 +769,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'grant',
     'reports.reservations.read': 'grant',
     'reports.profit.read': 'grant',
+    'reports.tips.read': 'grant',
   },
   staff: {
     'platform.org.read': 'grant',
@@ -854,6 +863,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
   // Table service (ADR 0016): takes orders at the tables of their locations, and, like the cashier,
   // prints the bill and checks out. Reservations: books and seats guests and runs the waitlist too
@@ -950,6 +960,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
   // Table service (ADR 0016): the billing counter.
   cashier: {
@@ -1044,6 +1055,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
   // Reservations (docs/modules/reservations.md → Permissions): the door. Bookings, walk-ins and the
   // waitlist, and which tables exist; no orders, menu, setup or people.
@@ -1139,6 +1151,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
   // The kitchen screen: tickets without prices (ADR 0026).
   kitchen: {
@@ -1233,6 +1246,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
   // The bar screen (ADR 0026).
   bar: {
@@ -1327,6 +1341,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
   branch: {
     'platform.org.read': 'grant',
@@ -1420,6 +1435,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
   warehouse: {
     'platform.org.read': 'grant',
@@ -1513,6 +1529,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
   driver: {
     'platform.org.read': 'grant',
@@ -1606,6 +1623,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.sales.read': 'deny',
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
+    'reports.tips.read': 'deny',
   },
 };
 

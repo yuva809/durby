@@ -29,6 +29,9 @@ dropped, ADR 0044). The page and its menu item show the kinds the user may run.
   `details.rows: [{ row, field, problem }]` (`required`, `too_long`, `invalid`, `duplicate`, `unknown`).
 - Every created or changed record gets its usual audit row (customers without contact details).
 
+Bookings from other systems have their own page (`/reservations/import`, a tile here), because each row is booked or
+refused by itself: [reservations.md → Import](../modules/reservations.md), ADR 0109.
+
 ## Templates (CSV header row)
 
 | Kind          | Columns                                                                 | Required     |

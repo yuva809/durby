@@ -1,8 +1,9 @@
 # Module: reports
 
 Feature `reports`; sales and tables also need `pos`, reservations need `reservations`, profit needs `inventory` (and
-the till's sales). Decisions: [ADR 0081](../adr/0081-reports-read-model.md), [ADR 0082](../adr/0082-owner-overview.md),
-[ADR 0083](../adr/0083-daily-sales-report-push.md), [ADR 0107](../adr/0107-profit-report.md). Read only: no route writes.
+the till's sales), tips need `pos`. Decisions: [ADR 0081](../adr/0081-reports-read-model.md), [ADR 0082](../adr/0082-owner-overview.md),
+[ADR 0083](../adr/0083-daily-sales-report-push.md), [ADR 0107](../adr/0107-profit-report.md),
+[ADR 0108](../adr/0108-tip-report.md). Read only: no route writes.
 
 ## Metrics (`packages/shared/src/metrics.ts`)
 
@@ -24,6 +25,10 @@ the till's sales). Decisions: [ADR 0081](../adr/0081-reports-read-model.md), [AD
 | `profit.cost`              | money   | Σ cost per portion booked when sent × net quantity, lines with a recorded cost              |
 | `profit.profit`            | money   | `profit.net` of lines with a cost − `profit.cost`                                           |
 | `profit.costPercent`       | percent | `profit.cost` ÷ `profit.net` of lines with a cost; none without                             |
+| `tips.total`               | money   | Σ tip of payments, minus the tips of cancelled payments                                     |
+| `tips.cash`                | money   | Part of `tips.total` where the cash paid covers the tip                                     |
+| `tips.card`                | money   | The rest of `tips.total`                                                                    |
+| `tips.count`               | count   | Payments with a tip − cancelled ones                                                        |
 
 Net quantity = sent quantity plus its void lines (negative). A round = a distinct send of the order with a line left;
 transfers are not rounds. Reservation figures go by the booking's start.
@@ -96,6 +101,7 @@ booking). Derived, replaceable, tenant tables with RLS. No names, notes, guest d
 | `GET /sales/places` (sales and tables tabs)                               | `reports.sales.read`        | `reports`, `pos`          |
 | `GET /reservations/places`                                                | `reports.reservations.read` | `reports`, `reservations` |
 | `GET /profit`, `/profit/places`                                           | `reports.profit.read`       | `reports`, `inventory`    |
+| `GET /tips`, `/tips/places`                                               | `reports.tips.read`         | `reports`, `pos`          |
 
 `locationId` is optional; without it, all locations the caller holds the key at. A location the caller can't read
 answers 404 (`reports.location_not_found`), like an unknown one.
@@ -117,9 +123,20 @@ whose cost share is above `inventory.targetFoodCostPercent` (default 30, Setting
 
 `reports.profit.read`: location scope; admin and manager granted, the other roles denied.
 
+## Tips (ADR 0108)
+
+`GET /tips`: totals, per person who took the payment (most first) and per business day, each with cash, card and the
+number of payments with a tip. Read from fiscal's receipts through `TipReader`, so past tips show too. A storno takes
+the tip back from who took the payment, on the day of the storno; `count` can then be negative. Partial refunds and
+training bookings don't count. Cash or card: cash when the cash paid covers the tip. `name` is null for someone no
+longer a member or without a name.
+
+`reports.tips.read`: location scope; admin and manager granted, the other roles denied. Roles change it; days follow
+`reports.dayStartsAt` and the location's time zone.
+
 ## Web
 
-`/reports` (sales), `/reports/tables`, `/reports/reservations`, `/reports/profit`: tabs, each shown with its key and
+`/reports` (sales), `/reports/tables`, `/reports/reservations`, `/reports/profit`, `/reports/tips`: tabs, each shown with its key and
 module(s); the profit tab needs `pos` and `inventory`. It marks dishes above the target in words ("Above target food
 cost", "No recorded cost") and can sort them by food cost. The period and
 location are in the address. Every table exports CSV, built in the browser. `/` is the overview.

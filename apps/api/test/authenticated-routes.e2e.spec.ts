@@ -363,6 +363,7 @@ describe('route markers', () => {
       'POST /api/v1/reservations/:id/undo',
       'POST /api/v1/reservations/combinations',
       'POST /api/v1/reservations/guests/:id/anonymise',
+      'POST /api/v1/reservations/import',
       'POST /api/v1/reservations/waitlist',
       'POST /api/v1/reservations/waitlist/:id/leave',
       'POST /api/v1/reservations/waitlist/:id/notify',

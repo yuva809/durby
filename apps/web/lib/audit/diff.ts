@@ -156,6 +156,7 @@ function registryName(field: string, text: string, ctx: FormatContext): string |
   }
   if (field === 'featureKey' && isFeatureKey(text)) return labelled(FEATURES[text].label);
   if (field === 'scopeType') return labelled(`platform.auditPage.scopes.${text}`);
+  if (field === 'channel') return labelled(`reservations.channels.${text}`);
   if (field === 'resetPolicy') return labelled(`platform.numberingPage.reset.${text}`);
   return null;
 }

@@ -32,6 +32,7 @@ const ctx: FormatContext = {
 describe('audit diff', () => {
   it('names changed fields', () => {
     expect(formatValue('changedFields', 'iban, paymentDays', ctx)).toBe('IBAN, Days to pay');
+    expect(formatValue('channel', 'opentable', ctx)).toBe('OpenTable');
   });
 
   it('lists changed and unchanged fields of an update, without the id', () => {

@@ -24,6 +24,7 @@ import {
 } from '@durby/shared';
 import {
   ArrowRight,
+  CalendarDays,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -109,9 +110,18 @@ export function ImportPage() {
     submit: inventory && session.activePermissions.includes('inventory.stock.receive'),
     queue: inventory && session.activePermissions.includes('inventory.stock.read'),
   };
-  if (kinds.length === 0 && !invoices.submit) return <NoAccess title="platform.nav.importData" />;
+  const bookings =
+    session.activeFeatures.includes('reservations') &&
+    session.activePermissions.includes('reservations.bookings.create');
+  if (kinds.length === 0 && !invoices.submit && !bookings)
+    return <NoAccess title="platform.nav.importData" />;
   return (
-    <Importer kinds={kinds} invoices={invoices} organizationId={session.activeOrganizationId} />
+    <Importer
+      kinds={kinds}
+      invoices={invoices}
+      bookings={bookings}
+      organizationId={session.activeOrganizationId}
+    />
   );
 }
 
@@ -125,10 +135,12 @@ const CHOOSE: State = { step: 'choose', problem: null, reading: false };
 function Importer({
   kinds,
   invoices,
+  bookings,
   organizationId,
 }: {
   kinds: ImportKind[];
   invoices: { submit: boolean; queue: boolean };
+  bookings: boolean;
   organizationId: string | null;
 }) {
   const t = useT();
@@ -280,6 +292,7 @@ function Importer({
             </div>
           )}
           {invoices.submit && <InvoiceTile queue={invoices.queue} />}
+          {bookings && <BookingsTile />}
         </div>
       </section>
 
@@ -497,6 +510,25 @@ function Tile({
     >
       <TileBody icon={icon} name={name} description={description} formats={formats} />
     </button>
+  );
+}
+
+/** Bookings from another system: their own page, since each row is booked or refused by itself (ADR 0109). */
+function BookingsTile() {
+  const t = useT();
+  return (
+    <Link
+      href="/reservations/import"
+      className="flex flex-col gap-2 rounded-xl border bg-card p-4 transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      data-testid="import-bookings"
+    >
+      <TileBody
+        icon={CalendarDays}
+        name={t('reservations.import.title')}
+        description={t('reservations.import.tile')}
+        formats={t('platform.importPage.formats')}
+      />
+    </Link>
   );
 }
 
