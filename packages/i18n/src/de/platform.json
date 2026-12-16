@@ -734,6 +734,7 @@
   "platform.audit.fields.unit": "Einheit",
   "platform.audit.fields.minQuantity": "Mindestbestand",
   "platform.audit.fields.partySize": "Personen",
+  "platform.audit.fields.channel": "Gebucht über",
   "platform.audit.fields.startsAt": "Beginn",
   "platform.audit.fields.days": "Tage",
   "platform.audit.fields.validFrom": "Startdatum",

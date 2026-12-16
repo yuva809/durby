@@ -11,6 +11,7 @@ import { GuestRetention } from './bookings/guest-retention';
 import { GuestsService } from './bookings/guests.service';
 import { PosEventsHandler } from './bookings/pos-events.handler';
 import { ReservationsRealtimeHandler } from './bookings/realtime.handler';
+import { BookingImportService } from './bookings/import.service';
 import { BookingDecisionsService } from './bookings/decisions.service';
 import { PendingExpiryHandler } from './bookings/pending-expiry.handler';
 import { BookingStatusService } from './bookings/status.service';
@@ -64,6 +65,7 @@ import { WaitlistService } from './waitlist/waitlist.service';
     BookingsService,
     BookingStatusService,
     BookingDecisionsService,
+    BookingImportService,
     PendingExpiryHandler,
     GuestsService,
     GuestRetention,

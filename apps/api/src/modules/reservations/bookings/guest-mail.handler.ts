@@ -77,6 +77,7 @@ export class GuestMailHandler {
         number: true,
         status: true,
         source: true,
+        channel: true,
         partySize: true,
         startsAt: true,
         endsAt: true,
@@ -98,6 +99,8 @@ export class GuestMailHandler {
       if (booking.reminderSentAt === null) return;
     } else if (booking.status !== payload.status) return; // a later event speaks for it
     if (booking.source === 'walk_in') return;
+    // Imported (ADR 0109): the other system confirmed it already.
+    if (booking.channel !== null && event.type === 'reservations.reservation.created') return;
     const { email, name, locale, anonymisedAt } = booking.guest;
     if (!email || anonymisedAt !== null) return;
     const latest = booking.changes[0];

@@ -734,6 +734,7 @@
   "platform.audit.fields.unit": "Unit",
   "platform.audit.fields.minQuantity": "Reorder level",
   "platform.audit.fields.partySize": "Guests",
+  "platform.audit.fields.channel": "Booked through",
   "platform.audit.fields.startsAt": "Starts",
   "platform.audit.fields.days": "Days",
   "platform.audit.fields.validFrom": "Start date",

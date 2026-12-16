@@ -90,7 +90,7 @@ export async function eraseGuest(
   });
   await tx.reservation.updateMany({
     where: { guestId: id },
-    data: { guestNote: null, staffNote: null, manageTokenHash: null },
+    data: { guestNote: null, staffNote: null, manageTokenHash: null, externalRef: null },
   });
   // The links sent by email (R2.4) stop working.
   await tx.reservationManageToken.deleteMany({ where: { reservation: { guestId: id } } });
