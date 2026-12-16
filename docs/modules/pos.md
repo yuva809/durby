@@ -250,6 +250,8 @@ would add them.
     opens the whole menu. It shows for people with Service, and not on a table's order page.
   - On the order page **View order** opens the order as a sheet over the menu. The order bar shows what was sent and
     any error while the sheet is closed.
+  - In the order, each bill shows its number, state and total on one line and its buttons below, side by side; on one
+    line only where the card is wide enough (by the card's width, as the panel beside the menu is narrow too).
 - **Printing.** Holders of `pos.bills.print` (waiter, cashier, manager, admin, owner) print the **bill**, laid out
   like a till receipt in three parts (ADR 0025):
   - **Header**, from the setting `pos.billHeader` at the order's location: logo, name (else the organization's
@@ -303,6 +305,8 @@ footer }`, the effective values there. An unknown or unreadable location → 404
 - Every print path draws the same receipt and ticket (browser print, and the Android app's and LAN printers' raster
   images), so the sizes apply to bills, guest checks, reprints and tickets alike. The type inside is in `em`, scaled
   per part; the paper width stays 72 mm, so larger text wraps sooner.
+- The raster images are drawn from a copy on the page (`lib/print/bill-image.ts`), inside a zero-size clipped box: it
+  never shows on screen, also not while a waiting job is retried (`e2e/print-picture.spec.ts`).
 - Web: Settings → **Bill** → Text size: four buttons for the overall bill and ticket size, a "Same as overall" or size
   choice per part, and the previews show the result before saving. Saved and reset together with header and footer.
 
