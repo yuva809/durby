@@ -15,6 +15,7 @@ import { loadFloor } from '../../lib/pos/api';
 import { loadTillMenu, loadTillPrices } from '../../lib/pos/till-menu';
 import { stayWithin } from '../../lib/pos/stay';
 import { seatingOf } from '../../lib/pos/chairs';
+import { FLOOR_AREA_PARAM } from '../../lib/pos/floor-area';
 import { loadLivePlans } from '../../lib/pos/floor-plan-api';
 import { durationLabel, minutesSince } from '../../lib/pos/format';
 import { loadFloor as loadReservationsFloor } from '../../lib/reservations/host';
@@ -151,9 +152,22 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
     router.replace(query ? `${pathname}?${query}` : pathname);
   };
 
-  // Below 640 px: one row per table, with the filters and the areas in a bar that stays in view (docs → Phones).
+  // Below 640 px: one area at a time, with the filters and the areas in a bar that stays in view (docs → Phones).
   const phone = !useMediaQuery('(min-width: 640px)');
-  const list = tables.status === 'ready' ? tables.data : [];
+  const [chosenArea, setChosenArea] = useState(() => search.get(FLOOR_AREA_PARAM));
+  const all = tables.status === 'ready' ? tables.data : [];
+  const areas = [...new Set(all.map((x) => x.area ?? ''))];
+  // Renamed or deleted since, or of another location: the first one.
+  const area = chosenArea !== null && areas.includes(chosenArea) ? chosenArea : areas[0];
+  const showArea = (next: string) => {
+    setChosenArea(next);
+    const query = new URLSearchParams(search.toString());
+    query.set(FLOOR_AREA_PARAM, next);
+    // Without asking the server, so areas can be switched without a connection (ADR 0098).
+    window.history.replaceState(null, '', `${pathname}?${query.toString()}`);
+    window.scrollTo(0, 0);
+  };
+  const list = phone ? all.filter((x) => (x.area ?? '') === area) : all;
   const sections = floorSections(list, filter, asList ? [] : livePlans);
   // Open and free aren't known when the till was opened without a connection (ADR 0099).
   const counted = phone && tables.status === 'ready' && !list.some((x) => x.unknown);
@@ -259,30 +273,51 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
           data-testid="floor-bar"
         >
           {filterGroup}
-          {sections.length > 1 && (
-            <nav
+          {areas.length > 1 && (
+            <div
+              role="group"
               aria-label={t('pos.floor.areas')}
               className="-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5"
               data-testid="floor-areas"
             >
-              {sections.map(({ area }) => (
-                <Button
-                  key={area}
-                  variant="outline"
-                  className="rounded-full"
-                  onClick={() =>
-                    document.getElementById(areaAnchor(area))?.scrollIntoView({ block: 'start' })
-                  }
-                >
-                  {area || t('pos.floor.noArea')}
-                </Button>
-              ))}
-            </nav>
+              {areas.map((name) => {
+                // Only one area is in view: food waiting in another one shows on its button.
+                const ready = all
+                  .filter((x) => (x.area ?? '') === name)
+                  .reduce((sum, x) => sum + (x.order?.readyCount ?? 0), 0);
+                return (
+                  <Button
+                    key={name}
+                    variant="outline"
+                    className={cn(
+                      'rounded-full',
+                      name === area && 'border-primary bg-primary/10 font-semibold',
+                    )}
+                    aria-pressed={name === area}
+                    onClick={() => showArea(name)}
+                  >
+                    {name || t('pos.floor.noArea')}
+                    {ready > 0 && (
+                      <span
+                        className="inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-accent-foreground"
+                        data-testid="area-ready"
+                      >
+                        <BellRing aria-hidden className="size-3.5" />
+                        <span aria-hidden>{ready}</span>
+                        <span className="sr-only">
+                          {t('pos.floor.ready', { count: String(ready) })}
+                        </span>
+                      </span>
+                    )}
+                  </Button>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
       <Loaded resource={tables} reload={reload}>
-        {(list) => (
+        {() => (
           <FloorGrid
             tables={list}
             filter={filter}
@@ -303,8 +338,6 @@ const tableState = (table: TillTable) =>
 
 const matchesFilter = (x: TillTable, filter: Filter) =>
   filter === 'all' || x.unknown || (filter === 'open' ? x.order !== null : x.order === null);
-
-const areaAnchor = (area: string) => `floor-area-${area}`;
 
 interface FloorSection {
   area: string;
@@ -355,20 +388,21 @@ function FloorGrid({
   return (
     <div className="flex flex-col gap-6">
       {sections.map(({ area, list, plan, listed }) => (
-        <section
-          key={area}
-          id={areaAnchor(area)}
-          // Below the bar that stays in view on phones.
-          className="flex flex-col gap-3 max-sm:scroll-mt-32 max-sm:gap-2"
-          data-testid="floor-area"
-        >
+        <section key={area} className="flex flex-col gap-3 max-sm:gap-2" data-testid="floor-area">
           {sections.length > 1 && (
             <h2 className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
               {area || t('pos.floor.noArea')}
             </h2>
           )}
           {plan && (
-            <AreaPlan plan={plan} tables={list} matches={matches} now={now} badges={badges} />
+            <AreaPlan
+              plan={plan}
+              tables={list}
+              matches={matches}
+              phone={phone}
+              now={now}
+              badges={badges}
+            />
           )}
           {plan && listed.length > 0 && (
             <h3 className="text-sm text-muted-foreground">{t('pos.plan.others')}</h3>
@@ -398,12 +432,15 @@ function AreaPlan({
   plan,
   tables,
   matches,
+  phone,
   now,
   badges,
 }: {
   plan: LivePlan;
   tables: TillTable[];
   matches: (table: TillTable) => boolean;
+  /** Close up on the tables, free ones outlined and open ones filled (docs → Phones). */
+  phone: boolean;
   now: number;
   badges: ReadonlyMap<string, ServiceBadge> | null;
 }) {
@@ -424,6 +461,7 @@ function AreaPlan({
       label={plan.areaName}
       testId="floor-plan"
       drawn={drawn}
+      close={phone}
       renderTable={(item, { detail, shape }) => {
         const table = byId.get(item.tableId!)!;
         const { order } = table;
@@ -474,19 +512,25 @@ function AreaPlan({
               <TableShapeBox
                 shape={table.shape}
                 color={table.color}
-                className={order ? 'border-4 border-primary! bg-primary/15!' : undefined}
+                tone={phone ? (order ? 'solid' : 'outline') : 'soft'}
+                className={order && !phone ? 'border-4 border-primary! bg-primary/15!' : undefined}
                 look={{
                   width: item.width,
                   height: item.height,
                   rotation: item.rotation,
                   seats: table.seats,
-                  // Small on screen (a phone at fit): no chairs, the plan stays clean.
-                  chairs: full,
+                  // Phones and small tables: no chairs, the plan stays clean.
+                  chairs: full && !phone,
                   seating: seatingOf(plan.layout).get(item.key),
                   chairTone: order ? 'text-primary/50' : 'text-muted-foreground/40',
                 }}
               >
-                <span className={cn('font-semibold', full ? 'text-sm' : 'text-xs')}>
+                <span
+                  className={cn(
+                    'font-semibold',
+                    full ? (phone ? 'text-base leading-tight' : 'text-sm') : 'text-xs',
+                  )}
+                >
                   {table.name}
                 </span>
                 {full && (
@@ -500,7 +544,7 @@ function AreaPlan({
                   </span>
                 )}
                 {full && order && (
-                  <span className="text-xs text-muted-foreground tabular-nums">
+                  <span className={cn('text-xs tabular-nums', !phone && 'text-muted-foreground')}>
                     {money(order.gross)}
                   </span>
                 )}
@@ -508,10 +552,15 @@ function AreaPlan({
               {ready > 0 && (
                 <span
                   data-testid="floor-plan-ready"
-                  className="absolute -top-2 -right-2 inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-accent-foreground shadow-sm"
+                  className={cn(
+                    'absolute inline-flex items-center gap-0.5 rounded-full bg-accent text-xs font-semibold text-accent-foreground shadow-sm',
+                    // On a phone clear of the table's name: further out, and only the bell on a small table.
+                    phone ? '-top-3 -right-4' : '-top-2 -right-2',
+                    phone && !full ? 'p-0.5' : 'px-1.5 py-0.5',
+                  )}
                 >
                   <BellRing aria-hidden className="size-3.5" />
-                  {ready}
+                  {(full || !phone) && ready}
                 </span>
               )}
               {unsent > 0 && (

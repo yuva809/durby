@@ -289,13 +289,14 @@ describe('FloorPage', () => {
     expect(within(tiles[0]!).getByRole('link').getAttribute('href')).toBe(`/service/${TABLE.id}`);
   });
 
-  it('on a phone: short rows, filters with counts and a button per area', async () => {
+  it('on a phone: short rows, one area at a time, filters with its counts', async () => {
     onPhone();
     signedInAs('waiter');
     floor();
     render(<FloorPage />);
     const rows = await screen.findAllByTestId('floor-table');
-    expect(rows.map((r) => r.dataset.name)).toEqual(['T1', 'T2', 'Terrace 1']);
+    const shown = () => screen.queryAllByTestId('floor-table').map((r) => r.dataset.name);
+    expect(shown()).toEqual(['T1', 'T2']);
     expect(await within(rows[0]!).findByText('€13.80')).toBeTruthy();
     expect(within(rows[0]!).queryByText('ORD-2026-000001')).toBeNull();
     expect(within(rows[1]!).getByText('Free')).toBeTruthy();
@@ -303,23 +304,23 @@ describe('FloorPage', () => {
 
     const bar = within(screen.getByTestId('floor-bar'));
     expect(
-      within(bar.getByRole('group'))
+      within(bar.getByRole('group', { name: 'Show tables' }))
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['All3', 'Open1', 'Free2']);
+    ).toEqual(['All2', 'Open1', 'Free1']);
     const areas = () =>
       within(screen.getByTestId('floor-areas'))
         .getAllByRole('button')
         .map((b) => b.textContent);
     expect(areas()).toEqual(['Dining room', 'Terrace']);
-    const jump = vi.fn();
-    screen.getAllByTestId('floor-area')[1]!.scrollIntoView = jump;
     await userEvent.click(bar.getByRole('button', { name: 'Terrace' }));
-    expect(jump).toHaveBeenCalledTimes(1);
+    expect(shown()).toEqual(['Terrace 1']);
+    expect(bar.getByRole('button', { name: 'Terrace' }).getAttribute('aria-pressed')).toBe('true');
 
-    // One area left: nothing to jump between.
+    // The areas stay when the filter leaves nothing in this one.
     await userEvent.click(bar.getByRole('button', { name: /^Open/ }));
-    expect(screen.queryByTestId('floor-areas')).toBeNull();
+    expect(shown()).toEqual([]);
+    expect(areas()).toEqual(['Dining room', 'Terrace']);
   });
 
   it('filters open and free tables', async () => {

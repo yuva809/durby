@@ -1,7 +1,9 @@
 import {
   type FloorPlanBox,
+  type FloorPlanLayout,
   type FloorPlanRoom,
   type FloorPlanRotatedBox,
+  type FloorPlanTable,
   rotatedBounds,
 } from '@durby/shared';
 
@@ -48,6 +50,13 @@ export const PLAN_TAP_SLOP = 8;
 /** Zoom in and out buttons multiply the scale by this. */
 export const PLAN_ZOOM_STEP = 1.5;
 
+/** Close up (phones): room units kept around the tables, for their badges. */
+export const PLAN_CROP_MARGIN = 30;
+/** Close up: what stays free under the plan for the phone's bottom bar, in pixels. */
+export const PLAN_BOTTOM_SPACE = 96;
+/** Close up: at least this share of the window's height, however far down the page the plan starts. */
+export const PLAN_MIN_HEIGHT_SHARE = 0.4;
+
 const EPSILON = 1e-6;
 
 /** The frame for a viewport of `width` pixels in a window `windowHeight` high. Null while there's nothing to measure. */
@@ -63,6 +72,81 @@ export function planFrame(
   return { width, height: Math.max(room.height * unit, minHeight), unit, room };
 }
 
+/**
+ * The part of a plan where its `drawn` tables stand (phones, ADR 0073 amended 2026-12-16): the empty floor around them
+ * is left out, with the pieces that stand only there. Without tables the plan stays as it is.
+ */
+export function cropToTables(
+  layout: FloorPlanLayout,
+  drawn: readonly FloorPlanTable[],
+): FloorPlanLayout {
+  if (drawn.length === 0) return layout;
+  const boxes = drawn.map(rotatedBounds);
+  const left = Math.min(...boxes.map((b) => b.x)) - PLAN_CROP_MARGIN;
+  const top = Math.min(...boxes.map((b) => b.y)) - PLAN_CROP_MARGIN;
+  const width = Math.max(...boxes.map((b) => b.x + b.width)) + PLAN_CROP_MARGIN - left;
+  const height = Math.max(...boxes.map((b) => b.y + b.height)) + PLAN_CROP_MARGIN - top;
+  const moved = <T extends FloorPlanBox>(box: T): T => ({
+    ...box,
+    x: box.x - left,
+    y: box.y - top,
+  });
+  const room = { x: 0, y: 0, width, height };
+  return {
+    ...layout,
+    room: { width, height },
+    tables: drawn.map(moved),
+    pieces: layout.pieces.map(moved).filter((piece) => overlaps(rotatedBounds(piece), room)),
+  };
+}
+
+/**
+ * The frame of a close-up that starts `top` pixels down the page: as high as its tables need at the starting zoom, at
+ * most what is left of the screen. Few tables don't grow beyond the strongest zoom.
+ */
+export function closeFrame(
+  room: FloorPlanRoom,
+  tables: readonly FloorPlanBox[],
+  width: number,
+  windowHeight: number,
+  top: number,
+): PlanFrame | null {
+  if (!(width > 0) || !(windowHeight > 0)) return null;
+  const maxHeight = Math.min(
+    Math.max(windowHeight - top - PLAN_BOTTOM_SPACE, windowHeight * PLAN_MIN_HEIGHT_SHARE),
+    windowHeight * PLAN_MAX_HEIGHT_SHARE,
+  );
+  const unit = Math.min(
+    width / room.width,
+    maxHeight / room.height,
+    PLAN_ZOOM_TARGET / smallestSide(tables),
+  );
+  const frame = { width, height: maxHeight, unit, room };
+  const { scale } = closeView(frame, tables, maxScale(frame, tables));
+  const needed = Math.max(room.height * unit * scale, PLAN_MIN_HEIGHT);
+  return { ...frame, height: Math.min(needed, maxHeight) };
+}
+
+/** Where a close-up starts: the top left corner, with the smallest table just large enough for its details. */
+export function closeView(
+  frame: PlanFrame,
+  tables: readonly FloorPlanBox[],
+  max: number,
+): PlanView {
+  const wanted = (PLAN_DETAIL_MIN * (1 + EPSILON)) / (smallestSide(tables) * frame.unit);
+  return clampView({ scale: wanted, x: 0, y: 0 }, frame, max);
+}
+
+/** Whether part of the room is above or below the viewport. */
+export function overflowsDown(frame: PlanFrame, view: PlanView): boolean {
+  return frame.room.height * frame.unit * view.scale > frame.height + EPSILON;
+}
+
+/** Infinity without tables. */
+function smallestSide(tables: readonly FloorPlanBox[]): number {
+  return Math.min(...tables.map((t) => Math.min(t.width, t.height)));
+}
+
 /** The whole room, centred. */
 export function fitView(frame: PlanFrame): PlanView {
   return clampView({ scale: 1, x: 0, y: 0 }, frame, Infinity);
@@ -74,7 +158,7 @@ export function isFit(view: PlanView): boolean {
 
 /** The strongest zoom: the smallest table at about 96 px, between 2× and 6×. */
 export function maxScale(frame: PlanFrame, tables: readonly FloorPlanBox[]): number {
-  const smallest = Math.min(...tables.map((t) => Math.min(t.width, t.height)));
+  const smallest = smallestSide(tables);
   if (!Number.isFinite(smallest) || smallest <= 0 || !(frame.unit > 0)) return PLAN_MIN_MAX_SCALE;
   const wanted = PLAN_ZOOM_TARGET / (smallest * frame.unit);
   return Math.min(Math.max(wanted, PLAN_MIN_MAX_SCALE), PLAN_MAX_MAX_SCALE);

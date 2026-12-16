@@ -244,8 +244,12 @@ would add them.
   icon below 640 px.
 - **Phones** (below 640 px):
   - Service lists one table per row: name, amount, time seated, items, and what is ready, unsent or booked. The order
-    number and the last order are on the table's page. The filters with their counts and a button per area stay in
-    view. A published floor plan is still drawn unless the list is chosen.
+    number and the last order are on the table's page. One area shows at a time (`?area=`, where the way back from a
+    table leads); the filters with its counts and a button per area stay in view, with a bell on an area where food is
+    ready.
+  - A published floor plan is drawn unless the list is chosen: only the part of the room with tables, zoomed in until
+    the smallest table is 56 px, in what is left of the screen. Free tables are outlined, open ones filled, in the
+    table's own colour. Dragging moves the plan; one button switches between all tables and the close-up.
   - A bottom bar switches between Service, Checkout and Reservations, each only for people who may open it; **More**
     opens the whole menu. It shows for people with Service, and not on a table's order page.
   - On the order page **View order** opens the order as a sheet over the menu. The order bar shows what was sent and
