@@ -819,6 +819,37 @@ ready** (email), **Call** and **Message** (`tel:`, `sms:` with the text ready, f
 guest**, **Seat** (the walk-in dialog with the smallest free table that fits), **Left**, change and remove; today's ended
 parties folded with **Back on the list**.
 
+### Import from other channels (as built; ADR 0109)
+
+`/reservations/import` (from the bookings list and Import Data) brings upcoming bookings in from another system's CSV or
+Excel export: OpenTable, TheFork, Quandoo, resmio or another (`BOOKING_CHANNELS`). It copies once; there is no sync.
+
+`POST /reservations/import { locationId, channel, sendReminders, rows }`, `reservations.bookings.create` at the location,
+`completion: 'transaction'`, 1–10 rows of `{ row, date, time, partySize, name, ref?, phone?, email?, note? }` (the
+restaurant's wall clock). One answer per row: `{ row, outcome, reason, number, phoneLeftOut }`.
+
+| Outcome   | When                                                                                                     |
+| --------- | -------------------------------------------------------------------------------------------------------- |
+| `created` | booked at the engine's table, `booked`, source `staff`, with `channel` and `external_ref`                |
+| `exists`  | known by channel and `ref`; without a `ref` by start, party size and guest (name, email or phone)        |
+| `differs` | known by `ref`, but time or party size are not the same; nothing is changed                              |
+| `skipped` | `past`                                                                                                   |
+| `failed`  | `no_table`, `party_size` (no table or combination takes that many), `time` (skipped by the clock change) |
+
+- Pacing and reservation hours are overridden (audited as `rules_overridden`); table conflicts never.
+- A table taken at the same moment ends the batch with `503 reservations.busy`; the browser sends it again.
+- No confirmation email. `sendReminders: false` sets `reminder_sent_at`; moving the booking clears it as always.
+- `external_ref` is erased with the guest and never audited; `channel` is in the audit snapshot and in booking
+  responses (the badge on `/host` and `/reservations`).
+
+In the browser (`lib/reservations/import-file.ts`): at most 2,000 rows; English and German headers; dates as ISO,
+`18.12.2026`, `18 Dec 2026` or `03/04/2026` (asked when no date in the file proves the order); 12- and 24-hour times, also
+in the date column. Rows with `status` cancelled or no-show are left out. Rows that can't be imported are listed with
+the reason and can be downloaded, corrected and uploaded again.
+
+Configurable: location, channel, date order and reminders per import; turn times, table rules, time zone, country and
+reminder lead time through their settings; who may import through the role.
+
 ### Online booking page (R2.1, as built; ADR 0085)
 
 A location's page is `/b/{slug}` on the domain of its organization's partner (Durby's own domain for Durby

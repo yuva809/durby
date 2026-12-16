@@ -8,6 +8,7 @@ import {
   salesItemsResponseSchema,
   salesSummaryResponseSchema,
   tablesReportResponseSchema,
+  tipsReportResponseSchema,
 } from '@durby/shared';
 import { type Api, read } from '../api-call';
 
@@ -27,7 +28,7 @@ export function reportQuery({ from, to, locationId }: ReportFilter): string {
   return `?${search.toString()}`;
 }
 
-export type PlacesKind = 'sales' | 'reservations' | 'profit';
+export type PlacesKind = 'sales' | 'reservations' | 'profit' | 'tips';
 
 /** The locations a tab may show and their business day now: `sales` for sales and tables. */
 export const loadPlaces = (store: Api, kind: PlacesKind) =>
@@ -55,3 +56,6 @@ export const loadReservations = (store: Api, filter: ReportFilter) =>
 
 export const loadProfit = (store: Api, filter: ReportFilter) =>
   read(store, `${BASE}/profit${reportQuery(filter)}`, profitReportResponseSchema);
+
+export const loadTips = (store: Api, filter: ReportFilter) =>
+  read(store, `${BASE}/tips${reportQuery(filter)}`, tipsReportResponseSchema);

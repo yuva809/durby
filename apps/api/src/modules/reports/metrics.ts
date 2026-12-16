@@ -38,7 +38,15 @@ export interface ProfitSums {
   cost: Decimal;
 }
 
+/** Tips by method, and payments with a tip minus cancelled ones (ADR 0108). */
+export interface TipSums {
+  cash: Decimal;
+  card: Decimal;
+  count: number;
+}
+
 export interface MetricSums {
+  tips: TipSums;
   profit: ProfitSums;
   sales: SalesSums;
   normal: NormalDaySums;
@@ -103,6 +111,10 @@ export const METRIC = {
     profit.costedNet.minus(profit.cost).toDecimalPlaces(2).toFixed(2),
   'profit.costPercent': ({ profit }: Pick<MetricSums, 'profit'>) =>
     percent(profit.cost, profit.costedNet),
+  'tips.total': ({ tips }: Pick<MetricSums, 'tips'>) => tips.cash.plus(tips.card).toFixed(2),
+  'tips.cash': ({ tips }: Pick<MetricSums, 'tips'>) => tips.cash.toFixed(2),
+  'tips.card': ({ tips }: Pick<MetricSums, 'tips'>) => tips.card.toFixed(2),
+  'tips.count': ({ tips }: Pick<MetricSums, 'tips'>) => tips.count,
 } as const satisfies Record<MetricKey, (sums: MetricSums) => string | number | null>;
 
 export function salesFigures(sales: SalesSums): SalesFigures {

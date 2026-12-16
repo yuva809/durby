@@ -60,6 +60,7 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
   (`pos.bills.cancel`): a `refund` receipt, signed as `CANCELLATION`, never more per rate than is left; a later storno
   takes back only the rest. Printed "ERSTATTUNG zu Beleg …".
 - **Tips**: checkout `tip`; payments = total + tip; signed as a `NULL` VAT line; DSFinV-K `TrinkgeldAN`; Z-Bon "Tips".
+  Who got which tips: [reports → Tips](reports.md) (ADR 0108), through `TipReader`.
 - **Change** (ADR 0106): checkout `cashGiven`, at least the cash payment (`fiscal.cash_given_too_low`), stored as
   `pos_receipts.cash_given`. The receipt shows "Given" and "Change" (given minus cash); only the cash due is booked,
   signed and exported. Stornos and refunds have none.

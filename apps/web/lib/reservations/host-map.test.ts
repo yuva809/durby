@@ -22,6 +22,7 @@ function booking(n: number, over: Partial<Reservation> = {}): Reservation {
     locationId: id(99),
     status: 'booked',
     source: 'staff',
+    channel: null,
     partySize: 4,
     startsAt: T('19:00'),
     endsAt: T('20:30'),

@@ -11,6 +11,7 @@ import {
 } from '@durby/shared';
 import type { LabelKey } from '@durby/i18n';
 import { Search, Users } from 'lucide-react';
+import Link from 'next/link';
 import { useId, useMemo, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
@@ -38,9 +39,11 @@ import { Label } from '../ui/label';
 import { Select } from '../ui/select';
 import { ConfirmAction, Loaded, NoAccess } from '../users/common';
 import { BookingDialog } from './host-dialogs';
+import { CHANNEL_LABEL } from './import-page';
 
 const READ = 'reservations.bookings.read';
 const MANAGE = 'reservations.bookings.edit';
+const CREATE = 'reservations.bookings.create';
 const ERASE = 'reservations.setup.delete';
 /** Statuses PATCH accepts (R1.6b). */
 const EDITABLE = new Set<Reservation['status']>(['pending', 'booked', 'arrived', 'seated']);
@@ -71,6 +74,7 @@ export function ReservationsPage() {
     <Locations
       organizationId={session.activeOrganizationId}
       canManage={session.activePermissions.includes(MANAGE)}
+      canImport={session.activePermissions.includes(CREATE)}
       canErase={session.activePermissions.includes(ERASE)}
       locale={localeOf(session)}
     />
@@ -83,6 +87,7 @@ function Locations({
 }: {
   organizationId: string | null;
   canManage: boolean;
+  canImport: boolean;
   canErase: boolean;
   locale: string;
 }) {
@@ -126,11 +131,13 @@ type Dialog = { kind: 'new' } | { kind: 'edit'; booking: Reservation } | null;
 function BookingList({
   locations,
   canManage,
+  canImport,
   canErase,
   locale,
 }: {
   locations: LocationSummary[];
   canManage: boolean;
+  canImport: boolean;
   canErase: boolean;
   locale: string;
 }) {
@@ -231,6 +238,13 @@ function BookingList({
                 />
               </div>
             </>
+          )}
+          {canImport && (
+            <Button asChild variant="outline">
+              <Link href="/reservations/import" data-testid="list-import">
+                {t('reservations.import.title')}
+              </Link>
+            </Button>
           )}
           {canManage && ready && (
             <Button data-testid="list-new-booking" onClick={() => setDialog({ kind: 'new' })}>
@@ -418,6 +432,9 @@ function Row({
             <Badge className="border-primary text-primary-text" data-testid="row-online">
               {t('reservations.host.online')}
             </Badge>
+          )}
+          {booking.channel && (
+            <Badge data-testid="row-channel">{t(CHANNEL_LABEL[booking.channel])}</Badge>
           )}
           <Badge data-testid="row-status">{t(STATUS_LABEL[booking.status])}</Badge>
         </span>

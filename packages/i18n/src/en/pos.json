@@ -381,6 +381,8 @@
   "pos.printWarnings.reasonCoverOpen": "cover open",
   "pos.printWarnings.reasonOther": "not answering",
   "pos.printWarnings.attention": "Check these prints",
+  "pos.printWarnings.toCheck": "Prints to check: {count}",
+  "pos.printWarnings.printer": "{printer}: {reason}",
   "pos.printWarnings.maybePrinted": "{printer} · {order}: may have printed. Check the printer, then reprint if it is missing.",
   "pos.printWarnings.failed": "{printer} · {order}: couldn't print.",
   "pos.printWarnings.expired": "{printer} · {order}: too old to print by itself.",

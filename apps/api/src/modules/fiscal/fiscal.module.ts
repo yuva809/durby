@@ -17,6 +17,7 @@ import { SecretBox } from './secret-box';
 import { PublicReceiptController } from './public-receipt.controller';
 import { ReceiptLinkService } from './receipt-link.service';
 import { RefundService } from './refund.service';
+import { TipReader } from './tip-reader';
 import { VoucherService } from './voucher.service';
 import { TillService } from './till.service';
 
@@ -67,7 +68,8 @@ import { TillService } from './till.service';
     RefundService,
     VoucherService,
     ReceiptLinkService,
+    TipReader,
   ],
-  exports: [FiscalSetupService, FiscalSigner, FiscalHandlers, FISKALY, FISCAL_SECRETS],
+  exports: [FiscalSetupService, FiscalSigner, FiscalHandlers, FISKALY, FISCAL_SECRETS, TipReader],
 })
 export class FiscalModule {}

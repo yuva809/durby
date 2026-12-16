@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
+  billSchema,
   diningTableSchema,
   productCategorySchema,
   productSchema,
@@ -14,6 +15,7 @@ import {
   sendTicketResponseSchema,
   type SystemRole,
   tablesReportResponseSchema,
+  tipsReportResponseSchema,
 } from '@durby/shared';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -638,6 +640,169 @@ describe('/api/v1/reports', () => {
       await get(staff, '/reports/profit/places').expect(403);
       await entitlements.setOverride(s.org.id, 'inventory', false, undefined, 'cli.entitlements');
       expect(codeOf(await get(s.owner, `/reports/profit${week}`).expect(403))).toBe(
+        'entitlements.feature_disabled',
+      );
+    });
+  });
+
+  describe('tips (ADR 0108)', () => {
+    /** Two named people, and a billed guest check at each location for the receipts to point at. */
+    async function till() {
+      const s = await setup();
+      const person = async (displayName: string) => {
+        const userId = await seed.user();
+        await seed.member(s.org.id, userId, s.org.roles.staff);
+        await seed.as(s.org.id, (db) =>
+          db.membership.updateMany({ where: { userId }, data: { displayName } }),
+        );
+        return userId;
+      };
+      const check = async (tableId: string) => {
+        const { order: sent } = sendTicketResponseSchema.parse(
+          (
+            await post(s.owner, `/pos/tables/${tableId}/tickets`, {
+              lines: [{ productId: s.soup, quantity: 1 }],
+            }).expect(201)
+          ).body,
+        );
+        return billSchema.parse(
+          (await post(s.owner, '/pos/bills', { orderIds: [sent.id] }).expect(201)).body,
+        ).checks[0]!.id;
+      };
+      const checks = new Map([
+        [s.here, await check(s.t1)],
+        [s.there, await check(s.far)],
+      ]);
+      let number = 0;
+      /** A receipt over 5.00 plus tip, written at a fixed time. */
+      const receipt = (
+        locationId: string,
+        userId: string,
+        at: string,
+        tip: string,
+        payments: [method: 'cash' | 'card', amount: string][],
+        extra: {
+          kind?: 'sale' | 'cancellation' | 'refund';
+          cancelsReceiptId?: string;
+          refundsReceiptId?: string;
+          training?: boolean;
+          gross?: string;
+          reason?: string;
+        } = {},
+      ) =>
+        seed.as(s.org.id, async (db) => {
+          const { id } = await db.posReceipt.create({
+            data: {
+              tenantId: s.org.id,
+              locationId,
+              guestCheckId: checks.get(locationId)!,
+              number: `TIP-${++number}`,
+              gross: '5.00',
+              grossPerRate: { '7.00': '5.00' },
+              tip,
+              createdByUserId: userId,
+              createdAt: new Date(at),
+              ...extra,
+            },
+          });
+          await db.posPayment.createMany({
+            data: payments.map(([method, amount]) => ({
+              tenantId: s.org.id,
+              receiptId: id,
+              method,
+              amount,
+            })),
+          });
+          return id;
+        });
+      return { ...s, receipt, ana: await person('Ana'), ben: await person('Ben') };
+    }
+    const week = '?from=2026-11-23&to=2026-11-24';
+    const tips = async (token: string, query = week) =>
+      tipsReportResponseSchema.parse((await get(token, `/reports/tips${query}`).expect(200)).body);
+
+    it('sums tips per person and business day, cash and card apart', async () => {
+      const s = await till();
+      await s.receipt(s.here, s.ana, '2026-11-23T12:00:00Z', '1.00', [['cash', '6.00']]);
+      // 01:30 in Berlin on Tuesday still belongs to Monday; too little cash for the tip, so card.
+      await s.receipt(s.here, s.ana, '2026-11-24T00:30:00Z', '2.00', [
+        ['cash', '1.00'],
+        ['card', '6.00'],
+      ]);
+      await s.receipt(s.there, s.ben, '2026-11-24T12:00:00Z', '0.50', [['card', '5.50']]);
+      // None of these count: no tip, training, another week.
+      await s.receipt(s.here, s.ben, '2026-11-24T12:00:00Z', '0.00', [['cash', '5.00']]);
+      await s.receipt(s.here, s.ben, '2026-11-24T12:00:00Z', '9.00', [['cash', '14.00']], {
+        training: true,
+      });
+      await s.receipt(s.here, s.ben, '2026-11-20T12:00:00Z', '9.00', [['cash', '14.00']]);
+      expect(await tips(s.owner)).toEqual({
+        currency: 'EUR',
+        totals: { total: '3.50', cash: '1.00', card: '2.50', count: 3 },
+        people: [
+          { userId: s.ana, name: 'Ana', total: '3.00', cash: '1.00', card: '2.00', count: 2 },
+          { userId: s.ben, name: 'Ben', total: '0.50', cash: '0.00', card: '0.50', count: 1 },
+        ],
+        days: [
+          { day: '2026-11-23', total: '3.00', cash: '1.00', card: '2.00', count: 2 },
+          { day: '2026-11-24', total: '0.50', cash: '0.00', card: '0.50', count: 1 },
+        ],
+      });
+    });
+
+    it('takes a cancelled tip back from who took the payment, on the day it was cancelled', async () => {
+      const s = await till();
+      const sale = await s.receipt(s.here, s.ana, '2026-11-23T12:00:00Z', '2.00', [
+        ['card', '7.00'],
+      ]);
+      // A partial refund leaves the tip alone.
+      await s.receipt(s.here, s.ben, '2026-11-23T13:00:00Z', '0.00', [['cash', '-1.00']], {
+        kind: 'refund',
+        refundsReceiptId: sale,
+        gross: '-1.00',
+        reason: 'Cold',
+      });
+      expect((await tips(s.owner)).totals).toMatchObject({ total: '2.00', count: 1 });
+      await s.receipt(s.here, s.ben, '2026-11-24T12:00:00Z', '-2.00', [['card', '-6.00']], {
+        kind: 'cancellation',
+        cancelsReceiptId: sale,
+        gross: '-4.00',
+        reason: 'Wrong',
+      });
+      const res = await tips(s.owner);
+      expect(res.people).toEqual([
+        { userId: s.ana, name: 'Ana', total: '0.00', cash: '0.00', card: '0.00', count: 0 },
+      ]);
+      expect(res.days.map((d) => [d.day, d.card, d.count])).toEqual([
+        ['2026-11-23', '2.00', 1],
+        ['2026-11-24', '-2.00', -1],
+      ]);
+    });
+
+    it("shows managers only their locations, and never another organization's tips", async () => {
+      const s = await till();
+      await s.receipt(s.here, s.ana, '2026-11-24T12:00:00Z', '1.00', [['cash', '6.00']]);
+      await s.receipt(s.there, s.ben, '2026-11-24T12:00:00Z', '4.00', [['cash', '9.00']]);
+      const manager = await member(s.org, 'manager', [s.here]);
+      expect((await tips(manager)).people.map((p) => p.name)).toEqual(['Ana']);
+      await get(manager, `/reports/tips${week}&locationId=${s.there}`).expect(404);
+      const places = reportPlacesResponseSchema.parse(
+        (await get(manager, '/reports/tips/places').expect(200)).body,
+      );
+      expect(places.places.map((p) => p.locationId)).toEqual([s.here]);
+
+      const other = await setup();
+      expect(await tips(other.owner)).toMatchObject({ people: [], days: [] });
+      await get(other.owner, `/reports/tips${week}&locationId=${s.here}`).expect(404);
+    });
+
+    it('needs the till and the tips permission', async () => {
+      const s = await setup();
+      const staff = await member(s.org, 'staff');
+      await get(staff, `/reports/tips${week}`).expect(403);
+      await get(staff, '/reports/tips/places').expect(403);
+      await entitlements.setOverride(s.org.id, 'pos', false, undefined, 'cli.entitlements');
+      expect(codeOf(await get(s.owner, `/reports/tips${week}`).expect(403))).toBe(
         'entitlements.feature_disabled',
       );
     });
