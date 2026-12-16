@@ -52,6 +52,7 @@ const RESERVATION_SELECT = {
   locationId: true,
   status: true,
   source: true,
+  channel: true,
   partySize: true,
   startsAt: true,
   endsAt: true,
@@ -79,12 +80,37 @@ const RESERVATION_SELECT = {
   },
 } as const;
 
+export type BookingProblem = Exclude<ReturnType<typeof evaluateBooking>, { ok: true }>['problem'];
+
+/** One booking to make (`BookingsService.book`). */
+export interface NewBooking {
+  locationId: string;
+  start: Date;
+  /** Default: start + the party's turn time. */
+  end?: Date | undefined;
+  partySize: number;
+  /** Default: the engine's table choice. */
+  tableIds?: string[] | undefined;
+  guest: ReservationGuestInput;
+  guestNote: string | null;
+  staffNote: string | null;
+  force?: boolean | undefined;
+  now: Date;
+  /** Imported bookings (ADR 0109). */
+  channel?: string;
+  externalRef?: string | null;
+  reminderSentAt?: Date | null;
+  /** What to answer when another booking takes the table first; default `table_unavailable`. */
+  onTaken?: () => ApiError;
+}
+
 export type ReservationRow = {
   id: string;
   number: string;
   locationId: string;
   status: Reservation['status'];
   source: Reservation['source'];
+  channel: string | null;
   partySize: number;
   startsAt: Date;
   endsAt: Date;
@@ -146,7 +172,6 @@ export class BookingsService {
   }
 
   async create(body: CreateReservationRequest): Promise<Reservation> {
-    const { tenantId, userId } = this.tenantContext.require();
     const now = this.clock.now();
     const start = new Date(body.startsAt);
 
@@ -155,68 +180,111 @@ export class BookingsService {
       await readableLocation(tx, this.access, body.locationId);
       await this.access.assert(CREATE, { locationId: body.locationId });
       if (start.getTime() < now.getTime() - PAST_GRACE_MS) throw reservationErrors.startsInPast();
-      const { input, settings } = await this.load(tx, body.locationId, start, body.partySize, now);
-      const end = body.endsAt
-        ? new Date(body.endsAt)
-        : new Date(
-            start.getTime() + turnTimeFor(body.partySize, input.settings.turnTimes) * 60_000,
-          );
-      const verdict = evaluateBooking(input, { start, end, tableIds: body.tableIds });
-      if (!verdict.ok) throw problemError(verdict.problem);
-      const overridden = breachesAllowed(verdict.breaches, body.force);
-
-      const guest = guestDetails(body.guest, settings);
-      const guestId = await resolveGuest(tx, tenantId, {
-        ...guest,
-        locale: guest.locale ?? (settings.get('locale')?.value as string),
+      const made = await this.book(tx, {
+        locationId: body.locationId,
+        start,
+        end: body.endsAt ? new Date(body.endsAt) : undefined,
+        partySize: body.partySize,
+        tableIds: body.tableIds,
+        guest: body.guest,
+        guestNote: body.guestNote ?? null,
+        staffNote: body.staffNote ?? null,
+        force: body.force,
+        now,
       });
-      const { id } = await tx.reservation.create({
-        data: {
-          tenantId,
-          locationId: body.locationId,
-          number: temporaryNumber(),
-          guestId,
-          partySize: body.partySize,
-          startsAt: start,
-          endsAt: end,
-          status: 'booked',
-          source: 'staff',
-          guestNote: body.guestNote ?? null,
-          staffNote: body.staffNote ?? null,
-          createdByUserId: userId,
-        },
-        select: { id: true },
-      });
-      await insertTables(tx, tenantId, id, body.locationId, verdict.tableIds, start, end);
-      // Only once the tables are ours: concurrent losers (23P01) never queue on the counter lock,
-      // which stays held until commit (ADR 0012: as late as possible).
-      await assignNumber(tx, this.numbering, id);
-      await tx.reservationStatusChange.create({
-        data: {
-          tenantId,
-          reservationId: id,
-          fromStatus: null,
-          toStatus: 'booked',
-          actorUserId: userId,
-          actorKind: 'user',
-        },
-      });
-      const row = await read(tx, id);
-      await this.audit.record(tx, {
-        action: 'reservations.reservation.created',
-        actor: auditActor.user(userId),
-        entityId: id,
-        after: reservationSnapshot(row),
-      });
-      await this.recordOverride(tx, userId, row, overridden);
-      await this.outbox.add(tx, {
-        type: 'reservations.reservation.created',
-        payload: payloadOf(row),
-      });
+      if (!made.ok) throw problemError(made.problem);
+      const { row } = made;
       const response = await this.respondOne(tx, row);
       await this.idempotency.completeInTransaction(tx, response);
       return response;
     });
+  }
+
+  /**
+   * Makes one booking in the caller's transaction, after their access checks: the engine's checks, guest, tables,
+   * number, history, audit and event. `ok: false` wrote nothing. Used by the staff form and the import (ADR 0109).
+   */
+  async book(
+    tx: TenantTransactionClient,
+    body: NewBooking,
+  ): Promise<{ ok: true; row: ReservationRow } | { ok: false; problem: BookingProblem }> {
+    const { tenantId, userId } = this.tenantContext.require();
+    const { start } = body;
+    const { input, settings } = await this.load(
+      tx,
+      body.locationId,
+      start,
+      body.partySize,
+      body.now,
+    );
+    const end =
+      body.end ??
+      new Date(start.getTime() + turnTimeFor(body.partySize, input.settings.turnTimes) * 60_000);
+    const verdict = evaluateBooking(input, { start, end, tableIds: body.tableIds });
+    if (!verdict.ok) return { ok: false, problem: verdict.problem };
+    const overridden = breachesAllowed(verdict.breaches, body.force);
+
+    const guest = guestDetails(body.guest, settings);
+    const guestId = await resolveGuest(tx, tenantId, {
+      ...guest,
+      locale: guest.locale ?? (settings.get('locale')?.value as string),
+    });
+    const { id } = await tx.reservation.create({
+      data: {
+        tenantId,
+        locationId: body.locationId,
+        number: temporaryNumber(),
+        guestId,
+        partySize: body.partySize,
+        startsAt: start,
+        endsAt: end,
+        status: 'booked',
+        source: 'staff',
+        channel: body.channel ?? null,
+        externalRef: body.externalRef ?? null,
+        reminderSentAt: body.reminderSentAt ?? null,
+        guestNote: body.guestNote,
+        staffNote: body.staffNote,
+        createdByUserId: userId,
+      },
+      select: { id: true },
+    });
+    await insertTables(
+      tx,
+      tenantId,
+      id,
+      body.locationId,
+      verdict.tableIds,
+      start,
+      end,
+      body.onTaken,
+    );
+    // Only once the tables are ours: concurrent losers (23P01) never queue on the counter lock,
+    // which stays held until commit (ADR 0012: as late as possible).
+    await assignNumber(tx, this.numbering, id);
+    await tx.reservationStatusChange.create({
+      data: {
+        tenantId,
+        reservationId: id,
+        fromStatus: null,
+        toStatus: 'booked',
+        actorUserId: userId,
+        actorKind: 'user',
+      },
+    });
+    const row = await read(tx, id);
+    await this.audit.record(tx, {
+      action: 'reservations.reservation.created',
+      actor: auditActor.user(userId),
+      entityId: id,
+      after: reservationSnapshot(row),
+    });
+    await this.recordOverride(tx, userId, row, overridden);
+    await this.outbox.add(tx, {
+      type: 'reservations.reservation.created',
+      payload: payloadOf(row),
+    });
+    return { ok: true, row };
   }
 
   async update(id: string, body: UpdateReservationRequest): Promise<Reservation> {
@@ -480,10 +548,7 @@ function breachesAllowed(breaches: RuleBreach[], force: boolean | undefined): Ru
   return breaches;
 }
 
-export function problemError(
-  problem: Exclude<ReturnType<typeof evaluateBooking>, { ok: true }>['problem'],
-  nextStartsAt?: string,
-) {
+export function problemError(problem: BookingProblem, nextStartsAt?: string) {
   switch (problem) {
     case 'table_not_found':
       return reservationErrors.tableNotFound();
@@ -527,6 +592,7 @@ export async function insertTables(
   tableIds: readonly string[],
   start: Date,
   end: Date,
+  onTaken?: () => ApiError,
 ): Promise<void> {
   for (const tableId of tableIds) {
     await exclusive(
@@ -535,16 +601,20 @@ export async function insertTables(
         SELECT ${tenantId}::uuid, ${reservationId}::uuid, ${locationId}::uuid, ${tableId}::uuid,
                tstzrange(${start}, ${end}, '[)'), status IN ('pending', 'booked', 'arrived', 'seated')
           FROM reservations WHERE id = ${reservationId}::uuid`,
+      onTaken,
     );
   }
 }
 
 /** Runs `fn`; the exclusion constraint's violation (another booking won the race) → 409. */
-export async function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+export async function exclusive<T>(
+  fn: () => Promise<T>,
+  taken: () => ApiError = reservationErrors.tableUnavailable,
+): Promise<T> {
   try {
     return await fn();
   } catch (error) {
-    if (isExclusionViolation(error)) throw reservationErrors.tableUnavailable();
+    if (isExclusionViolation(error)) throw taken();
     throw error;
   }
 }
@@ -570,6 +640,8 @@ function reservationFields(row: ReservationRow) {
     endsAt: row.endsAt,
     status: row.status,
     source: row.source,
+    // Only on imported bookings.
+    ...(row.channel && { channel: row.channel }),
     tableIds: row.tables.map((t) => t.tableId),
   };
 }
@@ -594,6 +666,7 @@ export function toResponse(row: ReservationRow, archived: ReadonlySet<string>): 
     locationId: row.locationId,
     status: row.status,
     source: row.source,
+    channel: row.channel as Reservation['channel'],
     partySize: row.partySize,
     startsAt: row.startsAt.toISOString(),
     endsAt: row.endsAt.toISOString(),

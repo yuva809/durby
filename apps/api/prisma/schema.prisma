@@ -1794,6 +1794,10 @@ model Reservation {
   endsAt            DateTime                  @map("ends_at") @db.Timestamptz(6)
   status            ReservationStatus
   source            ReservationSource
+  /// The other system an imported booking came from, e.g. opentable (ADR 0109).
+  channel           String?
+  /// Its confirmation number there; erased with the guest.
+  externalRef       String?                   @map("external_ref")
   /// Free text: never in audit snapshots, events or logs.
   guestNote         String?                   @map("guest_note")
   staffNote         String?                   @map("staff_note")
@@ -1820,6 +1824,7 @@ model Reservation {
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
+  @@unique([tenantId, locationId, channel, externalRef], map: "reservations_channel_external_ref_key")
   @@index([tenantId, locationId, startsAt])
   @@index([tenantId, status, endsAt])
   @@index([tenantId, guestId])

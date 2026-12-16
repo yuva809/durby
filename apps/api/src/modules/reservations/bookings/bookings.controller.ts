@@ -16,6 +16,9 @@ import {
   createReservationRequestSchema,
   type CreateWalkInRequest,
   createWalkInRequestSchema,
+  type ImportBookingsRequest,
+  importBookingsRequestSchema,
+  type ImportBookingsResponse,
   type SeatReservationRequest,
   seatReservationRequestSchema,
   type UndoReservationRequest,
@@ -36,6 +39,7 @@ import { reservationErrors } from '../reservations-errors';
 import { BookingsService } from './bookings.service';
 import { ReservationsBusyInterceptor } from './busy';
 import { BookingDecisionsService } from './decisions.service';
+import { BookingImportService } from './import.service';
 import { BookingStatusService } from './status.service';
 
 const reservationId = () =>
@@ -53,6 +57,7 @@ export class BookingsController {
     private readonly bookings: BookingsService,
     private readonly status: BookingStatusService,
     private readonly decisions: BookingDecisionsService,
+    private readonly imports: BookingImportService,
   ) {}
 
   @RequirePermission('reservations.bookings.read')
@@ -70,6 +75,16 @@ export class BookingsController {
     @Body(new ZodBody(createReservationRequestSchema)) body: CreateReservationRequest,
   ): Promise<Reservation> {
     return this.bookings.create(body);
+  }
+
+  /** Bookings from another system's file, a batch at a time (ADR 0109). */
+  @RequirePermission('reservations.bookings.create')
+  @Idempotent({ completion: 'transaction' })
+  @Post('import')
+  import(
+    @Body(new ZodBody(importBookingsRequestSchema)) body: ImportBookingsRequest,
+  ): Promise<ImportBookingsResponse> {
+    return this.imports.import(body);
   }
 
   @RequirePermission('reservations.bookings.read')

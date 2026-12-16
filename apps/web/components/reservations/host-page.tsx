@@ -66,6 +66,7 @@ import { Select } from '../ui/select';
 import { Loaded, NoAccess } from '../users/common';
 import { StatusActions, useBookingActions } from './booking-actions';
 import { BookingDialog, TablesDialog, WalkInDialog } from './host-dialogs';
+import { CHANNEL_LABEL } from './import-page';
 import { HostMap, TimeView } from './host-map';
 import { HostTablePanel } from './host-table-panel';
 import { RequestsPanel } from './requests-panel';
@@ -754,6 +755,9 @@ function TimelineRow({
             <Badge className="border-primary text-primary-text" data-testid="row-online">
               {t('reservations.host.online')}
             </Badge>
+          )}
+          {booking.channel && (
+            <Badge data-testid="row-channel">{t(CHANNEL_LABEL[booking.channel])}</Badge>
           )}
           <Badge data-testid="row-status">{t(STATUS_LABEL[booking.status])}</Badge>
         </span>

@@ -4,6 +4,8 @@ import {
   anonymiseGuestResponseSchema,
   type CreateReservationRequest,
   type CreateWalkInRequest,
+  type ImportBookingsRequest,
+  importBookingsResponseSchema,
   type LocalDate,
   MIN_WALK_IN_MINUTES,
   RESERVATION_UNDO_WINDOW_MS,
@@ -160,6 +162,10 @@ export function bookingChanges(
 
 export const createBooking = (store: Api, action: ActionKey, body: CreateReservationRequest) =>
   write(store, action, '/api/v1/reservations', 'POST', body, reservationSchema);
+
+/** One batch of bookings from another system's file (ADR 0109). */
+export const importBookings = (store: Api, action: ActionKey, body: ImportBookingsRequest) =>
+  write(store, action, '/api/v1/reservations/import', 'POST', body, importBookingsResponseSchema);
 
 export const createWalkIn = (store: Api, action: ActionKey, body: CreateWalkInRequest) =>
   write(store, action, '/api/v1/reservations/walk-ins', 'POST', body, reservationSchema);

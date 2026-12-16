@@ -30,6 +30,7 @@ function booking(over: Partial<Reservation> = {}): Reservation {
     locationId: id(2),
     status: 'booked',
     source: 'staff',
+    channel: null,
     partySize: 2,
     startsAt: new Date(T('19:00')).toISOString(),
     endsAt: new Date(T('20:30')).toISOString(),

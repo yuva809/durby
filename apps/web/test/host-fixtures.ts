@@ -58,6 +58,7 @@ export function booking(n: number, name: string, over: Partial<Reservation> = {}
     locationId: MAIN.id,
     status: 'booked',
     source: 'staff',
+    channel: null,
     partySize: 2,
     startsAt: T('19:30'),
     endsAt: T('21:00'),

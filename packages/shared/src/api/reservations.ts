@@ -302,6 +302,10 @@ export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 
 export const RESERVATION_SOURCES = ['staff', 'online', 'walk_in'] as const;
 
+/** Where imported bookings were made (ADR 0109); `source` stays `staff`, who brought them in. */
+export const BOOKING_CHANNELS = ['opentable', 'thefork', 'quandoo', 'resmio', 'other'] as const;
+export type BookingChannel = (typeof BOOKING_CHANNELS)[number];
+
 /** The longest booking (and the longest list range, in days). */
 export const MAX_BOOKING_MINUTES = 720;
 export const MAX_LIST_DAYS = 31;
@@ -415,6 +419,8 @@ export const reservationSchema = z.object({
   locationId: z.uuid(),
   status: z.enum(RESERVATION_STATUSES),
   source: z.enum(RESERVATION_SOURCES),
+  /** The other system an imported booking came from (ADR 0109); else null. */
+  channel: z.enum(BOOKING_CHANNELS).nullable(),
   partySize: z.int(),
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),

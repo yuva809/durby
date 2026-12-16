@@ -932,6 +932,7 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'endsAt',
     'status',
     'source',
+    'channel',
     'tableIds',
     'overriddenRules',
     'sourceOrderId',

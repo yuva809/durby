@@ -76,7 +76,7 @@ export type ReadRows =
   { ok: true; rows: Record<string, string>[] } | { ok: false; problem: TableProblem };
 
 /** The header's separator: whichever of `;` and `,` it uses more (outside quotes). */
-function separatorOf(text: string): string {
+export function separatorOf(text: string): string {
   const header = text.split(/\r?\n/, 1)[0] ?? '';
   const unquoted = header.replace(/"[^"]*"/g, '');
   const count = (c: string) => unquoted.split(c).length - 1;

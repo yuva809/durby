@@ -134,6 +134,7 @@ const OPERATIONS: NavLayoutDefinition = {
         ['items', 'inventory', 'inventory.items.create'],
         ['opening-stock', 'inventory', 'inventory.stock.receive'],
         ['customers', 'orders', 'orders.customers.create'],
+        ['bookings', 'reservations', 'reservations.bookings.create'],
       ].map(([kind, feature, permission]) => ({
         id: `import-${kind}`,
         href: '/import',
