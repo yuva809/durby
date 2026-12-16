@@ -250,6 +250,8 @@ would add them.
   - A published floor plan is drawn unless the list is chosen: only the part of the room with tables, zoomed in until
     the smallest table is 56 px, in what is left of the screen. Free tables are outlined, open ones filled, in the
     table's own colour. Dragging moves the plan; one button switches between all tables and the close-up.
+  - What isn't printing (ADR 0033 §12) is one line on Service and the order page, at every width: a tap opens the
+    details with Reprint. On the Kitchen and Bar screens it starts open.
   - A bottom bar switches between Service, Checkout and Reservations, each only for people who may open it; **More**
     opens the whole menu. It shows for people with Service, and not on a table's order page.
   - On the order page **View order** opens the order as a sheet over the menu. The order bar shows what was sent and
