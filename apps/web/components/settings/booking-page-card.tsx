@@ -91,13 +91,18 @@ function BookingPageForm({
     }
   }
 
-  async function copy() {
-    if (!link) return;
+  // The website snippet (R2.6b): one script tag from this domain.
+  const snippet = data.page
+    ? `<script src="${window.location.origin}/embed.js" data-slug="${data.page.slug}" async></script>`
+    : null;
+
+  async function copy(text: string | null = link) {
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(text);
       setNote(t('reservations.bookingPage.copied'));
     } catch {
-      setNote(link);
+      setNote(text);
     }
   }
 
@@ -159,6 +164,23 @@ function BookingPageForm({
         >
           {t('reservations.bookingPage.open')}
         </a>
+      )}
+      {data.page?.enabled && snippet && (
+        <div className="flex min-w-0 flex-col gap-2" data-testid="booking-page-embed">
+          <span className="text-sm font-medium">{t('reservations.bookingPage.embedTitle')}</span>
+          <p className="text-xs text-muted-foreground">{t('reservations.bookingPage.embedHint')}</p>
+          <code className="rounded bg-muted px-2 py-1 text-xs break-all">{snippet}</code>
+          <div>
+            <Button
+              variant="outline"
+              onClick={() => void copy(snippet)}
+              data-testid="booking-page-embed-copy"
+            >
+              <Copy aria-hidden />
+              {t('reservations.bookingPage.embedCopy')}
+            </Button>
+          </div>
+        </div>
       )}
       <Notice text={failure ? t(errorLabel(failure)) : null} tone="error" />
       {note && (

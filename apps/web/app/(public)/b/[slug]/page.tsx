@@ -1,6 +1,13 @@
 import { PublicBookingPage } from '../../../../components/booking/public-booking-page';
 
-export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+export default async function Page({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ embed?: string }>;
+}) {
   const { slug } = await params;
-  return <PublicBookingPage slug={slug} />;
+  const { embed } = await searchParams;
+  return <PublicBookingPage slug={slug} embed={embed === '1'} />;
 }
