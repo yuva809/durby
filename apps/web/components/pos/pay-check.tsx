@@ -1,6 +1,7 @@
 'use client';
 
 import type { GuestCheck, Receipt } from '@durby/shared';
+import { Banknote, CreditCard } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
@@ -22,9 +23,13 @@ const cents = (text: string) => {
 };
 const amount = (c: number) => (c / 100).toFixed(2);
 
+type Method = 'cash' | 'card';
+const METHODS = ['cash', 'card'] as const;
+
 /**
- * Paying a guest check at the billing counter (docs/modules/fiscal.md, ADR 0090): cash and card amounts that add up
- * to the check's total; the answer is the TSE-signed receipt, shown and printed at once.
+ * Paying a guest check at the billing counter (docs/modules/fiscal.md → Paying, ADR 0090): tap cash or card, then
+ * enter the amount. More cash than due is change; less leaves a rest for the other method. The answer is the
+ * TSE-signed receipt, shown and printed at once.
  */
 export function PayCheck({
   check,
@@ -39,12 +44,16 @@ export function PayCheck({
   const action = useActionKey();
   const id = useId();
   const totalCents = Math.round(Number(check.totals.gross) * 100);
-  const [cash, setCash] = useState(amount(totalCents));
-  const [card, setCard] = useState('0.00');
+  // Nothing chosen at first, so a card payment isn't booked as cash by mistake.
+  const [method, setMethod] = useState<Method | null>(null);
+  // What was typed for it; null: the whole amount due, which follows tip and voucher.
+  const [typed, setTyped] = useState<string | null>(null);
+  // The other method pays the rest.
+  const [split, setSplit] = useState(false);
+  // Cash given for a rest in cash; null: exactly the rest.
+  const [restGiven, setRestGiven] = useState<string | null>(null);
   // A tip on top (ADR 0093): the payments then add up to total plus tip.
   const [tip, setTip] = useState('0.00');
-  // What the guest handed over (ADR 0106): only for the change; empty when not needed.
-  const [given, setGiven] = useState('');
   // A training booking (ADR 0091): signed as TRAINING, printed as such.
   const [training, setTraining] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,23 +65,48 @@ export function PayCheck({
     null,
   );
   const [voucherProblem, setVoucherProblem] = useState<string | null>(null);
-  const cashCents = cents(cash);
-  const cardCents = cents(card);
   const tipCents = cents(tip);
   const voucherCents = voucher?.cents ?? 0;
-  const dueCents = totalCents + (tipCents ?? 0);
-  const moneyDueCents = dueCents - voucherCents;
-  const matches =
-    cashCents !== null &&
-    cardCents !== null &&
+  const moneyDueCents = totalCents + (tipCents ?? 0) - voucherCents;
+  const enteredCents = typed === null ? moneyDueCents : cents(typed);
+  const restCents = enteredCents === null ? 0 : Math.max(0, moneyDueCents - enteredCents);
+  const other: Method = method === 'cash' ? 'card' : 'cash';
+  const splitting = split && restCents > 0;
+  const paid = { cash: 0, card: 0 };
+  if (method !== null && enteredCents !== null) {
+    paid[method] = Math.min(enteredCents, moneyDueCents);
+    if (splitting) paid[other] = restCents;
+  }
+  // What the guest handed over (ADR 0106); only worth noting when there is change.
+  const restGivenCents = restGiven === null ? restCents : cents(restGiven);
+  const givenCents =
+    method === 'cash' ? enteredCents : splitting && method === 'card' ? restGivenCents : null;
+  const changeCents = givenCents === null ? 0 : Math.max(0, givenCents - paid.cash);
+  const problem =
+    enteredCents === null || (enteredCents === 0 && moneyDueCents > 0)
+      ? t('fiscal.pay.enterAmount')
+      : method === 'card' && enteredCents > moneyDueCents
+        ? t('fiscal.pay.cardTooMuch', { total: amount(moneyDueCents) })
+        : null;
+  const restProblem =
+    splitting && method === 'card' && (restGivenCents === null || restGivenCents < restCents)
+      ? t('fiscal.errors.cashGivenTooLow')
+      : null;
+  // A voucher can pay for everything; then there is no method to choose.
+  const ready =
     tipCents !== null &&
-    cashCents + cardCents === moneyDueCents;
-  const givenCents = given.trim() === '' ? null : cents(given);
-  const givenBad =
-    given.trim() !== '' &&
-    (givenCents === null || cashCents === null || cashCents === 0 || givenCents < cashCents);
-  const changeCents =
-    !givenBad && givenCents !== null && cashCents !== null ? givenCents - cashCents : null;
+    (moneyDueCents === 0 ||
+      (method !== null &&
+        problem === null &&
+        restProblem === null &&
+        paid.cash + paid.card === moneyDueCents));
+
+  function choose(next: Method) {
+    setMethod(next);
+    setTyped(null);
+    setSplit(false);
+    setRestGiven(null);
+  }
 
   async function applyVoucher() {
     setVoucherProblem(null);
@@ -91,13 +125,10 @@ export function PayCheck({
       cents: use,
       balance: amount(Math.round(Number(r.data.balance) * 100) - use),
     });
-    // Cash follows while there is no card amount, as with the tip.
-    if (cardCents === 0) setCash(amount(dueCents - use));
   }
 
   function removeVoucher() {
     setVoucher(null);
-    if (cardCents === 0) setCash(amount(dueCents));
   }
 
   useEffect(() => {
@@ -105,20 +136,20 @@ export function PayCheck({
   }, [receipt, onPrint]);
 
   async function pay() {
-    if (!matches || givenBad) return;
+    if (!ready) return;
     setBusy(true);
     setFailure(null);
-    const payments = [
-      ...(cashCents > 0 ? [{ method: 'cash' as const, amount: amount(cashCents) }] : []),
-      ...(cardCents > 0 ? [{ method: 'card' as const, amount: amount(cardCents) }] : []),
-    ];
+    const payments = METHODS.filter((m) => paid[m] > 0).map((m) => ({
+      method: m,
+      amount: amount(paid[m]),
+    }));
     const r = await checkout(store, action, {
       guestCheckId: check.id,
       payments,
       ...(training ? { training: true } : {}),
       ...(tipCents ? { tip: amount(tipCents) } : {}),
       ...(voucher ? { vouchers: [{ code: voucher.code, amount: amount(voucher.cents) }] } : {}),
-      ...(givenCents !== null ? { cashGiven: amount(givenCents) } : {}),
+      ...(changeCents > 0 ? { cashGiven: amount(paid.cash + changeCents) } : {}),
     });
     setBusy(false);
     if (r.ok && r.data) setReceipt(r.data);
@@ -131,56 +162,99 @@ export function PayCheck({
       className="flex flex-col gap-3 rounded-md border border-border p-3"
       data-testid="pay-check"
     >
-      <div className="grid grid-cols-2 gap-3">
-        <Field id={`${id}-cash`} label={t('fiscal.receipt.method.cash')} problem={null}>
-          <Input
-            id={`${id}-cash`}
-            inputMode="decimal"
-            value={cash}
-            onChange={(e) => setCash(e.target.value)}
-            data-testid="pay-cash"
-          />
-        </Field>
-        <Field id={`${id}-card`} label={t('fiscal.receipt.method.card')} problem={null}>
-          <Input
-            id={`${id}-card`}
-            inputMode="decimal"
-            value={card}
-            onChange={(e) => setCard(e.target.value)}
-            data-testid="pay-card"
-          />
-        </Field>
-      </div>
-      <Field
-        id={`${id}-given`}
-        label={t('fiscal.pay.cashGiven')}
-        problem={givenBad ? t('fiscal.errors.cashGivenTooLow') : null}
-      >
-        <Input
-          id={`${id}-given`}
-          inputMode="decimal"
-          autoComplete="off"
-          value={given}
-          onChange={(e) => setGiven(e.target.value)}
-          data-testid="pay-given"
-        />
-      </Field>
-      {changeCents !== null && (
-        <p className="text-2xl font-semibold tabular-nums" data-testid="pay-change">
-          {t('fiscal.pay.changeDue', { amount: amount(changeCents) })}
-        </p>
+      {moneyDueCents > 0 && (
+        <div className="grid grid-cols-2 gap-3" role="group" aria-label={t('fiscal.pay.method')}>
+          {METHODS.map((m) => {
+            const Icon = m === 'cash' ? Banknote : CreditCard;
+            return (
+              <Button
+                key={m}
+                type="button"
+                variant={method === m || (splitting && other === m) ? 'default' : 'outline'}
+                aria-pressed={method === m || (splitting && other === m)}
+                className="min-h-14 gap-2 text-base"
+                onClick={() => choose(m)}
+                data-testid={`pay-method-${m}`}
+              >
+                <Icon aria-hidden />
+                {t(`fiscal.receipt.method.${m}`)}
+              </Button>
+            );
+          })}
+        </div>
+      )}
+      {moneyDueCents > 0 && method !== null && (
+        <>
+          <Field
+            id={`${id}-amount`}
+            label={t(method === 'cash' ? 'fiscal.pay.cashGiven' : 'fiscal.pay.cardAmount')}
+            problem={problem}
+          >
+            <Input
+              // Another method starts over, ready to be typed over.
+              key={method}
+              id={`${id}-amount`}
+              autoFocus
+              inputMode="decimal"
+              autoComplete="off"
+              value={typed ?? amount(moneyDueCents)}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => {
+                setTyped(e.target.value);
+                setRestGiven(null);
+              }}
+              data-testid="pay-amount"
+            />
+          </Field>
+          {problem === null && restCents > 0 && !splitting && (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm" data-testid="pay-rest">
+                {t('fiscal.pay.rest', { amount: amount(restCents) })}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setSplit(true)}
+                data-testid="pay-rest-other"
+              >
+                {t(other === 'cash' ? 'fiscal.pay.restCash' : 'fiscal.pay.restCard', {
+                  amount: amount(restCents),
+                })}
+              </Button>
+            </div>
+          )}
+          {splitting && (
+            <p className="font-medium tabular-nums" data-testid="pay-split">
+              {t(`fiscal.receipt.method.${other}`)}: {amount(restCents)}
+            </p>
+          )}
+          {splitting && method === 'card' && (
+            <Field id={`${id}-given`} label={t('fiscal.pay.cashGiven')} problem={restProblem}>
+              <Input
+                id={`${id}-given`}
+                inputMode="decimal"
+                autoComplete="off"
+                value={restGiven ?? amount(restCents)}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setRestGiven(e.target.value)}
+                data-testid="pay-given"
+              />
+            </Field>
+          )}
+          {changeCents > 0 && (
+            <p className="text-base font-semibold tabular-nums" data-testid="pay-change">
+              {t('fiscal.pay.changeDue', { amount: amount(changeCents) })}
+            </p>
+          )}
+        </>
       )}
       <Field id={`${id}-tip`} label={t('fiscal.pay.tip')} problem={null}>
         <Input
           id={`${id}-tip`}
           inputMode="decimal"
           value={tip}
-          onChange={(e) => {
-            const next = cents(e.target.value);
-            // Cash follows the tip while there is no card amount, so the usual case needs one field.
-            if (next !== null && cardCents === 0) setCash(amount(totalCents + next - voucherCents));
-            setTip(e.target.value);
-          }}
+          onChange={(e) => setTip(e.target.value)}
           data-testid="pay-tip"
         />
       </Field>
@@ -226,13 +300,6 @@ export function PayCheck({
       ) : (
         <Notice text={voucherProblem} tone="error" />
       )}
-      {!matches && (
-        <p className="text-sm text-destructive">
-          {tipCents || voucherCents
-            ? t('fiscal.pay.mismatchTip', { total: amount(moneyDueCents) })
-            : t('fiscal.pay.mismatch', { total: amount(totalCents) })}
-        </p>
-      )}
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -243,11 +310,7 @@ export function PayCheck({
         {t('fiscal.pay.training')}
       </label>
       <Notice text={failure} tone="error" />
-      <Button
-        onClick={() => void pay()}
-        disabled={busy || !matches || givenBad}
-        data-testid="pay-submit"
-      >
+      <Button onClick={() => void pay()} disabled={busy || !ready} data-testid="pay-submit">
         {t('fiscal.pay.submit', { total: amount(moneyDueCents) })}
       </Button>
     </div>

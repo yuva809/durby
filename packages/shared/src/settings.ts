@@ -441,6 +441,15 @@ export const SETTINGS = {
     scopes: ALL_SCOPES,
     dataBound: false,
   }),
+  // Guests see the products' pictures on the table's QR menu (ADR 0049).
+  'pos.menuShowPictures': define({
+    label: 'platform.settings.posMenuShowPictures.name',
+    description: 'platform.settings.posMenuShowPictures.description',
+    schema: z.boolean(),
+    default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
   // The reasons the Discount dialog offers (ADR 0036 §5); empty: the built-in ones.
   'pos.discountReasons': define({
     label: 'platform.settings.posDiscountReasons.name',

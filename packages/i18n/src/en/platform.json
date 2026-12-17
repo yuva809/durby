@@ -1275,6 +1275,8 @@
   "platform.audit.fields.to": "To",
   "platform.settings.posPayAtTable.name": "Pay at the table",
   "platform.settings.posPayAtTable.description": "Waiters take payment on the order screen and print the TSE receipt there. Off: payment only at Checkout.",
+  "platform.settings.posMenuShowPictures.name": "Pictures on the QR menu",
+  "platform.settings.posMenuShowPictures.description": "Guests see the products' pictures on the menu behind a table's QR code.",
   "platform.settings.posDiscountReasons.name": "Discount reasons",
   "platform.settings.posDiscountReasons.description": "The reasons staff choose from when they give a discount. Empty: the standard reasons.",
   "platform.audit.fields.allergens": "Allergens",

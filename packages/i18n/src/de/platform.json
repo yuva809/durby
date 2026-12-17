@@ -1275,6 +1275,8 @@
   "platform.audit.fields.to": "Bis",
   "platform.settings.posPayAtTable.name": "Am Tisch bezahlen",
   "platform.settings.posPayAtTable.description": "Kellner kassieren in der Bestellansicht und drucken dort den TSE-Beleg. Aus: Bezahlen nur an der Kasse.",
+  "platform.settings.posMenuShowPictures.name": "Bilder im QR-Menü",
+  "platform.settings.posMenuShowPictures.description": "Gäste sehen die Bilder der Produkte im Menü hinter dem QR-Code des Tisches.",
   "platform.settings.posDiscountReasons.name": "Rabattgründe",
   "platform.settings.posDiscountReasons.description": "Die Gründe, aus denen das Personal beim Rabatt wählt. Leer: die Standardgründe.",
   "platform.audit.fields.allergens": "Allergene",

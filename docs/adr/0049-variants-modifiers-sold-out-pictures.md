@@ -44,3 +44,10 @@ product, notes are free text, there is no availability switch and no product pic
   step (not in this change).
 - Snapshots mean a later menu edit never changes a past order or bill (as for names and prices today).
 - Variant recipes and per-variant stock are not part of this decision; recipes stay per product.
+
+## Amendment 2026-12-17: pictures on the QR menu
+
+The QR menu shows them, read through `GET /public/menu/:token/images/:image`. `image` is a hash of the table's token,
+the product id and the picture's version, because the public menu carries no ids (ADR 0026); the api finds the picture by
+comparing hashes over the products that have one. `pos.menuShowPictures` (default on) switches them off. There is still
+no kiosk.

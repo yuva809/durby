@@ -151,13 +151,48 @@ describe('multi-purpose vouchers (ADR 0095)', () => {
     await userEvent.type(screen.getByTestId('pay-voucher-code'), 'GS-ABCD-EFGH');
     await userEvent.click(screen.getByTestId('pay-voucher-apply'));
     expect(await screen.findByTestId('pay-voucher')).toBeTruthy();
-    expect(screen.getByTestId<HTMLInputElement>('pay-cash').value).toBe('7.60');
+    await userEvent.click(screen.getByTestId('pay-method-cash'));
+    expect(screen.getByTestId<HTMLInputElement>('pay-amount').value).toBe('7.60');
     await userEvent.click(screen.getByTestId('pay-submit'));
     expect(writes[0]!.body).toEqual({
       guestCheckId: check.id,
       payments: [{ method: 'cash', amount: '7.60' }],
       vouchers: [{ code: 'GS-ABCD-EFGH', amount: '10.00' }],
     });
+  });
+
+  it('asks for no method when the voucher pays for everything', async () => {
+    const check = {
+      id: id(6),
+      number: 'CHK-2026-000007',
+      billId: id(7),
+      locationId: LOCATION,
+      shareIndex: null,
+      shareCount: null,
+      createdAt: '2026-12-04T12:30:00.000Z',
+      cancelled: false,
+      cancelledAt: null,
+      orders: [],
+      lines: [],
+      totals: { itemCount: 1, gross: '17.60', byTaxRate: [] },
+    } satisfies GuestCheck;
+    const writes = api({
+      '/api/v1/fiscal/vouchers/GS-ABCD-EFGH': {
+        code: 'GS-ABCD-EFGH',
+        amount: '50.00',
+        balance: '50.00',
+        expiresAt: '2030-01-01T00:00:00.000Z',
+        usable: true,
+      },
+      '/api/v1/fiscal/checkout': { ...VOUCHER_SALE, kind: 'sale', voucherSale: null },
+    });
+    render(<PayCheck check={check} onPrint={vi.fn()} />);
+    await userEvent.type(screen.getByTestId('pay-voucher-code'), 'GS-ABCD-EFGH');
+    await userEvent.click(screen.getByTestId('pay-voucher-apply'));
+    await screen.findByTestId('pay-voucher');
+    expect(screen.queryByTestId('pay-method-cash')).toBeNull();
+    await userEvent.click(screen.getByTestId('pay-submit'));
+    expect(writes[0]!.body).toMatchObject({ payments: [], vouchers: [{ amount: '17.60' }] });
   });
 
   it('says so when the voucher has nothing left', async () => {
@@ -192,6 +227,7 @@ describe('multi-purpose vouchers (ADR 0095)', () => {
     await userEvent.type(screen.getByTestId('pay-voucher-code'), 'GS-ABCD-EFGH');
     await userEvent.click(screen.getByTestId('pay-voucher-apply'));
     expect(await screen.findByTestId('pay-voucher-unusable')).toBeTruthy();
-    expect(screen.getByTestId<HTMLInputElement>('pay-cash').value).toBe('17.60');
+    await userEvent.click(screen.getByTestId('pay-method-cash'));
+    expect(screen.getByTestId<HTMLInputElement>('pay-amount').value).toBe('17.60');
   });
 });

@@ -637,14 +637,20 @@ that are not on the plan are listed below it; tables that left the area or are o
 Every dining table has a `menu_token` (24 random URL-safe characters, unique per tenant). Its QR code links to
 `/menu/<organizationId>.<menuToken>`; guests see the menu without signing in.
 
-| Method + path                     | Access                                            | Notes                                                          |
-| --------------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
-| `GET /public/menu/:token`         | `@Public()`, rate-limited per IP                  | 404 for an unknown token, an archived table or no `pos`        |
-| `POST /pos/tables/:id/menu-token` | `pos.tables.manage` at the table, `@Idempotent()` | new token; the old QR stops working; audited without the token |
+| Method + path                           | Access                                            | Notes                                                          |
+| --------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
+| `GET /public/menu/:token`               | `@Public()`, rate-limited per IP                  | 404 for an unknown token, an archived table or no `pos`        |
+| `GET /public/menu/:token/images/:image` | `@Public()`, its own higher limit per IP          | a picture of that menu; else 404                               |
+| `POST /pos/tables/:id/menu-token`       | `pos.tables.manage` at the table, `@Idempotent()` | new token; the old QR stops working; audited without the token |
 
 - Response: `{ name, logo, tableName, currency, locale, categories: [{ name, products: [{ name, description,
 price }] }] }`: the bill header's name and logo (else the organization's name), non-archived categories with
   their non-archived products in menu order. No ids, VAT rates or staff data.
+- **Pictures** (ADR 0049): a product with one carries `image`, a hash of the table's token, the product and the
+  picture's version. It names no product, and changes when the picture is replaced or the QR code renewed, so phones may
+  cache it. `pos.menuShowPictures` (default on, all scopes, Settings → Service) switches them off: `image` is `null` and
+  the route answers 404. The page loads a picture when the guest scrolls near it, shows it large on a tap, and leaves
+  out one that fails.
 - Tables (`GET /pos/tables`) carry it as `menuCode` for `pos.tables.read` holders, who print the QR (not
   "token": ADR 0014 §7 never stores replies with token-like keys).
 - Web: Tables page → **QR** per table (code, link, print card, new code); public page `/menu/[token]`.

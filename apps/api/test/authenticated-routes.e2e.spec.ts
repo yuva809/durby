@@ -81,6 +81,8 @@ describe('route markers', () => {
       // R2.3a: the guest's booking by its manage link (token in the Authorization header).
       'GET /api/v1/public/booking/manage',
       'GET /api/v1/public/menu/:token',
+      // ADR 0049: a picture of that menu, by the code the menu gives.
+      'GET /api/v1/public/menu/:token/images/:image',
       // ADR 0093: a guest's digital receipt by its link (token in the Authorization header); reads only.
       'GET /api/v1/public/receipt',
       // ADR 0015 §3: the partner theme for the request's host; no tenant data.
