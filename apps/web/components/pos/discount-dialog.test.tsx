@@ -72,6 +72,28 @@ describe('DiscountList', () => {
 });
 
 describe('DiscountDialog', () => {
+  it.each([
+    [
+      'the standard reasons',
+      [],
+      ['Complaint', 'Staff meal', 'Regular guest', 'Promotion', 'On the house'],
+    ],
+    ["the restaurant's own", ['Birthday', 'Late food'], ['Birthday', 'Late food']],
+  ])('offers %s and sends the chosen text', async (_name, reasons, shown) => {
+    mockState.store.apiFetch.mockResolvedValue(Response.json(ORDER.discounts[0], { status: 201 }));
+    render(<DiscountDialog order={ORDER} reasons={reasons} onDone={() => undefined} />);
+    await userEvent.click(screen.getByTestId('give-discount'));
+    const select = screen.getByTestId<HTMLSelectElement>('discount-reason');
+    expect([...select.options].map((o) => o.text)).toEqual(shown);
+    expect(select.value).toBe(shown[0]);
+    await userEvent.selectOptions(select, shown[1]!);
+    await userEvent.type(screen.getByTestId('discount-value'), '50');
+    await userEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() => expect(mockState.store.apiFetch).toHaveBeenCalled());
+    const body = mockState.store.apiFetch.mock.calls[0]![1]!.body as string;
+    expect(JSON.parse(body)).toEqual({ kind: 'percent', value: '50', reason: shown[1] });
+  });
+
   it('says why a discount was refused, once (an order with a discount already)', async () => {
     mockState.store.apiFetch.mockResolvedValue(
       Response.json(
@@ -79,7 +101,7 @@ describe('DiscountDialog', () => {
         { status: 409 },
       ),
     );
-    render(<DiscountDialog order={ORDER} onDone={() => undefined} />);
+    render(<DiscountDialog order={ORDER} reasons={[]} onDone={() => undefined} />);
     await userEvent.click(screen.getByTestId('give-discount'));
     await userEvent.type(screen.getByTestId('discount-value'), '50');
     await userEvent.click(screen.getByTestId('form-save'));

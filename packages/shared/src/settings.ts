@@ -1,5 +1,6 @@
 import { LOCALES } from '@durby/i18n';
 import { z } from 'zod';
+import { discountReasonsSchema } from './api/pos-discounts';
 import { CURRENCY_CODES } from './currencies';
 import {
   DEFAULT_TURN_TIMES,
@@ -408,6 +409,15 @@ export const SETTINGS = {
     description: 'platform.settings.posPayAtTable.description',
     schema: z.boolean(),
     default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // The reasons the Discount dialog offers (ADR 0036 §5); empty: the built-in ones.
+  'pos.discountReasons': define({
+    label: 'platform.settings.posDiscountReasons.name',
+    description: 'platform.settings.posDiscountReasons.description',
+    schema: discountReasonsSchema,
+    default: { reasons: [] },
     scopes: ALL_SCOPES,
     dataBound: false,
   }),

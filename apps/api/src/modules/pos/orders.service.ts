@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   type DevicePrints,
+  discountReasonsSchema,
   type FloorQuery,
   type FloorTable,
   type KitchenTicket,
@@ -200,6 +201,8 @@ export class OrdersService {
       where: { tableId, status: 'open' },
       select: { id: true },
     });
+    const settings = await this.settings.all({ locationId: table.locationId });
+    const reasons = discountReasonsSchema.safeParse(settings.get('pos.discountReasons')?.value);
     return {
       table: {
         id: table.id,
@@ -212,9 +215,8 @@ export class OrdersService {
       },
       order: open ? await this.load(asTenantDb(this.db), open.id) : null,
       processing: await this.processing(table.locationId),
-      payAtTable:
-        (await this.settings.all({ locationId: table.locationId })).get('pos.payAtTable')?.value !==
-        false,
+      payAtTable: settings.get('pos.payAtTable')?.value !== false,
+      discountReasons: reasons.success ? reasons.data.reasons : [],
     };
   }
 

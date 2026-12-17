@@ -305,6 +305,7 @@ async function tableOrder(
       order: null,
       processing: { kitchen: true, bar: true },
       payAtTable: false,
+      discountReasons: [],
       partial: known.order !== null || known.unknown === true,
     },
   };
@@ -699,7 +700,7 @@ function TableOrder({
 
   return (
     <Loaded resource={view} reload={reload}>
-      {({ table, order, processing, payAtTable, partial }) => {
+      {({ table, order, processing, payAtTable, discountReasons, partial }) => {
         const bill = order ? billLines(order) : [];
         const labels = sendLabels(cart, processing);
         const sendAction =
@@ -827,7 +828,9 @@ function TableOrder({
                 order.status === 'open' &&
                 !offline &&
                 access.canDiscount &&
-                order.totals.itemCount > 0 && <DiscountDialog order={order} onDone={reload} />}
+                order.totals.itemCount > 0 && (
+                  <DiscountDialog order={order} reasons={discountReasons} onDone={reload} />
+                )}
               {order &&
                 access.canPrintBill &&
                 !offline &&
