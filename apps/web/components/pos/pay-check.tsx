@@ -243,7 +243,7 @@ export function PayCheck({
             </Field>
           )}
           {changeCents > 0 && (
-            <p className="text-2xl font-semibold tabular-nums" data-testid="pay-change">
+            <p className="text-base font-semibold tabular-nums" data-testid="pay-change">
               {t('fiscal.pay.changeDue', { amount: amount(changeCents) })}
             </p>
           )}
