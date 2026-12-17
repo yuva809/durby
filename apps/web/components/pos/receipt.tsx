@@ -23,7 +23,7 @@ export interface ReceiptOrder {
 
 /**
  * The guest bill on the 80 mm roll (docs/modules/pos.md → Printing, ADR 0025), in three parts:
- * the organization's **header** (logo, name, phone, email, website from `pos.billHeader`, empty
+ * the organization's **header** (logo, name, the location's address, phone, email, website from `pos.billHeader`, empty
  * fields left out), the **middle** that is the same for everyone (waiter, table and guests, bill
  * number, items as "quantity × name" with their total, the TOTAL), and the **footer** (the lines of
  * `pos.billFooter` or a thank-you, the interim-bill notice, "Powered by" the product, date and
@@ -48,7 +48,8 @@ export function Receipt({
   cancelled = false,
 }: {
   /** Null while it loads or when it can't be read: the defaults (organization name, thanks). */
-  layout: (Pick<BillLayout, 'header' | 'footer'> & { text?: BillText }) | null;
+  layout:
+    (Pick<BillLayout, 'header' | 'footer'> & { address?: string | null; text?: BillText }) | null;
   organizationName: string;
   productName: string;
   tableName: string;
@@ -97,6 +98,11 @@ export function Receipt({
             />
           )}
           <p className="text-[1.3em] font-bold tracking-wide">{header.name ?? organizationName}</p>
+          {layout?.address && (
+            <p className="whitespace-pre-line" data-testid="bill-address">
+              {layout.address}
+            </p>
+          )}
           {contact.map((value) => (
             <p key={value} className="break-all">
               {value}

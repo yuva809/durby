@@ -294,11 +294,13 @@ would add them.
   - `pos.billHeader` `{ logo, name, phone, email, website }`, each `null` or text (name ≤ 100, phone ≤ 40, email
     ≤ 120, website ≤ 120); `logo` a `data:image/png|jpeg|webp;base64,…` URL of at most 200 000 characters. Default:
     all `null`.
+  - `pos.billShowAddress`, default `true`: prints the location's address (Settings → Locations, the one on the paid
+    receipt) under the name. Not a field of the header: its schema is strict, so the previous release could not read it.
   - `pos.billFooter` `{ lines }`, 0–4 lines of 1–64 characters. Default: none (the label `pos.bill.thanks`).
 - `GET /pos/bill-layout?locationId=` (`pos.bills.print` at that location, `@RequireFeature('pos')`) → `{ header,
-footer }`, the effective values there. An unknown or unreadable location → 404 `pos.location_not_found`.
-- Web: Settings → **Bill** edits both for the organization or one location, with a preview of the real bill. The
-  logo is shrunk in the browser to at most 384 × 192 px, grayscale, before it is saved.
+footer, address }`, the effective values there; `address` is `null` when there is none or it is switched off. An unknown or unreadable location → 404 `pos.location_not_found`.
+- Web: Settings → **Bill** edits both for the organization or one location, with a preview of the real bill, and
+  names the locations that have no address. The logo is shrunk in the browser to at most 384 × 192 px, grayscale, before it is saved.
 
 ### Text size
 

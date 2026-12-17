@@ -91,6 +91,18 @@ credit of a line or rate takes exactly the rest, so credit notes add up to the i
 `invoice-pdf.ts` with pdfkit and embedded DejaVu Sans, A4, German or English as chosen on the invoice (labels
 `billing.pdf.*`). With everything §14 (4) UStG asks for.
 
+The organization's own part, settings at organization scope (invoices come from the legal entity, not from a location),
+edited under Settings → Business → **On your invoices** with `platform.settings.manage`:
+
+| Setting                                                        | Default | On the PDF                                           |
+| -------------------------------------------------------------- | ------- | ---------------------------------------------------- |
+| `billing.invoiceLogo` `{ image }`                              | none    | top right of page 1, at most 6 × 2.2 cm              |
+| `billing.invoiceFooter` `{ lines }`, up to 4 of 120 characters | none    | below the payment terms, as typed, in every language |
+
+They count when the invoice or credit note is issued; issued PDFs never change. The web turns the upload into a JPEG of
+at most 640 × 240 px, in color on white (transparency is a risk in PDF/A). A logo that can't be drawn is
+left out and logged; it never stops an invoice. The legal details at the foot of every page are fixed.
+
 ### E-invoices
 
 With the feature `billing.einvoice` (every plan with `billing` has it), issuing an invoice or credit note makes it an

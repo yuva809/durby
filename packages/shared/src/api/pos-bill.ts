@@ -21,6 +21,8 @@ export const billLayoutQuerySchema = z.object({ locationId: z.uuid() });
 export const billLayoutSchema = z.object({
   header: billHeaderSchema,
   footer: billFooterSchema,
+  /** The location's address while `pos.billShowAddress` is on; null: none, or an older api. */
+  address: z.string().nullable().default(null),
   /** Text sizes (`pos.billText`, `pos.ticketText`); defaults while an older api answers. */
   text: billTextSchema.default(DEFAULT_BILL_TEXT),
   ticketText: ticketTextSchema.default(DEFAULT_TICKET_TEXT),

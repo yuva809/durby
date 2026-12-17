@@ -17,6 +17,8 @@ import {
   DEFAULT_BILL_HEADER,
   DEFAULT_BILL_TEXT,
   DEFAULT_TICKET_TEXT,
+  invoiceFooterSchema,
+  invoiceLogoSchema,
   ticketTextSchema,
 } from './pos-bill-settings';
 import { closedDatesSchema, DEFAULT_OPENING_HOURS, weeklyHoursSchema } from './time/opening-hours';
@@ -335,6 +337,33 @@ export const SETTINGS = {
     schema: billFooterSchema,
     default: DEFAULT_BILL_FOOTER,
     scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // The location's address under the name. A key of its own: the header's schema is strict, also in the last release.
+  'pos.billShowAddress': define({
+    label: 'platform.settings.posBillShowAddress.name',
+    description: 'platform.settings.posBillShowAddress.description',
+    schema: z.boolean(),
+    default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // Invoices come from the legal entity, not from a location (ADR 0101).
+  'billing.invoiceLogo': define({
+    label: 'platform.settings.billingInvoiceLogo.name',
+    description: 'platform.settings.billingInvoiceLogo.description',
+    schema: invoiceLogoSchema,
+    default: { image: null },
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // Below the payment terms; the legal details at the foot of the page stay.
+  'billing.invoiceFooter': define({
+    label: 'platform.settings.billingInvoiceFooter.name',
+    description: 'platform.settings.billingInvoiceFooter.description',
+    schema: invoiceFooterSchema,
+    default: { lines: [] },
+    scopes: ['partner', 'organization'],
     dataBound: false,
   }),
   // Text sizes of the printed bill and of kitchen and bar tickets (docs/modules/pos.md → Text size).

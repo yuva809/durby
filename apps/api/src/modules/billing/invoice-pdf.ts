@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import type { Translator } from '@durby/i18n';
+import { Logger } from '@nestjs/common';
 import type { EinvoiceFormat, InvoiceLanguage, InvoiceUnit, InvoiceVat } from '@durby/shared';
 import PDFDocument from 'pdfkit';
 
@@ -67,6 +68,15 @@ export interface InvoiceDocument {
   gross: string;
 }
 
+/** The organization's own part of the page (`billing.invoiceLogo`, `billing.invoiceFooter`). */
+export interface InvoiceLayout {
+  /** A JPEG data URL. */
+  logo: string | null;
+  lines: readonly string[];
+}
+const NO_LAYOUT: InvoiceLayout = { logo: null, lines: [] };
+const LOGO = { width: 170, height: 64, top: 40 };
+
 /** Latin, Greek and Cyrillic; embedded, so the PDF looks the same everywhere. */
 const { resolve } = createRequire(__filename);
 const REGULAR = resolve('dejavu-fonts-ttf/ttf/DejaVuSans.ttf');
@@ -100,7 +110,12 @@ const COLUMNS: readonly Column[] = [
  * The PDF of an issued document (docs/modules/billing.md → PDF). `t` speaks the document's language. With
  * `facturX` (CII, profile EN 16931) a ZUGFeRD e-invoice: PDF/A-3b carrying it as factur-x.xml (ADR 0103).
  */
-export function invoicePdf(doc: InvoiceDocument, t: Translator, facturX?: string): Promise<Buffer> {
+export function invoicePdf(
+  doc: InvoiceDocument,
+  t: Translator,
+  facturX?: string,
+  layout: InvoiceLayout = NO_LAYOUT,
+): Promise<Buffer> {
   const title = t(doc.kind === 'invoice' ? 'billing.pdf.invoice' : 'billing.pdf.creditNote');
   const pdf = new PDFDocument({
     size: 'A4',
@@ -167,7 +182,21 @@ export function invoicePdf(doc: InvoiceDocument, t: Translator, facturX?: string
   const foreign = buyer.country !== seller.country;
 
   // Seller, then the address where a window envelope shows it.
-  bold(15).text(seller.legalName, LEFT, 52, { width: WIDTH });
+  bold(15).text(seller.legalName, LEFT, 52, {
+    width: layout.logo ? WIDTH - LOGO.width - 16 : WIDTH,
+  });
+  if (layout.logo) {
+    try {
+      const image = Buffer.from(layout.logo.slice(layout.logo.indexOf(',') + 1), 'base64');
+      pdf.image(image, RIGHT - LOGO.width, LOGO.top, {
+        fit: [LOGO.width, LOGO.height],
+        align: 'right',
+      });
+    } catch (error) {
+      // The invoice matters more than its logo.
+      new Logger('InvoicePdf').warn(`Logo left out of ${doc.number}: ${String(error)}`);
+    }
+  }
   regular(7).text(
     `${seller.legalName} · ${seller.street} · ${seller.postalCode} ${seller.city}`,
     LEFT,
@@ -298,6 +327,8 @@ export function invoicePdf(doc: InvoiceDocument, t: Translator, facturX?: string
         }),
       );
   }
+
+  if (layout.lines.length > 0) paragraph(layout.lines.join('\n'));
 
   // The footer and the page number on every page.
   const bankName = seller.bankHolder ?? seller.legalName;

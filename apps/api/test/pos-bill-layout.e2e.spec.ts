@@ -74,11 +74,28 @@ describe('pos bill layout', () => {
     expect(body).toEqual({
       header: DEFAULT_BILL_HEADER,
       footer: DEFAULT_BILL_FOOTER,
+      address: null,
       text: DEFAULT_BILL_TEXT,
       ticketText: DEFAULT_TICKET_TEXT,
       printers: DEFAULT_POS_PRINTERS,
       printerList: [],
     });
+  });
+
+  it("returns the location's address, unless it is switched off there", async () => {
+    const { org: o, owner } = await org();
+    const address = async (n: 0 | 1) =>
+      billLayoutSchema.parse((await layout(owner, o.locations[n]).expect(200)).body).address;
+    await seed.as(o.id, async (db) => {
+      for (const [i, id] of o.locations.entries())
+        await db.location.update({ where: { id }, data: { address: `Ring ${i + 1}, Köln` } });
+    });
+    expect(await address(0)).toBe('Ring 1, Köln');
+    expect(await address(1)).toBe('Ring 2, Köln');
+    await put(owner, 'pos.billShowAddress', false).expect(200);
+    await put(owner, 'pos.billShowAddress', true, o.locations[1]).expect(200);
+    expect(await address(0)).toBeNull();
+    expect(await address(1)).toBe('Ring 2, Köln');
   });
 
   // Text sizes (docs/modules/pos.md → Text size): set per location like the header, refused when unknown.

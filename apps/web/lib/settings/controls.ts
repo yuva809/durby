@@ -80,6 +80,9 @@ export function controlOf(key: SettingKey): SettingControl | null {
   // Printers per location, with Find printer and a test print through the Android app (ADR 0032).
   if (SETTINGS[key].schema === posPrintersSchema)
     return { kind: 'page', href: '/settings/printers' };
+  if (key === 'pos.billShowAddress') return { kind: 'page', href: '/settings/bill' };
+  if (key === 'billing.invoiceLogo' || key === 'billing.invoiceFooter')
+    return { kind: 'page', href: '/settings/business' };
   const schema = SETTINGS[key].schema as unknown as SchemaShape;
   switch (schema.def.type) {
     case 'literal': {

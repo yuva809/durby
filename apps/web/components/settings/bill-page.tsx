@@ -25,6 +25,7 @@ import {
   type ResolvedSetting,
 } from '@durby/shared';
 import { ImageUp, Plus, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
@@ -43,6 +44,7 @@ import { useBrand } from '../theme-provider';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
+import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Select } from '../ui/select';
@@ -79,8 +81,8 @@ const footerOf = (lines: string[]): BillFooter => ({
 
 /**
  * /settings/bill (docs/modules/pos.md → Bill layout, ADR 0025): the printed bill's header (logo,
- * name, phone, email, website) and footer lines, for all locations or one location's own, with a
- * preview of the real bill. The middle (waiter, table, guests, number, items, total) is fixed.
+ * name, the location's address, phone, email, website) and footer lines, for all locations or one
+ * location's own, with a preview of the real bill. The middle (waiter, table, guests, number, items, total) is fixed.
  * Reading needs platform.settings.read, saving platform.settings.manage (the api checks both).
  */
 export function BillPage() {
@@ -145,6 +147,8 @@ function BillSettings({ locations }: { locations: LocationSummary[] }) {
             // A new scope or a reset starts from the stored values again.
             key={`${scope}:${JSON.stringify(list.filter((s) => s.key.startsWith('pos.bill') || s.key === 'pos.ticketText'))}`}
             locationId={scope || null}
+            locations={locations}
+            showAddress={list.find((s) => s.key === 'pos.billShowAddress')}
             header={list.find((s) => s.key === 'pos.billHeader')}
             footer={list.find((s) => s.key === 'pos.billFooter')}
             billText={list.find((s) => s.key === 'pos.billText')}
@@ -159,6 +163,8 @@ function BillSettings({ locations }: { locations: LocationSummary[] }) {
 
 function BillEditor({
   locationId,
+  locations,
+  showAddress,
   header,
   footer,
   billText,
@@ -166,6 +172,8 @@ function BillEditor({
   onChanged,
 }: {
   locationId: string | null;
+  locations: LocationSummary[];
+  showAddress: ResolvedSetting | undefined;
   header: ResolvedSetting | undefined;
   footer: ResolvedSetting | undefined;
   billText: ResolvedSetting | undefined;
@@ -180,6 +188,8 @@ function BillEditor({
   const footerAction = useActionKey();
   const resetHeaderAction = useActionKey();
   const resetFooterAction = useActionKey();
+  const addressAction = useActionKey();
+  const resetAddressAction = useActionKey();
   const billTextAction = useActionKey();
   const ticketTextAction = useActionKey();
   const resetBillTextAction = useActionKey();
@@ -193,6 +203,16 @@ function BillEditor({
   const storedFooter = billFooterSchema.safeParse(footer?.value).data ?? DEFAULT_BILL_FOOTER;
   const [draft, setDraft] = useState<HeaderDraft>(() => headerDraft(storedHeader));
   const [lines, setLines] = useState<string[]>(() => storedFooter.lines);
+  const [withAddress, setWithAddress] = useState(showAddress?.value !== false);
+  // The preview of all locations shows one of them.
+  const address = (
+    locationId === null
+      ? locations.find((l) => l.address)
+      : locations.find((l) => l.id === locationId)
+  )?.address;
+  const unaddressed = locations.filter(
+    (l) => !l.address && (locationId === null || l.id === locationId),
+  );
   const [billSizes, setBillSizes] = useState<BillText>(
     () => billTextSchema.safeParse(billText?.value).data ?? DEFAULT_BILL_TEXT,
   );
@@ -211,7 +231,7 @@ function BillEditor({
   const emailInvalid = !billHeaderSchema.shape.email.safeParse(nextHeader.email).success;
   const ownHere =
     locationId !== null &&
-    [header, footer, billText, ticketText].some((s) => s?.source === 'location');
+    [header, footer, showAddress, billText, ticketText].some((s) => s?.source === 'location');
 
   const set = (field: keyof Omit<HeaderDraft, 'logo'>) => (value: string) => {
     setSaved(false);
@@ -242,6 +262,7 @@ function BillEditor({
     const results = [
       await putSetting(store, headerAction, 'pos.billHeader', nextHeader, scope),
       await putSetting(store, footerAction, 'pos.billFooter', nextFooter, scope),
+      await putSetting(store, addressAction, 'pos.billShowAddress', withAddress, scope),
       await putSetting(store, billTextAction, 'pos.billText', billSizes, scope),
       await putSetting(store, ticketTextAction, 'pos.ticketText', ticketSizes, scope),
     ];
@@ -261,6 +282,7 @@ function BillEditor({
     const results = [
       await deleteSetting(store, resetHeaderAction, 'pos.billHeader', scope),
       await deleteSetting(store, resetFooterAction, 'pos.billFooter', scope),
+      await deleteSetting(store, resetAddressAction, 'pos.billShowAddress', scope),
       await deleteSetting(store, resetBillTextAction, 'pos.billText', scope),
       await deleteSetting(store, resetTicketTextAction, 'pos.ticketText', scope),
     ];
@@ -366,6 +388,33 @@ function BillEditor({
             maxLength: 100,
             placeholder: t('pos.billSettings.namePlaceholder', { name: organizationName }),
           })}
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id={`${id}-address`}
+              className="mt-0.5"
+              checked={withAddress}
+              disabled={!canManage}
+              onCheckedChange={(next) => {
+                setSaved(false);
+                setWithAddress(next === true);
+              }}
+              data-testid="bill-show-address"
+            />
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${id}-address`}>{t('pos.billSettings.address')}</Label>
+              <p className="text-sm text-muted-foreground">{t('pos.billSettings.addressHint')}</p>
+              {withAddress && unaddressed.length > 0 && (
+                <p className="text-sm" data-testid="bill-address-missing">
+                  {t('pos.billSettings.addressMissing', {
+                    locations: unaddressed.map((l) => l.name).join(', '),
+                  })}{' '}
+                  <Link href="/settings/locations" className="underline">
+                    {t('pos.billSettings.addressEdit')}
+                  </Link>
+                </p>
+              )}
+            </div>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {field('phone', t('pos.billSettings.phone'), { type: 'tel', maxLength: 40 })}
             {field('email', t('pos.billSettings.email'), {
@@ -503,7 +552,12 @@ function BillEditor({
         <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
           <Preview title={t('pos.bill.customer')} testId="bill-preview">
             <Receipt
-              layout={{ header: nextHeader, footer: nextFooter, text: billSizes }}
+              layout={{
+                header: nextHeader,
+                footer: nextFooter,
+                address: withAddress ? address : null,
+                text: billSizes,
+              }}
               organizationName={organizationName}
               productName={productName}
               tableName="5"

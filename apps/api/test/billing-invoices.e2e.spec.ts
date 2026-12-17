@@ -39,6 +39,9 @@ const CUSTOMER = {
   city: 'München',
   email: 'rechnung@acme.test',
 };
+/** 8 × 4 pixels of red. */
+const LOGO =
+  'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAEAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDHooorhPoT/9k=';
 const LINES = [
   { description: 'Catering', quantity: '30', unit: 'person', unitPrice: '25.50', taxRate: '7.00' },
   { description: 'Getränke', quantity: '1', unit: 'flat', unitPrice: '100', taxRate: '19.00' },
@@ -286,6 +289,33 @@ describe('invoices (ADR 0102)', () => {
     await send('patch', owner, `/billing/customers/${customerId}`, { name: 'Neu' }).expect(200);
     expect((await pdf(invoice.id)).equals(before)).toBe(true);
     expect((await read(invoice.id)).customer.name).toBe('Acme GmbH');
+  });
+
+  it('carries the logo and closing text of the day it is issued; a broken logo stops nothing', async () => {
+    const put = (key: string, value: object) =>
+      withIdempotencyKey(
+        request(server).put(`/api/v1/settings/${key}`).auth(owner, { type: 'bearer' }),
+        uuidv7(),
+      ).send({ value });
+    const hasImage = (data: Buffer) => data.includes('/DCTDecode');
+    const plain = await issued();
+    const before = await pdf(plain.id);
+    expect(hasImage(before)).toBe(false);
+
+    await put('billing.invoiceLogo', { image: LOGO }).expect(200);
+    await put('billing.invoiceFooter', { lines: ['Vielen Dank!', 'Bis bald'] }).expect(200);
+    const invoice = await issued({ language: 'en' });
+    const note = invoiceSchema.parse((await credit(invoice.id).expect(201)).body);
+    for (const id of [invoice.id, note.id]) {
+      const data = await pdf(id);
+      expect(hasImage(data)).toBe(true);
+      expect((await pdfText(data)).join(' ')).toContain('Vielen Dank! Bis bald');
+      expect(await facturX(id)).toContain('CrossIndustryInvoice');
+    }
+    expect((await pdf(plain.id)).equals(before)).toBe(true);
+
+    await put('billing.invoiceLogo', { image: 'data:image/jpeg;base64,/9j/AAAAAAAA' }).expect(200);
+    expect(hasImage(await pdf((await issued()).id))).toBe(false);
   });
 
   it('speaks English, and fills several pages', async () => {

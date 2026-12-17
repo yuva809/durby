@@ -39,3 +39,9 @@ kept the waiter off everything printed.
   them; their sends keep making kitchen tickets.
 - A per-product station (a drink in a food category) would be a nullable `products.station` override later.
 - Printers per station need a print bridge; until then the browser asks for each job.
+
+## Amendment 2026-12-17: the address
+
+The bill prints the location's address under the name, from `locations.address`, like the paid receipt. The switch
+`pos.billShowAddress` (default on) is a setting of its own: `pos.billHeader` is strict, and after a rollback the
+previous release could not read a header with one more field.

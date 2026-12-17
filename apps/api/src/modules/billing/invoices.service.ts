@@ -491,7 +491,11 @@ export class InvoicesService {
     };
     const facturX = format && einvoiceXml(document, 'en16931', texts);
     const xml = format === 'xrechnung' ? einvoiceXml(document, 'xrechnung', texts) : null;
-    const data = new Uint8Array(await invoicePdf(document, t, facturX));
+    const layout = {
+      logo: (await this.settings.get('billing.invoiceLogo', {}, tx)).image,
+      lines: (await this.settings.get('billing.invoiceFooter', {}, tx)).lines,
+    };
+    const data = new Uint8Array(await invoicePdf(document, t, facturX, layout));
     await tx.billingInvoiceFile.create({
       data: {
         tenantId,

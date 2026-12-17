@@ -25,6 +25,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Loaded, NoAccess } from '../users/common';
+import { InvoiceLayout } from './invoice-layout';
 
 type TextKey = Exclude<keyof BusinessProfile, 'country' | 'smallBusiness'>;
 type Form = Record<TextKey | 'country', string> & { smallBusiness: boolean };
@@ -85,6 +86,7 @@ export function BusinessPage() {
           />
         )}
       </Loaded>
+      <InvoiceLayout />
     </div>
   );
 }

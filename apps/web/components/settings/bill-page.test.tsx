@@ -15,6 +15,13 @@ vi.mock('../../app/providers', async () => (await import('../../test/mocks')).pr
 vi.mock('../../app/labels-provider', async () => (await import('../../test/mocks')).labelsMock());
 vi.mock('next/navigation', async () => (await import('../../test/mocks')).navigationMock());
 
+// jsdom has no ResizeObserver; Radix Checkbox measures itself with one.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 beforeEach(resetMocks);
 afterEach(cleanup);
 
@@ -24,7 +31,7 @@ const Brand = ({ children }: { children: ReactNode }) => (
 
 const id = (n: number) => `0190a000-0000-7000-8000-0000000008${String(n).padStart(2, '0')}`;
 const MAIN = { id: id(1), name: 'Main street', brandId: id(90) };
-const HARBOUR = { id: id(2), name: 'Harbour', brandId: id(90) };
+const HARBOUR = { id: id(2), name: 'Harbour', brandId: id(90), address: 'Pier 4, Kiel' };
 
 function signedInAs(role: SystemRole, features = ['catalog', 'pos']) {
   mockState.session = sessionFixture({
@@ -107,7 +114,7 @@ describe('BillPage', () => {
     render(<BillPage />, { wrapper: Brand });
     const preview = await screen.findByTestId('bill-preview');
     // Empty: the organization's name and the default thanks; the fixed middle always.
-    expect(within(preview).getByTestId('bill-header').textContent).toBe('Demo Bistro');
+    expect(within(preview).getByTestId('bill-header').textContent).toBe('Demo BistroPier 4, Kiel');
     expect(within(preview).getByTestId('bill-thanks').textContent).toBe('Thank you for visiting!');
     expect(within(preview).getByTestId('bill-waiter').textContent).toBe('Waiter: Alex');
     expect(within(preview).getByTestId('bill-table').textContent).toBe('Table 5 · Guests 2');
@@ -132,7 +139,7 @@ describe('BillPage', () => {
     await userEvent.click(screen.getByTestId('bill-add-line'));
     await userEvent.type(screen.getAllByTestId('bill-footer-line')[1]!, 'Danke!');
     expect(within(preview).getByTestId('bill-header').textContent).toBe(
-      'Bay Leaf+49 30 1234567www.bayleaf.example',
+      'Bay LeafPier 4, Kiel+49 30 1234567www.bayleaf.example',
     );
     expect(
       within(preview)
@@ -160,6 +167,11 @@ describe('BillPage', () => {
         method: 'PUT',
         url: '/api/v1/settings/pos.billFooter',
         body: { value: { lines: ['Thank you!', 'Danke!'] } },
+      },
+      {
+        method: 'PUT',
+        url: '/api/v1/settings/pos.billShowAddress',
+        body: { value: true },
       },
       {
         method: 'PUT',
@@ -201,7 +213,7 @@ describe('BillPage', () => {
 
     await userEvent.click(screen.getByTestId('bill-save'));
     await screen.findByTestId('bill-saved');
-    expect(writes.slice(2).map((w) => [w.url, w.body])).toEqual([
+    expect(writes.slice(3).map((w) => [w.url, w.body])).toEqual([
       [
         '/api/v1/settings/pos.billText',
         { value: { size: 'large', header: null, items: null, total: 'xlarge', footer: null } },
@@ -249,17 +261,38 @@ describe('BillPage', () => {
     expect(writes.map((w) => `${w.method} ${w.url}`)).toEqual([
       `PUT /api/v1/settings/pos.billHeader?locationId=${HARBOUR.id}`,
       `PUT /api/v1/settings/pos.billFooter?locationId=${HARBOUR.id}`,
+      `PUT /api/v1/settings/pos.billShowAddress?locationId=${HARBOUR.id}`,
       `PUT /api/v1/settings/pos.billText?locationId=${HARBOUR.id}`,
       `PUT /api/v1/settings/pos.ticketText?locationId=${HARBOUR.id}`,
     ]);
     await userEvent.click(screen.getByTestId('bill-use-organization'));
-    await waitFor(() => expect(writes).toHaveLength(8));
-    expect(writes.slice(4).map((w) => `${w.method} ${w.url}`)).toEqual([
+    await waitFor(() => expect(writes).toHaveLength(10));
+    expect(writes.slice(5).map((w) => `${w.method} ${w.url}`)).toEqual([
       `DELETE /api/v1/settings/pos.billHeader?locationId=${HARBOUR.id}`,
       `DELETE /api/v1/settings/pos.billFooter?locationId=${HARBOUR.id}`,
+      `DELETE /api/v1/settings/pos.billShowAddress?locationId=${HARBOUR.id}`,
       `DELETE /api/v1/settings/pos.billText?locationId=${HARBOUR.id}`,
       `DELETE /api/v1/settings/pos.ticketText?locationId=${HARBOUR.id}`,
     ]);
+  });
+
+  it("prints a location's address, and says which locations have none", async () => {
+    signedInAs('owner');
+    const writes = api({ '': EMPTY });
+    render(<BillPage />, { wrapper: Brand });
+    const preview = await screen.findByTestId('bill-preview');
+    expect(within(preview).getByTestId('bill-address').textContent).toBe('Pier 4, Kiel');
+    expect(screen.getByTestId('bill-address-missing').textContent).toBe(
+      'No address yet: Main street. Add it in Locations',
+    );
+    await userEvent.click(screen.getByTestId('bill-show-address'));
+    expect(within(preview).queryByTestId('bill-address')).toBeNull();
+    expect(screen.queryByTestId('bill-address-missing')).toBeNull();
+    await userEvent.click(screen.getByTestId('bill-save'));
+    await screen.findByTestId('bill-saved');
+    expect(writes.find((w) => w.url.endsWith('pos.billShowAddress'))?.body).toEqual({
+      value: false,
+    });
   });
 
   it('shows a manager the bill read-only', async () => {
