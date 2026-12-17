@@ -7,6 +7,21 @@ import { z } from 'zod';
 
 export const DISCOUNT_KINDS = ['percent', 'amount'] as const;
 export const DISCOUNT_REASON_MAX_LENGTH = 40;
+export const MAX_DISCOUNT_REASONS = 20;
+
+/**
+ * `pos.discountReasons`: the restaurant's own reasons, in the order the till offers them. Empty: the built-in ones
+ * (labels `pos.discount.reasons.*`). A discount stores its reason's text, so later edits never change it.
+ */
+export const discountReasonsSchema = z.strictObject({
+  reasons: z
+    .array(z.string().trim().min(1).max(DISCOUNT_REASON_MAX_LENGTH))
+    .max(MAX_DISCOUNT_REASONS)
+    .refine((list) => new Set(list.map((r) => r.toLowerCase())).size === list.length, {
+      message: 'Duplicate reason',
+    }),
+});
+export type DiscountReasons = z.infer<typeof discountReasonsSchema>;
 
 export const addDiscountRequestSchema = z.strictObject({
   /** Missing: the whole order (spread over the lines still to bill). */

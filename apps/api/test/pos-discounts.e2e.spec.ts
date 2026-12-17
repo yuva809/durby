@@ -11,6 +11,7 @@ import {
   productSchema,
   sendTicketResponseSchema,
   type SystemRole,
+  tableOrderResponseSchema,
 } from '@durby/shared';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -260,6 +261,42 @@ describe('pos discounts', () => {
     expect(rows.map((row) => row.action)).toEqual(['pos.discount.added', 'pos.discount.voided']);
     expect(rows[0]).toMatchObject({ entityId: d.id, after: { kind: 'percent', amount: '-0.69' } });
     expect(JSON.stringify(rows)).not.toContain('rude');
+  });
+
+  it("offers the organization's reasons, a location's own first; a given discount keeps its text", async () => {
+    const r = await restaurant();
+    const other = await restaurant();
+    const setReasons = (token: string, reasons: string[], locationId?: string) =>
+      withIdempotencyKey(
+        request(server)
+          .put(
+            `/api/v1/settings/pos.discountReasons${locationId ? `?locationId=${locationId}` : ''}`,
+          )
+          .auth(token, { type: 'bearer' }),
+        uuidv7(),
+      ).send({ value: { reasons } });
+    const offered = async (token: string, table: string) =>
+      tableOrderResponseSchema.parse(
+        (await get(token, `/pos/tables/${table}/order`).expect(200)).body,
+      ).discountReasons;
+
+    expect(await offered(r.owner, r.table)).toEqual([]);
+    await setReasons(r.owner, ['Birthday', 'Late food']).expect(200);
+    expect(await offered(r.owner, r.table)).toEqual(['Birthday', 'Late food']);
+    const o = await sent(r.owner, r.table, [{ productId: r.soup, quantity: 1 }]);
+    await post(r.owner, `/pos/orders/${o.id}/discounts`, {
+      kind: 'percent',
+      value: '10',
+      reason: 'Birthday',
+    }).expect(201);
+
+    await setReasons(r.owner, ['Neighbour'], r.org.locations[0]).expect(200);
+    expect(await offered(r.owner, r.table)).toEqual(['Neighbour']);
+    expect((await order(r.owner, o.id)).discounts.map((d) => d.reason)).toEqual(['Birthday']);
+    expect(await offered(other.owner, other.table)).toEqual([]);
+
+    await setReasons(r.owner, ['Twice', 'twice']).expect(422);
+    await setReasons(await memberToken(r.org, 'manager'), ['Mine']).expect(403);
   });
 
   it("never discounts another organization's order", async () => {

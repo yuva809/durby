@@ -16,6 +16,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Label } from '../ui/label';
 import { Select } from '../ui/select';
 import { Loaded, NoAccess } from '../users/common';
+import { DiscountReasons } from './discount-reasons';
 
 /** Each switch: its labels (`pos.processingSettings.<station>`, `…On`, `…Off`) and its setting. */
 const SWITCHES = [
@@ -89,14 +90,26 @@ function ProcessingSettings({ locations }: { locations: LocationSummary[] }) {
         )}
       </div>
       <Loaded resource={settings} reload={reload}>
-        {(list) => (
-          <ProcessingEditor
-            key={scope}
-            locationId={scope || null}
-            settings={list}
-            onChanged={reload}
-          />
-        )}
+        {(list) => {
+          const reasons = list.find((s) => s.key === 'pos.discountReasons');
+          return (
+            <div className="flex flex-col gap-6">
+              <ProcessingEditor
+                key={scope}
+                locationId={scope || null}
+                settings={list}
+                onChanged={reload}
+              />
+              <DiscountReasons
+                // A new scope or saved list starts the editor again.
+                key={`${scope}:${JSON.stringify(reasons)}`}
+                locationId={scope || null}
+                setting={reasons}
+                onChanged={reload}
+              />
+            </div>
+          );
+        }}
       </Loaded>
     </div>
   );

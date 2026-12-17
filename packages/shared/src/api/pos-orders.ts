@@ -235,6 +235,8 @@ export const tableOrderResponseSchema = z.object({
   processing: stationProcessingSchema,
   /** `pos.payAtTable` at the table's location: Pay on the order screen. */
   payAtTable: z.boolean().default(true),
+  /** `pos.discountReasons` there; empty: the built-in reasons. */
+  discountReasons: z.array(z.string()).default([]),
 });
 
 export const floorQuerySchema = z.object({ locationId: z.uuid().optional() });

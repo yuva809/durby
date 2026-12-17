@@ -367,7 +367,10 @@ The owner holds every key. A bill's orders must be readable (`pos.orders.read`) 
 
 `pos.discountReasons` `{ reasons }`: 0–20 reasons of 1–40 characters, organization or location scope, default none.
 With none, the till offers the built-in reasons (labels `pos.discount.reasons.*`: complaint, staff meal, regular
-guest, promotion, on the house).
+guest, promotion, on the house). **As built (2026-12-16):** edited in Settings → Service ("Discount reasons", all
+locations or one location, `platform.settings.manage`); no reason twice, upper and lower case being the same. The till
+reads them as `discountReasons` with the table's order. A discount stores its reason's text, so later edits never change
+it, and the api doesn't check it against the list (which may change while the dialog is open).
 
 ### API (`/api/v1`, `@RequireFeature('pos')`)
 

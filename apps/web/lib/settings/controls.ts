@@ -4,6 +4,7 @@ import {
   billHeaderSchema,
   billTextSchema,
   closedDatesSchema,
+  discountReasonsSchema,
   posPrintersSchema,
   type ResolvedSetting,
   SETTING_KEYS,
@@ -45,7 +46,7 @@ export type SettingControl =
   | { kind: 'scheduleOr'; inherit: string }
   /** Party-size bands with minutes (`reservations.turnTimes`). */
   | { kind: 'turnTimes' }
-  /** Edited on a page of its own (the bill's header, footer and text sizes with a preview; the printers). */
+  /** Edited on a page of its own (the bill's header, footer and text sizes with a preview; the printers; discount reasons). */
   | { kind: 'page'; href: string };
 
 /** `weighted_average` → `weightedAverage` (label keys are camelCase). */
@@ -83,6 +84,9 @@ export function controlOf(key: SettingKey): SettingControl | null {
   if (key === 'pos.billShowAddress') return { kind: 'page', href: '/settings/bill' };
   if (key === 'billing.invoiceLogo' || key === 'billing.invoiceFooter')
     return { kind: 'page', href: '/settings/business' };
+  // The till's discount reasons, next to the other service settings.
+  if (SETTINGS[key].schema === discountReasonsSchema)
+    return { kind: 'page', href: '/settings/service' };
   const schema = SETTINGS[key].schema as unknown as SchemaShape;
   switch (schema.def.type) {
     case 'literal': {

@@ -15,18 +15,26 @@ import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import { useMoney } from './money';
 
-/** The reasons offered (docs/modules/pos.md → Step 4b; the setting `pos.discountReasons` replaces them later). */
-const REASONS = ['complaint', 'staffMeal', 'regularGuest', 'promotion', 'comp'] as const;
-const REASON_LABEL: Record<(typeof REASONS)[number], LabelKey> = {
-  complaint: 'pos.discount.reasons.complaint',
-  staffMeal: 'pos.discount.reasons.staffMeal',
-  regularGuest: 'pos.discount.reasons.regularGuest',
-  promotion: 'pos.discount.reasons.promotion',
-  comp: 'pos.discount.reasons.comp',
-};
+/** The built-in reasons, offered while the setting `pos.discountReasons` is empty (docs/modules/pos.md → Step 4b). */
+export const STANDARD_REASONS = [
+  'pos.discount.reasons.complaint',
+  'pos.discount.reasons.staffMeal',
+  'pos.discount.reasons.regularGuest',
+  'pos.discount.reasons.promotion',
+  'pos.discount.reasons.comp',
+] as const satisfies readonly LabelKey[];
 
 /** A discount on the whole order, or on one sent item still to bill; a comp is 100 % on an item. */
-export function DiscountDialog({ order, onDone }: { order: Order; onDone: () => void }) {
+export function DiscountDialog({
+  order,
+  reasons: own,
+  onDone,
+}: {
+  order: Order;
+  /** `pos.discountReasons` at the table's location; empty: the built-in ones. */
+  reasons: readonly string[];
+  onDone: () => void;
+}) {
   const t = useT();
   const { store } = useAuth();
   const action = useActionKey();
@@ -37,7 +45,10 @@ export function DiscountDialog({ order, onDone }: { order: Order; onDone: () => 
   const [target, setTarget] = useState('');
   const [kind, setKind] = useState<'percent' | 'amount'>('percent');
   const [value, setValue] = useState('');
-  const [reason, setReason] = useState<string>(REASONS[0]);
+  const reasons = own.length > 0 ? own : STANDARD_REASONS.map((label) => t(label));
+  const [chosen, setReason] = useState('');
+  // The list may change while the page is open: never send a reason it doesn't show.
+  const reason = reasons.includes(chosen) ? chosen : reasons[0]!;
   const [problem, setProblem] = useState<string | null>(null);
 
   return (
@@ -50,7 +61,7 @@ export function DiscountDialog({ order, onDone }: { order: Order; onDone: () => 
         setTarget('');
         setKind('percent');
         setValue('');
-        setReason(REASONS[0]);
+        setReason('');
         setProblem(null);
       }}
       submit={() => {
@@ -63,7 +74,7 @@ export function DiscountDialog({ order, onDone }: { order: Order; onDone: () => 
           ...(target ? { orderLineId: target } : {}),
           kind,
           value: value.trim(),
-          reason: t(REASON_LABEL[reason as (typeof REASONS)[number]]),
+          reason,
         }); // the dialog shows a refusal once, below the form
       }}
       onDone={onDone}
@@ -110,9 +121,9 @@ export function DiscountDialog({ order, onDone }: { order: Order; onDone: () => 
           onChange={(e) => setReason(e.target.value)}
           data-testid="discount-reason"
         >
-          {REASONS.map((r) => (
+          {reasons.map((r) => (
             <option key={r} value={r}>
-              {t(REASON_LABEL[r])}
+              {r}
             </option>
           ))}
         </Select>

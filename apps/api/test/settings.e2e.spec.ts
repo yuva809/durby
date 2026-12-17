@@ -159,6 +159,7 @@ describe('/api/v1/settings', () => {
           ['pos.kitchenProcessing', true],
           ['pos.barProcessing', true],
           ['pos.payAtTable', true],
+          ['pos.discountReasons', { reasons: [] }],
         ].map(([key, value]) => ({ key, value, source: 'default', dataBound: false })),
         {
           key: 'inventory.valuationMethod',
