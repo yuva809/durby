@@ -89,60 +89,122 @@ const RECEIPT: Receipt = {
 };
 
 describe('PayCheck (ADR 0090)', () => {
-  it('needs cash and card to add up, sends both, and prints the signed receipt', async () => {
+  function api(answer: object = RECEIPT) {
     const writes: unknown[] = [];
     mockState.store.apiFetch.mockImplementation((_input: string, init?: RequestInit) => {
       writes.push(JSON.parse(init!.body as string));
-      return Promise.resolve(Response.json(RECEIPT, { status: 201 }));
+      return Promise.resolve(Response.json(answer, { status: 201 }));
     });
+    return writes;
+  }
+  const field = (testId = 'pay-amount') => screen.getByTestId<HTMLInputElement>(testId);
+  const submit = () => screen.getByTestId<HTMLButtonElement>('pay-submit');
+  const tap = (testId: string) => userEvent.click(screen.getByTestId(testId));
+  const enter = async (text: string, testId?: string) => {
+    await userEvent.clear(field(testId));
+    await userEvent.type(field(testId), text);
+  };
+
+  it('asks for the method first, then pays the whole amount with it', async () => {
+    const writes = api();
     const onPrint = vi.fn();
     render(<PayCheck check={CHECK} onPrint={onPrint} />);
-    const cash = screen.getByTestId<HTMLInputElement>('pay-cash');
-    expect(cash.value).toBe('17.60');
-    await userEvent.clear(cash);
-    await userEvent.type(cash, '10');
-    expect(screen.getByTestId<HTMLButtonElement>('pay-submit').disabled).toBe(true);
-    expect(screen.getByText('Cash and card must add up to 17.60.')).toBeTruthy();
-    await userEvent.clear(screen.getByTestId('pay-card'));
-    await userEvent.type(screen.getByTestId('pay-card'), '7.60');
-    await userEvent.click(screen.getByTestId('pay-submit'));
-    expect(writes[0]).toEqual({
-      guestCheckId: CHECK.id,
-      payments: [
-        { method: 'cash', amount: '10.00' },
-        { method: 'card', amount: '7.60' },
-      ],
-    });
+    expect(submit().disabled).toBe(true);
+    expect(screen.queryByTestId('pay-amount')).toBeNull();
+    await tap('pay-method-cash');
+    expect(screen.getByLabelText('Cash given')).toBe(field());
+    await tap('pay-method-card');
+    expect(screen.getByLabelText('Amount')).toBe(field());
+    expect(field().value).toBe('17.60');
+    expect(document.activeElement).toBe(field());
+    expect(screen.getByTestId('pay-method-card').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('pay-method-cash').getAttribute('aria-pressed')).toBe('false');
+    await tap('pay-submit');
+    expect(writes).toEqual([
+      { guestCheckId: CHECK.id, payments: [{ method: 'card', amount: '17.60' }] },
+    ]);
     expect(await screen.findByTestId('pay-done')).toBeTruthy();
     expect(onPrint).toHaveBeenCalledWith(RECEIPT);
   });
 
-  it('works out the change from the cash given, refuses too little, and prints both (ADR 0106)', async () => {
-    const writes: unknown[] = [];
-    const paid = {
+  it('splits: less cash than due, the rest by card', async () => {
+    const writes = api();
+    render(<PayCheck check={CHECK} onPrint={vi.fn()} />);
+    await tap('pay-method-cash');
+    await enter('10');
+    expect(submit().disabled).toBe(true);
+    expect(screen.getByTestId('pay-rest').textContent).toBe('7.60 left to pay');
+    await tap('pay-rest-other');
+    expect(screen.getByTestId('pay-split').textContent).toBe('Card: 7.60');
+    await tap('pay-submit');
+    expect(writes).toEqual([
+      {
+        guestCheckId: CHECK.id,
+        payments: [
+          { method: 'cash', amount: '10.00' },
+          { method: 'card', amount: '7.60' },
+        ],
+      },
+    ]);
+  });
+
+  it('splits: part by card, the rest in cash with change', async () => {
+    const writes = api();
+    render(<PayCheck check={CHECK} onPrint={vi.fn()} />);
+    await tap('pay-method-card');
+    await enter('10');
+    await tap('pay-rest-other');
+    expect(field('pay-given').value).toBe('7.60');
+    await enter('5', 'pay-given');
+    expect(submit().disabled).toBe(true);
+    await enter('20', 'pay-given');
+    expect(screen.getByTestId('pay-change').textContent).toBe('Change: 12.40');
+    await tap('pay-submit');
+    expect(writes).toEqual([
+      {
+        guestCheckId: CHECK.id,
+        payments: [
+          { method: 'cash', amount: '7.60' },
+          { method: 'card', amount: '10.00' },
+        ],
+        cashGiven: '20.00',
+      },
+    ]);
+  });
+
+  it('refuses more than due by card, and what is no amount', async () => {
+    render(<PayCheck check={CHECK} onPrint={vi.fn()} />);
+    await tap('pay-method-card');
+    await enter('20');
+    expect(screen.getByText('At most 17.60 by card. Enter anything extra as a tip.')).toBeTruthy();
+    expect(submit().disabled).toBe(true);
+    for (const text of ['0', 'x']) {
+      await enter(text);
+      expect(screen.getByText('Enter an amount, for example 12.50.')).toBeTruthy();
+      expect(submit().disabled).toBe(true);
+    }
+  });
+
+  it('works out the change from the cash given, and prints both (ADR 0106)', async () => {
+    const writes = api({
       ...RECEIPT,
       payments: [{ method: 'cash' as const, amount: '17.60' }],
       cashGiven: '50.00',
       change: '32.40',
-    };
-    mockState.store.apiFetch.mockImplementation((_input: string, init?: RequestInit) => {
-      writes.push(JSON.parse(init!.body as string));
-      return Promise.resolve(Response.json(paid, { status: 201 }));
     });
     render(<PayCheck check={CHECK} onPrint={vi.fn()} />);
+    await tap('pay-method-cash');
     expect(screen.queryByTestId('pay-change')).toBeNull();
-    await userEvent.type(screen.getByTestId('pay-given'), '10');
-    expect(screen.getByTestId<HTMLButtonElement>('pay-submit').disabled).toBe(true);
-    expect(screen.queryByTestId('pay-change')).toBeNull();
-    await userEvent.clear(screen.getByTestId('pay-given'));
-    await userEvent.type(screen.getByTestId('pay-given'), '50');
+    await enter('50');
     expect(screen.getByTestId('pay-change').textContent).toBe('Change: 32.40');
-    await userEvent.click(screen.getByTestId('pay-submit'));
-    expect(writes[0]).toEqual({
-      guestCheckId: CHECK.id,
-      payments: [{ method: 'cash', amount: '17.60' }],
-      cashGiven: '50.00',
-    });
+    await tap('pay-submit');
+    expect(writes).toEqual([
+      {
+        guestCheckId: CHECK.id,
+        payments: [{ method: 'cash', amount: '17.60' }],
+        cashGiven: '50.00',
+      },
+    ]);
     expect((await screen.findByTestId('pay-done-change')).textContent).toBe('Change: 32.40');
     const lines = screen.getByTestId('fiscal-receipt-change').textContent;
     expect(lines).toContain('Given');
@@ -155,6 +217,7 @@ describe('PayCheck (ADR 0090)', () => {
       Response.json({ code: 'fiscal.not_ready', message: 'x' }, { status: 409 }),
     );
     render(<PayCheck check={CHECK} onPrint={vi.fn()} />);
+    await tap('pay-method-cash');
     await userEvent.click(screen.getByTestId('pay-submit'));
     expect(await screen.findByText(/Switch the TSE of this location on first/)).toBeTruthy();
   });

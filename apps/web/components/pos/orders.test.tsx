@@ -1176,6 +1176,7 @@ describe('OrderPage (till)', () => {
     render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
     await userEvent.click(await screen.findByTestId('pay-check-at-table'));
     expect((await screen.findByRole('dialog')).textContent).toContain('Pay CHK-2026-000001');
+    await userEvent.click(await screen.findByTestId('pay-method-cash'));
     await userEvent.click(await screen.findByTestId('pay-submit'));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(writes.filter((w) => w.path === '/api/v1/fiscal/checkout').map((w) => w.body)).toEqual([
