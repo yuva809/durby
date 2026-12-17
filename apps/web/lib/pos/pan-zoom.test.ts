@@ -421,6 +421,17 @@ describe('close up on the tables (phones)', () => {
     expect(closeFrame(room, tables, 0, 800, 0)).toBeNull();
   });
 
+  it('takes all that is left of the screen when nothing follows, with the tables in the middle', () => {
+    const room = { width: 1000, height: 400 };
+    const tables = [at('a', 30, 30, { width: 200, height: 200 })];
+    const f = closeFrame(room, tables, 360, 800, 300, true)!;
+    expect(f.height).toBe(800 - 300 - PLAN_BOTTOM_SPACE);
+    expect(closeFrame(room, tables, 360, 800, 300)!.height).toBe(200);
+    const v = closeView(f, tables, maxScale(f, tables));
+    expect(v.y).toBeCloseTo((f.height - 400 * pixelsPerUnit(f, v)) / 2);
+    expect(overflowsDown(f, v)).toBe(false);
+  });
+
   it('never blows a few tables up beyond the strongest zoom', () => {
     const room = { width: 140, height: 140 };
     const tables = [at('a', 30, 30)];

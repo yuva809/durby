@@ -213,10 +213,11 @@ function checkOf(order: Order): GuestCheck {
   };
 }
 
-const withOrder = (order: Order | null) => ({
+/** `payAtTable` off: Print bill instead of Pay. */
+const withOrder = (order: Order | null, payAtTable = true) => ({
   ...menu,
   [`GET /api/v1/pos/tables/${TABLE.id}/order`]: () =>
-    Response.json({ table: TABLE, order, processing: ON }),
+    Response.json({ table: TABLE, order, processing: ON, payAtTable }),
   ...(order && {
     'POST /api/v1/pos/bills': () =>
       Response.json(
@@ -999,7 +1000,7 @@ describe('OrderPage (till)', () => {
 
   it('lets a waiter print the bill with prices, like the cashier', async () => {
     signedInAs('waiter');
-    api(withOrder(ORDER));
+    api(withOrder(ORDER, false));
     render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
     await screen.findAllByTestId('bill-line');
     expect(screen.queryByTestId('print-order')).toBeNull();
@@ -1021,7 +1022,7 @@ describe('OrderPage (till)', () => {
 
   it('bills what is unbilled once; with everything billed only its own Reprint is left, same number', async () => {
     signedInAs('cashier');
-    const writes = api(withOrder(ORDER));
+    const writes = api(withOrder(ORDER, false));
     render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
     await userEvent.click(await screen.findByTestId('print-bill'));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
@@ -1263,7 +1264,11 @@ describe('OrderPage (till)', () => {
     signedInAs('cashier');
     const writes = api(withOrder(ORDER));
     render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
-    await userEvent.click(await screen.findByTestId('pay-now'));
+    const pay = await screen.findByTestId('pay-now');
+    // Pay makes the bill: no Print bill beside it.
+    expect(screen.queryByTestId('print-bill')).toBeNull();
+    expect(screen.queryByText('Print bill')).toBeNull();
+    await userEvent.click(pay);
     expect((await screen.findByRole('dialog')).textContent).toContain('Pay CHK-2026-000001');
     expect(await screen.findByTestId('pay-submit')).toBeTruthy();
     expect(writes.filter((w) => w.path === '/api/v1/pos/bills').map((w) => w.body)).toEqual([
@@ -1284,7 +1289,7 @@ describe('OrderPage (till)', () => {
   it('lets a cashier see and print the bill with prices, without the menu', async () => {
     signedInAs('cashier');
     api({
-      ...withOrder({ ...ORDER, covers: 3 }),
+      ...withOrder({ ...ORDER, covers: 3 }, false),
       'GET /api/v1/pos/bill-layout': () =>
         Response.json({
           header: {
@@ -1354,7 +1359,7 @@ describe('OrderPage (till)', () => {
       print: vi.fn(() => Promise.resolve({ state: 'sent', code: 'print.sent' })),
     };
     api({
-      ...withOrder(ORDER),
+      ...withOrder(ORDER, false),
       'GET /api/v1/pos/bill-layout': () =>
         Response.json({
           header: { logo: null, name: null, phone: null, email: null, website: null },
@@ -1463,7 +1468,7 @@ describe('OrderPage (till)', () => {
         updatedAt: at,
       });
       const writes = api({
-        ...withOrder(order),
+        ...withOrder(order, false),
         'GET /api/v1/pos/bill-layout': () =>
           Response.json({
             header: { logo: null, name: null, phone: null, email: null, website: null },

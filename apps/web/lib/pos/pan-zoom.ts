@@ -101,8 +101,8 @@ export function cropToTables(
 }
 
 /**
- * The frame of a close-up that starts `top` pixels down the page: as high as its tables need at the starting zoom, at
- * most what is left of the screen. Few tables don't grow beyond the strongest zoom.
+ * The frame of a close-up that starts `top` pixels down the page: what is left of the screen with `fill`, else only as
+ * high as its tables need at the starting zoom (something follows below it). Few tables don't grow beyond the strongest zoom.
  */
 export function closeFrame(
   room: FloorPlanRoom,
@@ -110,6 +110,7 @@ export function closeFrame(
   width: number,
   windowHeight: number,
   top: number,
+  fill = false,
 ): PlanFrame | null {
   if (!(width > 0) || !(windowHeight > 0)) return null;
   const maxHeight = Math.min(
@@ -122,6 +123,7 @@ export function closeFrame(
     PLAN_ZOOM_TARGET / smallestSide(tables),
   );
   const frame = { width, height: maxHeight, unit, room };
+  if (fill) return frame;
   const { scale } = closeView(frame, tables, maxScale(frame, tables));
   const needed = Math.max(room.height * unit * scale, PLAN_MIN_HEIGHT);
   return { ...frame, height: Math.min(needed, maxHeight) };

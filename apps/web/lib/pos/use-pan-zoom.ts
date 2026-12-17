@@ -73,7 +73,7 @@ interface Gesture {
 export function usePanZoom(
   room: FloorPlanRoom,
   tables: readonly FloorPlanBox[],
-  { close = false }: { close?: boolean } = {},
+  { close = false, fill = false }: { close?: boolean; fill?: boolean } = {},
 ) {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [state, setState] = useState<State>({
@@ -109,7 +109,7 @@ export function usePanZoom(
     const measure = () => {
       const box = element.getBoundingClientRect();
       const next = close
-        ? closeFrame(room, tables, box.width, window.innerHeight, box.top + window.scrollY)
+        ? closeFrame(room, tables, box.width, window.innerHeight, box.top + window.scrollY, fill)
         : planFrame(room, box.width, window.innerHeight);
       setState((s) => {
         if (!next) return s.frame ? { ...s, frame: null } : s;
@@ -129,11 +129,15 @@ export function usePanZoom(
     const Observer = globalThis.ResizeObserver;
     const observer = Observer ? new Observer(measure) : null;
     observer?.observe(element);
+    // What stands above a close-up (a print warning) moves it down or up: the elements around it change size then.
+    if (close)
+      for (let around = element.parentElement; around; around = around.parentElement)
+        observer?.observe(around);
     return () => {
       window.removeEventListener('resize', measure);
       observer?.disconnect();
     };
-  }, [element, room, tables, close]);
+  }, [element, room, tables, close, fill]);
 
   // Listeners that must be able to cancel the browser's own handling, which React's props can't.
   useEffect(() => {

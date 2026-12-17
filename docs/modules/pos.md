@@ -248,7 +248,7 @@ would add them.
     table leads); the filters with its counts and a button per area stay in view, with a bell on an area where food is
     ready.
   - A published floor plan is drawn unless the list is chosen: only the part of the room with tables, zoomed in until
-    the smallest table is 56 px, in what is left of the screen. Free tables are outlined, open ones filled, in the
+    the smallest table is 56 px, in all that is left of the screen (less when tables off the plan are listed below it). Free tables are outlined, open ones filled, in the
     table's own colour. Dragging moves the plan; one button switches between all tables and the close-up.
   - What isn't printing (ADR 0033 §12) is one line on Service and the order page, at every width: a tap opens the
     details with Reprint. On the Kitchen and Bar screens it starts open.
@@ -423,8 +423,9 @@ Reasons are free text and stay out of snapshots.
 - **Checkout** (`/checkout`, nav "Checkout", `pos.bills.print`): **Open tables** (table, order, total, unbilled;
   opens the till), **Recent checks** (24 h), **History** (dates, number search, more pages). A check opens as its
   receipt with **Reprint** (same number) and, with `pos.bills.cancel`, **Cancel bill** (with a reason).
-- **Till:** **Print bill** bills everything unbilled and prints the check (nothing unbilled: no such button,
-  each bill in the order's list has its own **Reprint**); **Split bill**: one dialog with three big choices. **By item**: each unbilled line with its price and
+- **Till:** **Pay** bills everything unbilled and opens the payment; each bill in the order's list has its own
+  **Reprint**. Where paying at the table is off (`pos.payAtTable`), **Print bill** takes its place: it bills everything
+  unbilled and prints the check. **Split bill**: one dialog with three big choices. **By item**: each unbilled line with its price and
   what is left, − / + and All per line, Select all / Clear, and the new bill's item count and total; **Equally**:
   2–6 at one tap (starting from the table's guests) or − / + up to 20, with "about … each" (the api gives left-over
   cents to the first checks); **Join tables**: other open tables of the location with their amounts and the
