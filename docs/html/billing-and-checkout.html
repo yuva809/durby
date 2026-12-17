@@ -364,10 +364,11 @@ PosOrderDiscount           pos_order_discounts       line or whole order; percen
       <h2 id="web">Web</h2>
       <ul>
         <li>
-          <strong>Till</strong> (<code>components/pos/order-page.tsx</code>):
-          <em>Print bill</em> bills what is unbilled and prints the new check; with nothing unbilled
-          it reprints the newest check (<em>Reprint bill</em>). The order panel lists bills with
-          reprint buttons, discounts with <em>Remove</em>, and the unbilled amount.
+          <strong>Till</strong> (<code>components/pos/order-page.tsx</code>): <em>Pay</em> bills
+          what is unbilled and opens the payment. Where paying at the table is off
+          (<code>pos.payAtTable</code>), <em>Print bill</em> takes its place: it bills what is
+          unbilled and prints the new check. The order panel lists bills with reprint buttons,
+          discounts with <em>Remove</em>, and the unbilled amount.
         </li>
         <li>
           <strong>Split dialog</strong> (<code>split-dialog.tsx</code>): modes by item, equally
@@ -493,7 +494,7 @@ cd apps/web &amp;&amp; npx vitest run components/pos lib/pos</pre>
           <th>Expected</th>
         </tr>
         <tr>
-          <td>Waiter sends 2 Soup + 1 Cola, Print bill</td>
+          <td>Pay at the table off: waiter sends 2 Soup + 1 Cola, Print bill</td>
           <td>CHK-…000001, items and total, interim notice</td>
         </tr>
         <tr>

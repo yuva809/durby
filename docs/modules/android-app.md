@@ -150,7 +150,7 @@ the api is told which printers printed which station and queues no job for them.
 
 ## Print flow
 
-1. **Print bill** on a table, as today. The bill renders into `#print-root`.
+1. **Reprint** of a bill on a table, or **Print bill** where paying at the table is off. The bill renders into `#print-root`.
 2. If the print object is there and the location has a bill printer, the web clones the bill, lays it out at
    `widthDots / 2` css px, rasterizes it (text thresholded, logo dithered) and calls `print`. The converter copies
    every style but heights: text can measure a hair wider on screen than in the picture, so a line that wraps on

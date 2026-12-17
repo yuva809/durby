@@ -476,8 +476,8 @@ function TableOrder({
     </>
   );
 
-  // Print bill (docs/modules/pos.md → Step 4): what is unbilled becomes a numbered guest check. With nothing
-  // unbilled there is no such button: each bill in the list has its own Reprint.
+  // Print bill (docs/modules/pos.md → Step 4): what is unbilled becomes a numbered guest check. Only where
+  // Pay is off (pos.payAtTable) and something is unbilled: otherwise Pay makes the bill and each has its Reprint.
   const billKey = useActionKey();
   // Paying a check right at the table (ADR 0090): the same TSE-signed receipt as at the billing counter.
   const [payingCheckId, setPayingCheckId] = useState<string | null>(null);
@@ -717,10 +717,11 @@ function TableOrder({
                   ),
               }
             : null;
+        // Where Pay is offered it makes the bill, and each bill has its own Reprint: no Print bill beside it.
         const printAction =
           order &&
           order.totals.itemCount > 0 &&
-          !(access.canPrintBill && (offline || order.unbilled === '0.00'))
+          !(access.canPrintBill && (payAtTable || offline || order.unbilled === '0.00'))
             ? access.canPrintBill
               ? {
                   label: t('pos.order.printBill'),
