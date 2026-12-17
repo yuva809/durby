@@ -22,3 +22,7 @@ export async function loadPublicMenu(
     return { ok: false, code: 'unknown' };
   }
 }
+
+/** Where a picture of that menu is read, by the code the menu gave (ADR 0049). */
+export const menuImageUrl = (link: string, image: string) =>
+  `/api/v1/public/menu/${encodeURIComponent(link)}/images/${encodeURIComponent(image)}`;

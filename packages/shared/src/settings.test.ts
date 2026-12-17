@@ -62,6 +62,7 @@ describe('settings registry', () => {
       'pos.kitchenProcessing',
       'pos.barProcessing',
       'pos.payAtTable',
+      'pos.menuShowPictures',
       'pos.discountReasons',
       'inventory.valuationMethod',
       'inventory.targetFoodCostPercent',

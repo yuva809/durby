@@ -330,7 +330,7 @@
   "catalog.categoryDialog.imageRemove": "Remove image",
   "catalog.productDialog.image": "Picture (optional)",
   "catalog.productDialog.imageAdd": "Picture",
-  "catalog.productDialog.imageHint": "Shown on the QR menu and the kiosk. Resized to fit; a transparent background turns white.",
+  "catalog.productDialog.imageHint": "Shown to guests on the QR menu. Resized to fit; a transparent background turns white.",
   "catalog.productDialog.imageRemove": "Remove picture",
   "catalog.categoriesPage.items": "{count} items",
   "catalog.categoriesPage.search": "Search categories",

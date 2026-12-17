@@ -114,6 +114,23 @@ describe('Settings → Kitchen & bar (ADR 0031)', () => {
     });
   });
 
+  it('hides the pictures on the QR menu, for all locations or one', async () => {
+    signedInAs('owner');
+    const writes = api({ '': { kitchen: true, bar: true, source: 'default' } });
+    render(<ProcessingPage />);
+    const pictures = await switchFor('pictures');
+    expect(pictures.getAttribute('data-state')).toBe('checked');
+    await userEvent.click(pictures);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await userEvent.selectOptions(screen.getByTestId('processing-scope'), MAIN.id);
+    await userEvent.click(await switchFor('pictures'));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes.map((w) => [w.url, w.body])).toEqual([
+      ['/api/v1/settings/pos.menuShowPictures', { value: false }],
+      [`/api/v1/settings/pos.menuShowPictures?locationId=${MAIN.id}`, { value: false }],
+    ]);
+  });
+
   it("shows a location's own setting and goes back to the organization's", async () => {
     signedInAs('owner');
     const writes = api({
@@ -132,11 +149,12 @@ describe('Settings → Kitchen & bar (ADR 0031)', () => {
       'straight onto the bill',
     );
     await userEvent.click(screen.getByTestId('processing-use-organization'));
-    await waitFor(() => expect(writes).toHaveLength(3));
+    await waitFor(() => expect(writes).toHaveLength(4));
     expect(writes.map((w) => `${w.method} ${w.url}`)).toEqual([
       `DELETE /api/v1/settings/pos.kitchenProcessing?locationId=${MAIN.id}`,
       `DELETE /api/v1/settings/pos.barProcessing?locationId=${MAIN.id}`,
       `DELETE /api/v1/settings/pos.payAtTable?locationId=${MAIN.id}`,
+      `DELETE /api/v1/settings/pos.menuShowPictures?locationId=${MAIN.id}`,
     ]);
   });
 

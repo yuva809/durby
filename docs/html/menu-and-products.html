@@ -40,16 +40,17 @@
     <main>
       <nav><a href="index.html">All pages</a><a href="#status">Status</a><a href="#flow">Technical flow</a><a href="#tests">Automated tests</a><a href="#manual">Manual tests</a><a href="#gaps">Known gaps</a></nav>
       <h1>Menu and products</h1>
-      <p class="lead">Product pictures, the part of ADR 0049 that is built. Variants, modifiers and sold-out are decided in the same ADR but not built. Code: <code>apps/api/src/modules/catalog/</code>, <code>apps/web/components/catalog/catalog-page.tsx</code>, <code>apps/web/lib/catalog/product-image.ts</code>. Spec: <code>docs/modules/catalog.md</code>.</p>
+      <p class="lead">Product pictures, the part of ADR 0049 that is built. Variants and modifiers are decided in the same ADR but not built; sold-out is. Code: <code>apps/api/src/modules/catalog/</code>, <code>apps/web/components/catalog/catalog-page.tsx</code>, <code>apps/web/lib/catalog/product-image.ts</code>. Spec: <code>docs/modules/catalog.md</code>.</p>
 
       <h2 id="status">Status</h2>
       <div class="scroll"><table>
         <tr><th>Part</th><th>State</th></tr>
         <tr><td>One picture per product: upload, replace, remove (ADR 0049 step 1)</td><td class="done">Built</td></tr>
-        <tr><td>Showing the picture on the QR menu or a kiosk</td><td class="open">Not built</td></tr>
+        <tr><td>Showing the picture to guests on the QR menu; switch in Settings → Service</td><td class="done">Built</td></tr>
+        <tr><td>A kiosk</td><td class="open">Not built</td></tr>
         <tr><td>Variants (sizes with their own price)</td><td class="open">Not built</td></tr>
         <tr><td>Modifiers (extras, choices)</td><td class="open">Not built</td></tr>
-        <tr><td>Sold out / 86 per location and day</td><td class="open">Not built</td></tr>
+        <tr><td>Sold out / 86 per location and day (ADR 0097)</td><td class="done">Built</td></tr>
       </table></div>
       <p>Menu numbers, price rules, bulk actions, import and the menu scan are older; see <code>docs/modules/catalog.md</code>.</p>
 
@@ -66,6 +67,7 @@
         <tr><th>Route</th><th>Permission</th><th>Answers</th></tr>
         <tr><td><code>PUT /catalog/products/:id/image</code></td><td><code>catalog.products.edit</code></td><td>The product; 400 <code>catalog.product_image_invalid</code>; 413 <code>platform.payload_too_large</code></td></tr>
         <tr><td><code>GET /catalog/products/:id/image</code></td><td><code>catalog.products.read</code></td><td>The file; 404 without one</td></tr>
+        <tr><td><code>GET /public/menu/:token/images/:image</code></td><td>None: the table's QR link</td><td>The file; 404 when switched off, archived or unknown</td></tr>
         <tr><td><code>DELETE /catalog/products/:id/image</code></td><td><code>catalog.products.edit</code></td><td>The product without picture</td></tr>
       </table></div>
       <ul>
@@ -89,6 +91,8 @@
         <tr><th>Step</th><th>Expected</th></tr>
         <tr><td>Products → edit a product → Picture → choose a large photo → Save</td><td>Saved; opening the dialog again shows it</td></tr>
         <tr><td>Choose a PDF or a renamed text file</td><td>"The picture must be a WebP, PNG or JPEG file of at most 300 KB."</td></tr>
+        <tr><td>Scan a table's QR code; tap a picture</td><td>Small picture beside the product; large on a tap</td></tr>
+        <tr><td>Settings → Service → Pictures on the QR menu off; scan again</td><td>No pictures</td></tr>
         <tr><td>Replace the picture</td><td>The new one shows at once, also after a reload</td></tr>
         <tr><td>Remove picture → Save</td><td>Gone</td></tr>
         <tr><td>Sign in as waiter</td><td>No way to change it</td></tr>
@@ -98,9 +102,8 @@
       <h2 id="gaps">Known gaps</h2>
       <div class="callout">
       <ul>
-        <li>The dialog says "Shown on the QR menu and the kiosk." That is not true yet: no guest-facing page reads the picture.</li>
         <li>The till does not show pictures.</li>
-        <li>The web side of pictures has no automated test.</li>
+        <li>The picture field in the product dialog has no automated web test.</li>
       </ul>
       </div>
     </main>

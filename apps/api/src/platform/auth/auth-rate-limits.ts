@@ -65,6 +65,12 @@ export function authRateLimits(config: AppConfig) {
       limit: config.RATE_LIMIT_REFRESH_IP * 5,
       windowMs: MIN,
     },
+    /** Its pictures (ADR 0049): one menu loads dozens, and they must not use up the limit of the menu itself. */
+    publicMenuImageIp: {
+      name: 'pos.menu.image.ip',
+      limit: config.RATE_LIMIT_REFRESH_IP * 50,
+      windowMs: MIN,
+    },
     /** Adding staff (accounts with temporary passwords, invitations) per organization (ADR 0023). */
     teamCreateOrg: {
       name: 'rbac.team.create.org',

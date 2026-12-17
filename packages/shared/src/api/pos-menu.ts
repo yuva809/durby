@@ -30,6 +30,8 @@ export const publicMenuSchema = z.object({
           allergens: allergenList.default([]),
           additives: additiveList.default([]),
           allergensChecked: z.boolean().default(false),
+          /** The picture's code for `GET /public/menu/:token/images/:image`; null: none, or an older api. */
+          image: z.string().nullable().default(null),
         }),
       ),
     }),
