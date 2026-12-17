@@ -164,7 +164,7 @@
           <td>75</td>
           <td>Discounts and comps with a reason</td>
           <td><code>cc81462</code></td>
-          <td class="done">Built, tested (the reasons editor in Settings is not built)</td>
+          <td class="done">Built, tested; own reasons in Settings → Service</td>
         </tr>
         <tr>
           <td>73</td>
@@ -375,8 +375,8 @@ PosOrderDiscount           pos_order_discounts       line or whole order; percen
         </li>
         <li>
           <strong>Discount dialog</strong> (<code>discount-dialog.tsx</code>): target (whole order
-          or one item), percent or amount, value, reason from five built-in options. Shown only with
-          <code>pos.orders.discount</code>.
+          or one item), percent or amount, value, reason from the restaurant's own list (Settings →
+          Service) or five built-in ones. Shown only with <code>pos.orders.discount</code>.
         </li>
         <li>
           <strong>Checkout</strong> (<code>/checkout</code>, <code>checkout-page.tsx</code>): tabs
@@ -529,10 +529,6 @@ cd apps/web &amp;&amp; npx vitest run components/pos lib/pos</pre>
       <h2 id="gaps">Known gaps and open decisions</h2>
       <div class="callout">
         <ul>
-          <li>
-            Settings → Service reasons editor (<code>pos.discountReasons</code>) not built; five
-            fixed reasons are used.
-          </li>
           <li>
             Order totals (gross, per rate) show the amount before discounts; only the unbilled
             figure and the bills include them.
