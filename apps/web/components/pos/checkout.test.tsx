@@ -15,6 +15,20 @@ vi.mock('../../app/labels-provider', async () => (await import('../../test/mocks
 vi.mock('next/navigation', async () => (await import('../../test/mocks')).navigationMock());
 
 const print = vi.fn();
+
+/** The Android app's print object, or none (a browser: every other test). */
+const app = vi.hoisted(() => ({
+  printer: null as null | { print: ReturnType<typeof vi.fn> },
+}));
+vi.mock('../../lib/print/native', async (original) => ({
+  ...(await original<typeof import('../../lib/print/native')>()),
+  nativePrinter: () => app.printer,
+}));
+// jsdom has no canvas: the picture itself is tested in lib/print.
+vi.mock('../../lib/print/bill-image', () => ({
+  renderBillImage: vi.fn(() => Promise.resolve({ width: 576, height: 1, data: 'A'.repeat(96) })),
+}));
+
 const Brand = ({ children }: { children: ReactNode }) => (
   <BrandProvider brand={{ productName: 'Product', logoUrl: null }}>{children}</BrandProvider>
 );
@@ -22,6 +36,7 @@ const Brand = ({ children }: { children: ReactNode }) => (
 beforeEach(() => {
   resetMocks();
   print.mockReset();
+  app.printer = null;
   window.print = print;
   // Radix measures its popper and tabs content.
   globalThis.ResizeObserver ??= class {
@@ -182,6 +197,61 @@ describe('CheckoutPage (docs/modules/pos.md → Step 4)', () => {
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     const printed = within(document.getElementById('print-root')!).getByTestId('printed-bill');
     expect(within(printed).getByTestId('bill-number').textContent).toBe('Bill no. CHK-2026-000007');
+  });
+
+  it('in the app, reprints at the receipt printer, never through the print screen (ADR 0032)', async () => {
+    signedInAs('cashier');
+    app.printer = {
+      print: vi.fn(() => Promise.resolve({ state: 'sent', code: 'print.sent' })),
+    };
+    const at = '2026-11-08T12:00:00.000Z';
+    api({
+      'GET /api/v1/pos/bill-layout': () =>
+        Response.json({
+          header: { logo: null, name: null, phone: null, email: null, website: null },
+          footer: { lines: [] },
+          printers: { bill: null },
+          printerList: [
+            {
+              id: id(91),
+              locationId: LOCATION.id,
+              name: 'Till 1',
+              host: '192.168.64.21',
+              port: 9100,
+              widthDots: 576,
+              cutter: true,
+              imageMode: 'gsV0',
+              enabled: true,
+              printsBills: true,
+              stations: [],
+              archivedAt: null,
+              createdAt: at,
+              updatedAt: at,
+            },
+          ],
+        }),
+    });
+    render(<CheckoutPage />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('checkout-tab-recent'));
+    const row = await screen.findByTestId('checkout-check-row');
+    await userEvent.click(within(row).getByTestId('checkout-view-check'));
+    await screen.findByTestId('checkout-check');
+    await waitFor(() =>
+      expect(mockState.store.apiFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/v1/pos/bill-layout'),
+        expect.anything(),
+      ),
+    );
+    await userEvent.click(screen.getByTestId('checkout-reprint'));
+    await screen.findByText('Sent to the printer.');
+    expect(app.printer.print).toHaveBeenCalledWith(expect.any(String), expect.anything(), {
+      host: '192.168.64.21',
+      port: 9100,
+      widthDots: 576,
+      cutter: true,
+      imageMode: 'gsV0',
+    });
+    expect(print).not.toHaveBeenCalled();
   });
 
   it('lets a manager cancel a bill with a reason', async () => {

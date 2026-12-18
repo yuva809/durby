@@ -315,6 +315,11 @@ footer, address }`, the effective values there; `address` is `null` when there i
   per part; the paper width stays 72 mm, so larger text wraps sooner.
 - The raster images are drawn from a copy on the page (`lib/print/bill-image.ts`), inside a zero-size clipped box: it
   never shows on screen, also not while a waiting job is retried (`e2e/print-picture.spec.ts`).
+- In the Android app, every bill and signed receipt goes to the location's receipt printer as a raster image, never
+  to Android's print screen (which most LAN thermal printers answer with blank paper): the order page's bills and paid
+  receipts, the billing counter's Reprint and paid receipts, and the Receipts tab's reprints, storno and voucher
+  receipts (`components/pos/native-print.tsx`). A print asked for before the location's printers are read waits for
+  them. Outside the app, `window.print()` as before.
 - Web: Settings → **Bill** → Text size: four buttons for the overall bill and ticket size, a "Same as overall" or size
   choice per part, and the previews show the result before saving. Saved and reset together with header and footer.
 
