@@ -6,7 +6,7 @@ import {
   type Receipt,
   type ReceiptSummary,
 } from '@durby/shared';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import {
@@ -32,30 +32,41 @@ import { FiscalReceipt } from './fiscal-receipt';
 import { ReceiptLinkButton } from './receipt-link';
 import { PrintRoot } from './kitchen-ticket';
 import { useMoney } from './money';
+import { useNativeReceiptPrint } from './native-print';
 
 /** Prints a signed receipt on the roll, its QR code drawn first (ADR 0090). */
-function useReceiptPrinter() {
+function useReceiptPrinter(locationId: string) {
   const { session } = useAuth();
   const [job, setJob] = useState<{ receipt: Receipt; qrUrl: string | null; seq: number } | null>(
     null,
   );
   const organizationName =
     session?.organizations.find((o) => o.id === session.activeOrganizationId)?.name ?? '';
+  // In our Android app straight to the receipt printer (ADR 0032, 0033); elsewhere the print screen.
+  const native = useNativeReceiptPrint(locationId, () => printAs(organizationName));
+  const printNow = useEffectEvent(() => {
+    if (!native.print('[data-testid="printed-receipt"]')) printAs(organizationName);
+  });
   useEffect(() => {
-    if (job) printAs(organizationName);
-  }, [job, organizationName]);
+    if (job) void Promise.resolve().then(printNow);
+  }, [job]);
   const print = (receipt: Receipt) => {
     const code = receipt.tse?.qrCodeData;
     void (code ? qrDataUrl(code) : Promise.resolve(null)).then((qrUrl) =>
       setJob((prev) => ({ receipt, qrUrl, seq: (prev?.seq ?? 0) + 1 })),
     );
   };
-  const root = job && (
-    <PrintRoot>
-      <div key={job.seq} data-testid="printed-receipt">
-        <FiscalReceipt receipt={job.receipt} qrUrl={job.qrUrl} />
-      </div>
-    </PrintRoot>
+  const root = (
+    <>
+      {native.status}
+      {job && (
+        <PrintRoot>
+          <div key={job.seq} data-testid="printed-receipt">
+            <FiscalReceipt receipt={job.receipt} qrUrl={job.qrUrl} />
+          </div>
+        </PrintRoot>
+      )}
+    </>
   );
   return { print, root };
 }
@@ -71,7 +82,7 @@ export function TillReceipts({ locationId }: { locationId: string }) {
   const [receipts, reload] = useResource(`receipts:${locationId}`, () =>
     loadReceipts(store, locationId),
   );
-  const { print, root } = useReceiptPrinter();
+  const { print, root } = useReceiptPrinter(locationId);
   const canCancel = session?.activePermissions.includes('pos.bills.cancel') ?? false;
 
   async function reprint(id: string) {
@@ -417,7 +428,7 @@ export function SellVoucherDialog({ locationId }: { locationId: string }) {
   const { store } = useAuth();
   const action = useActionKey();
   const id = useId();
-  const { print, root } = useReceiptPrinter();
+  const { print, root } = useReceiptPrinter(locationId);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<'cash' | 'card'>('cash');
   const [training, setTraining] = useState(false);

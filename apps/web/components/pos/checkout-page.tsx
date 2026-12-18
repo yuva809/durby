@@ -7,7 +7,7 @@ import {
   type Receipt,
 } from '@durby/shared';
 import Link from 'next/link';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
@@ -37,6 +37,7 @@ import { CheckPayment } from './pay-check';
 import { CloseDayDialog, TillClosings } from './till-closings';
 import { CashMovementDialog, SellVoucherDialog, TillReceipts } from './till-receipts';
 import { MoneyProvider, useMoney } from './money';
+import { useNativeReceiptPrint } from './native-print';
 
 /**
  * /checkout: the billing counter (docs/modules/pos.md → Step 4, ADR 0036 §7). Open tables with what is still to
@@ -395,9 +396,16 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
   const organizationName =
     session?.organizations.find((o) => o.id === session.activeOrganizationId)?.name ?? '';
   const canCancel = session?.activePermissions.includes('pos.bills.cancel') ?? false;
+  // In our Android app the bill and the signed receipt go straight to the receipt printer (ADR 0032, 0033), like
+  // on the order page; in a browser, or in the app without a usable layout, the print screen as before.
+  const native = useNativeReceiptPrint(locationId, () => printAs(organizationName));
+  const printNow = useEffectEvent((part: 'printed-bill' | 'printed-receipt') => {
+    if (!native.print(`[data-testid="${part}"]`)) printAs(organizationName);
+  });
   useEffect(() => {
-    if (printing || receiptPrint) printAs(organizationName);
-  }, [printing, receiptPrint, organizationName]);
+    if (receiptPrint) void Promise.resolve().then(() => printNow('printed-receipt'));
+    else if (printing) void Promise.resolve().then(() => printNow('printed-bill'));
+  }, [printing, receiptPrint]);
   const layoutData = layout.status === 'ready' ? layout.data : null;
 
   return (
@@ -436,6 +444,7 @@ function CheckDialog({ checkId, onClose }: { checkId: string | null; onClose: ()
                   </Button>
                 )}
               </div>
+              {native.status}
               {canPay && !data.cancelled && <CheckPayment check={data} onPrint={printReceipt} />}
             </div>
           )}
