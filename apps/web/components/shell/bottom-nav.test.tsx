@@ -32,7 +32,7 @@ describe('the bottom navigation on phones', () => {
     mockState.pathname = '/checkout';
     const onMore = vi.fn();
     render(<Shell onMore={onMore} />);
-    expect(links()).toEqual(['/service', '/checkout', '/reservations']);
+    expect(links()).toEqual(['/service', '/checkout', '/host']);
     expect(screen.getByTestId('bottom-checkout').getAttribute('aria-current')).toBe('page');
     expect(screen.getByTestId('bottom-service').getAttribute('aria-current')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'More' }));
@@ -43,7 +43,7 @@ describe('the bottom navigation on phones', () => {
     signedIn('waiter', ['pos.bills.print']);
     mockState.pathname = '/service';
     render(<Shell />);
-    expect(links()).toEqual(['/service', '/reservations']);
+    expect(links()).toEqual(['/service', '/host']);
   });
 
   it("is not shown on a table's order page, nor to people without Service", () => {

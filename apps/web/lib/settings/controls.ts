@@ -6,6 +6,7 @@ import {
   closedDatesSchema,
   discountReasonsSchema,
   posPrintersSchema,
+  roleIdsSchema,
   type ResolvedSetting,
   SETTING_KEYS,
   type SettingKey,
@@ -47,7 +48,9 @@ export type SettingControl =
   /** Party-size bands with minutes (`reservations.turnTimes`). */
   | { kind: 'turnTimes' }
   /** Edited on a page of its own (the bill's header, footer and text sizes with a preview; the printers; discount reasons). */
-  | { kind: 'page'; href: string };
+  | { kind: 'page'; href: string }
+  /** Roles of the organization, ticked on or off (`reservations.walkInHiddenRoles`). */
+  | { kind: 'roles' };
 
 /** `weighted_average` → `weightedAverage` (label keys are camelCase). */
 const camel = (value: string) =>
@@ -70,6 +73,7 @@ export function controlOf(key: SettingKey): SettingControl | null {
   if (SETTINGS[key].schema === weeklyHoursSchema) return { kind: 'weeklyHours' };
   if (SETTINGS[key].schema === closedDatesSchema) return { kind: 'dateList' };
   if (SETTINGS[key].schema === turnTimesSchema) return { kind: 'turnTimes' };
+  if (SETTINGS[key].schema === roleIdsSchema) return { kind: 'roles' };
   // The bill page: header, footer and text sizes, with a live preview.
   if (
     [billHeaderSchema, billFooterSchema, billTextSchema, ticketTextSchema].includes(

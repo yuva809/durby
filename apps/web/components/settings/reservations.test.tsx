@@ -407,6 +407,44 @@ describe('ReservationsSetupPage: location settings', () => {
   });
 });
 
+describe('ReservationsSetupPage: roles without the Walk-in button', () => {
+  const OWNER = { id: '0190a000-0000-7000-8000-000000000a01', systemKey: 'owner', name: null };
+  const WAITER = { id: '0190a000-0000-7000-8000-000000000a02', systemKey: 'waiter', name: null };
+  const BAR = { id: '0190a000-0000-7000-8000-000000000a03', systemKey: null, name: 'Bar team' };
+  const settingRow = (key: string) =>
+    screen.getAllByTestId('setting').find((r) => r.dataset.key === key)!;
+
+  it('ticks roles, Owner included, and saves their ids for the location', async () => {
+    signedInAs('manager');
+    const { writes } = api({
+      ...answers,
+      'GET /api/v1/reservations/settings': () =>
+        Response.json({
+          ...LOCATION_SETTINGS,
+          data: [...LOCATION_SETTINGS.data, setting('reservations.walkInHiddenRoles', [])],
+          roles: [OWNER, WAITER, BAR],
+        }),
+      'PUT /api/v1/reservations/settings/reservations.walkInHiddenRoles': () =>
+        Response.json(setting('reservations.walkInHiddenRoles', [OWNER.id, BAR.id], 'location')),
+    });
+    render(<ReservationsSetupPage />);
+    await screen.findAllByTestId('setting');
+    const row = settingRow('reservations.walkInHiddenRoles');
+    const boxes = within(row).getAllByTestId('setting-role');
+    expect(boxes.map((b) => b.getAttribute('data-role'))).toEqual(['owner', 'waiter', 'Bar team']);
+    expect(within(row).getByText('Bar team')).toBeTruthy();
+    await userEvent.click(boxes[0]!);
+    await userEvent.click(boxes[2]!);
+    await userEvent.click(within(row).getByTestId('setting-save'));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      method: 'PUT',
+      path: '/api/v1/reservations/settings/reservations.walkInHiddenRoles',
+      body: { value: [OWNER.id, BAR.id] },
+    });
+  });
+});
+
 describe('ReservationsSetupPage: online booking page (R2.1)', () => {
   const PAGE = {
     locationId: MAIN.id,

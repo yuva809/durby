@@ -188,6 +188,8 @@
   "platform.settings.reservationsReminderLeadHours.description": "Guests with an email get a reminder this many hours before their booking. 0 sends none.",
   "platform.settings.reservationsGuestRetentionMonths.name": "Keep guest data (months)",
   "platform.settings.reservationsGuestRetentionMonths.description": "A guest's name, email, phone and notes are erased this many months after their last visit or booking. Bookings and counts stay.",
+  "platform.settings.reservationsWalkInHiddenRoles.name": "Roles without the Walk-in button",
+  "platform.settings.reservationsWalkInHiddenRoles.description": "These roles don't see the Walk-in buttons on Host at this location. Everyone else who can create bookings does.",
   "platform.settings.reservationsHoldMinutes.name": "Hold time for online bookings",
   "platform.settings.reservationsHoldMinutes.description": "How long a chosen time is kept while the guest enters their details.",
   "platform.settings.posBillHeader.name": "Bill header",

@@ -51,6 +51,7 @@ describe('settings registry', () => {
       'reservations.online.pendingExpiryMinutes',
       'reservations.reminderLeadHours',
       'reservations.guestRetentionMonths',
+      'reservations.walkInHiddenRoles',
       'reservations.holdMinutes',
       'pos.billHeader',
       'pos.billFooter',

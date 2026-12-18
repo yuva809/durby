@@ -177,6 +177,7 @@ export const FLOOR: ReservationsFloorResponse = {
   timeZone: 'Europe/Berlin',
   horizonMinutes: 60,
   slotIntervalMinutes: 15,
+  walkInAllowed: true,
   serviceWindows: [{ start: T('11:00'), end: T('23:00') }],
 };
 

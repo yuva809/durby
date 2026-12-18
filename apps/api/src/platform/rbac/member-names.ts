@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { PermissionKey } from '@durby/shared';
+import { type PermissionKey, SYSTEM_ROLES } from '@durby/shared';
 import type { TenantDb } from '../tenancy';
 import { holds, resolveAccess } from './access';
 import { PERMISSION_REGISTRY, type PermissionRegistry } from './permission-registry';
@@ -13,6 +13,25 @@ import { PERMISSION_REGISTRY, type PermissionRegistry } from './permission-regis
 @Injectable()
 export class MemberNames {
   constructor(@Inject(PERMISSION_REGISTRY) private readonly registry: PermissionRegistry) {}
+
+  /** The organization's roles (system and custom), system roles first, for pickers such as Host's Walk-in setting. */
+  async roles(
+    db: TenantDb,
+  ): Promise<
+    { id: string; systemKey: (typeof SYSTEM_ROLES)[number] | null; name: string | null }[]
+  > {
+    const rows = await db.role.findMany({ select: { id: true, systemKey: true, name: true } });
+    const order = (r: { systemKey: string | null }) =>
+      r.systemKey === null ? SYSTEM_ROLES.length : SYSTEM_ROLES.indexOf(r.systemKey as never);
+    return rows
+      .map((r) => ({ id: r.id, systemKey: r.systemKey, name: r.name }))
+      .sort(
+        (a, b) =>
+          order(a) - order(b) ||
+          (a.name ?? '').localeCompare(b.name ?? '') ||
+          a.id.localeCompare(b.id),
+      );
+  }
 
   /** userId → display name; users without a membership here or without a name are left out. */
   async forUsers(db: TenantDb, userIds: readonly string[]): Promise<Map<string, string>> {

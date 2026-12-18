@@ -592,18 +592,19 @@ organizations get them through the `entitlements` CLI override until a plan cove
 
 ## Settings (ADR 0010; scopes partner, organization, brand, location unless noted; none data-bound)
 
-| Key                                     | Schema                                                                                                         | Default                    |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `openingHours` (platform, R0)           | strict `{ mon … sun: [{ from: 'HH:mm', to: 'HH:mm' }] }`, ≤ 4 windows/day, `to` ≤ `from` = past midnight       | every day `11:00–23:00`    |
-| `closedDates` (platform, R0)            | ≤ 366 ISO dates `YYYY-MM-DD`, unique                                                                           | `[]`                       |
-| `reservations.serviceHours`             | `'openingHours'` or the shape of `openingHours`; a schedule only narrows the opening hours (engine intersects) | `'openingHours'`           |
-| `reservations.slotIntervalMinutes`      | `15 \| 30 \| 60`                                                                                               | `15`                       |
-| `reservations.turnTimes`                | `[{ fromParty, toParty \| null, minutes 1–720 }]`, 1–10 bands, contiguous from 1, last open (`null`)           | 1–2: 90, 3–4: 120, 5+: 150 |
-| `reservations.maxCoversPerSlot`         | `'off'` or int 1–1000                                                                                          | `'off'`                    |
-| `reservations.lastBookingOffsetMinutes` | int 1–480 (minutes before closing)                                                                             | `60`                       |
-| `reservations.online.instantMaxParty`   | `'off'` or int 1–100: instant online booking up to this party size; larger ones become requests (R2)           | `10`                       |
-| `reservations.autoConfirm`              | boolean                                                                                                        | `true`                     |
-| `reservations.holdMinutes`              | int 1–15                                                                                                       | `5`                        |
+| Key                                     | Schema                                                                                                           | Default                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `openingHours` (platform, R0)           | strict `{ mon … sun: [{ from: 'HH:mm', to: 'HH:mm' }] }`, ≤ 4 windows/day, `to` ≤ `from` = past midnight         | every day `11:00–23:00`    |
+| `closedDates` (platform, R0)            | ≤ 366 ISO dates `YYYY-MM-DD`, unique                                                                             | `[]`                       |
+| `reservations.serviceHours`             | `'openingHours'` or the shape of `openingHours`; a schedule only narrows the opening hours (engine intersects)   | `'openingHours'`           |
+| `reservations.slotIntervalMinutes`      | `15 \| 30 \| 60`                                                                                                 | `15`                       |
+| `reservations.turnTimes`                | `[{ fromParty, toParty \| null, minutes 1–720 }]`, 1–10 bands, contiguous from 1, last open (`null`)             | 1–2: 90, 3–4: 120, 5+: 150 |
+| `reservations.maxCoversPerSlot`         | `'off'` or int 1–1000                                                                                            | `'off'`                    |
+| `reservations.lastBookingOffsetMinutes` | int 1–480 (minutes before closing)                                                                               | `60`                       |
+| `reservations.online.instantMaxParty`   | `'off'` or int 1–100: instant online booking up to this party size; larger ones become requests (R2)             | `10`                       |
+| `reservations.autoConfirm`              | boolean                                                                                                          | `true`                     |
+| `reservations.holdMinutes`              | int 1–15                                                                                                         | `5`                        |
+| `reservations.walkInHiddenRoles`        | role ids (system or custom), max 200; **location scope only**: roles that don't see Host's Walk-in buttons there | `[]` (everyone)            |
 
 Registered in R1.2 with these defaults, so a new location takes bookings without setup. **No `null` values:** a stored
 setting is never JSON `null` (ADR 0010: deleting the row inherits), so "no limit" and "the opening hours" are the
@@ -1067,7 +1068,25 @@ Guest name, email, phone and notes never enter snapshots. Online and self-servic
 
 ## Web
 
-- **`/host`** (nav "Host", feature `reservations`, `reservations.bookings.read`), built for a tablet at the door:
+**One menu item, three tabs (2026-12-18).** The sidebar has one **Reservations** item (opens on Host) with the tabs
+**Host** (`/host`), **Bookings** (`/reservations`) and **Customers** (`/reservations/customers`), each needing feature
+`reservations` and `reservations.bookings.read` (`lib/nav/reservation-tabs.ts`, `components/reservations/reservation-tabs.tsx`).
+The item is marked on every tab's path; the old addresses stay.
+
+**Customers** (`components/reservations/customers-page.tsx`): the guests with a booking at a location where the user may
+read bookings, last visit first, 50 per page with "Show more", searched by part of the name, email or phone. Each row shows
+the booking count there and the last visit; opening one lists their bookings (newest first, up to 200) with date, party,
+status and, with several locations, the location. Anonymised guests are left out. Read-only: erasure stays on the
+booking. API: `GET /reservations/guests?q=&offset=` and `GET /reservations/guests/:id` (`reservations.bookings.read`;
+a guest without a booking the caller may read answers 404, like an unknown id).
+
+**Walk-in per role.** Settings → Reservations lists `reservations.walkInHiddenRoles` as a tick list of the organization's
+roles (Owner included; the settings response carries `roles`). `GET /reservations/floor` answers `walkInAllowed: false`
+when the caller's role is ticked at that location, and Host then hides **+ Walk-in**, the table menu's **Seat walk-in**
+and the table panel's button. It hides buttons only: whoever holds `reservations.bookings.create` may still seat a
+walk-in through the api.
+
+- **`/host`** (tab "Host", feature `reservations`, `reservations.bookings.read`), built for a tablet at the door:
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────────────────┐

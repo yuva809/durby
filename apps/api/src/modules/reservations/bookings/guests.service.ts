@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AnonymiseGuestResponse } from '@durby/shared';
+import {
+  type AnonymiseGuestResponse,
+  RESERVATION_GUESTS_PAGE,
+  type ReservationGuestDetail,
+  type ReservationGuestsQuery,
+  type ReservationGuestsResponse,
+} from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../../platform/audit';
 import { Clock } from '../../../platform/auth';
 import { IdempotencyService } from '../../../platform/idempotency';
@@ -27,6 +33,72 @@ export class GuestsService {
     private readonly idempotency: IdempotencyService,
     private readonly clock: Clock,
   ) {}
+
+  /**
+   * The Customers tab (docs/modules/reservations.md → Customers): guests with a booking where the caller may read
+   * bookings, last visit first; anonymised ones are left out. Counts only those bookings.
+   */
+  async list(query: ReservationGuestsQuery): Promise<ReservationGuestsResponse> {
+    const bookings = await this.readableBookings();
+    const q = query.q || undefined;
+    const rows = await this.db.reservationGuest.findMany({
+      where: {
+        anonymisedAt: null,
+        reservations: { some: bookings },
+        ...(q && {
+          OR: [
+            { name: { contains: q, mode: 'insensitive' as const } },
+            { email: { contains: q, mode: 'insensitive' as const } },
+            { phone: { contains: q } },
+          ],
+        }),
+      },
+      orderBy: [
+        { lastVisitAt: { sort: 'desc', nulls: 'last' } },
+        { createdAt: 'desc' },
+        { id: 'asc' },
+      ],
+      skip: query.offset,
+      take: RESERVATION_GUESTS_PAGE + 1,
+      select: {
+        ...GUEST_FIELDS,
+        _count: { select: { reservations: { where: bookings } } },
+      },
+    });
+    return {
+      data: rows.slice(0, RESERVATION_GUESTS_PAGE).map(summary),
+      hasMore: rows.length > RESERVATION_GUESTS_PAGE,
+    };
+  }
+
+  /** One guest and their bookings where the caller may read them; 404 otherwise (like unknown ids). */
+  async detail(id: string): Promise<ReservationGuestDetail> {
+    const bookings = await this.readableBookings();
+    const guest = await this.db.reservationGuest.findFirst({
+      where: { id, anonymisedAt: null, reservations: { some: bookings } },
+      select: {
+        ...GUEST_FIELDS,
+        _count: { select: { reservations: { where: bookings } } },
+        reservations: {
+          where: bookings,
+          orderBy: [{ startsAt: 'desc' }, { id: 'asc' }],
+          take: 200,
+          select: { id: true, locationId: true, startsAt: true, partySize: true, status: true },
+        },
+      },
+    });
+    if (!guest) throw reservationErrors.guestNotFound();
+    return {
+      ...summary(guest),
+      history: guest.reservations.map((r) => ({ ...r, startsAt: r.startsAt.toISOString() })),
+    };
+  }
+
+  /** Bookings at the locations where the caller may read them. */
+  private async readableBookings(): Promise<{ locationId?: { in: string[] } }> {
+    const locations = await this.access.locationIdsFor('reservations.bookings.read');
+    return locations === 'all' ? {} : { locationId: { in: locations } };
+  }
 
   async anonymise(id: string): Promise<AnonymiseGuestResponse> {
     const { userId } = this.tenantContext.require();
@@ -98,4 +170,24 @@ export async function eraseGuest(
     where: { erasedAt: null, reservation: { guestId: id } },
     data: { name: null, phone: null, email: null, note: null, erasedAt: anonymisedAt },
   });
+}
+
+const GUEST_FIELDS = { id: true, name: true, email: true, phone: true, lastVisitAt: true } as const;
+
+function summary(guest: {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  lastVisitAt: Date | null;
+  _count: { reservations: number };
+}) {
+  return {
+    id: guest.id,
+    name: guest.name,
+    email: guest.email,
+    phone: guest.phone,
+    bookings: guest._count.reservations,
+    lastVisitAt: guest.lastVisitAt?.toISOString() ?? null,
+  };
 }

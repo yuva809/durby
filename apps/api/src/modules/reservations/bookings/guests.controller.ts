@@ -1,6 +1,21 @@
-import { Controller, Param, ParseUUIDPipe, Post, UseInterceptors } from '@nestjs/common';
-import type { AnonymiseGuestResponse } from '@durby/shared';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseInterceptors,
+} from '@nestjs/common';
+import {
+  type AnonymiseGuestResponse,
+  type ReservationGuestDetail,
+  type ReservationGuestsQuery,
+  type ReservationGuestsResponse,
+  reservationGuestsQuerySchema,
+} from '@durby/shared';
 import { RequireFeature } from '../../../platform/config/entitlements';
+import { ZodQuery } from '../../../platform/http';
 import { Idempotent } from '../../../platform/idempotency';
 import { RequirePermission } from '../../../platform/rbac';
 import { reservationErrors } from '../reservations-errors';
@@ -16,6 +31,23 @@ import { GuestsService } from './guests.service';
 @Controller('reservations/guests')
 export class GuestsController {
   constructor(private readonly guests: GuestsService) {}
+
+  @RequirePermission('reservations.bookings.read')
+  @Get()
+  list(
+    @Query(new ZodQuery(reservationGuestsQuerySchema)) query: ReservationGuestsQuery,
+  ): Promise<ReservationGuestsResponse> {
+    return this.guests.list(query);
+  }
+
+  @RequirePermission('reservations.bookings.read')
+  @Get(':id')
+  detail(
+    @Param('id', new ParseUUIDPipe({ exceptionFactory: reservationErrors.guestNotFound }))
+    id: string,
+  ): Promise<ReservationGuestDetail> {
+    return this.guests.detail(id);
+  }
 
   @RequirePermission('reservations.setup.delete')
   @Idempotent({ completion: 'transaction' })

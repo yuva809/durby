@@ -172,6 +172,9 @@ export class FloorService {
           timeZone,
           horizonMinutes: setting(resolved, 'reservations.floorHorizonMinutes'),
           slotIntervalMinutes: setting(resolved, 'reservations.slotIntervalMinutes'),
+          walkInAllowed: !setting(resolved, 'reservations.walkInHiddenRoles').includes(
+            (await this.access.current(tx)).roleId ?? '',
+          ),
           serviceWindows: windows.map((w) => ({
             start: new Date(w.start).toISOString(),
             end: new Date(w.end).toISOString(),
