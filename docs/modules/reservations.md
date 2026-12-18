@@ -960,7 +960,9 @@ as the system (`job.outbox`), with the till order on the status change (`source_
 
 - **Party order:** a till order belongs to a booking when it opened within ±`reservations.orderMatchWindowMinutes`
   (default 30) of the booking's start (before an early seat moved it). An older order is the previous party's, a
-  much later one a walk-in's.
+  much later one a walk-in's. For finishing, an order opened while the booking was seated (at or after `seated_at`)
+  is its party's too, however long after the start (2026-12-18: guests who sat down and ordered late kept the table
+  occupied after paying). The previous party's order opened before the seat, so it still never counts.
 - **`reservations.seatOnOrderOpened`:** the one `booked`/`arrived` booking holding that table whose start is within
   the window of `openedAt` is seated (an early party starts at `openedAt`, keeping its length), if its tables are
   free apart from its own order. None or several → nothing.

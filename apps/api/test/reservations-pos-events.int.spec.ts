@@ -347,6 +347,28 @@ describe('reservations: pos order events', () => {
       expect((await detail(r, b.id)).status).toBe('seated');
     });
 
+    it('finishes a seated booking whose order opened long after its start, and frees the table', async () => {
+      const r = await restaurant();
+      const b = await book(r, 5);
+      await post(r.owner, `/reservations/${b.id}/seat`).expect(201);
+      // The party sat down, then ordered 45 min later: outside the start's window, but while seated.
+      const order = await openOrder(r, r.t4);
+      await seed.as(r.org.id, (db) =>
+        db.posOrder.update({
+          where: { id: order },
+          data: { openedAt: new Date(Date.now() + 50 * 60_000) },
+        }),
+      );
+      await closeOrder(r, order);
+      await deliver(r.org.id, 'pos.order.closed');
+      expect((await detail(r, b.id)).status).toBe('finished');
+      const floor = (await get(r.owner, `/reservations/floor?locationId=${r.here}`).expect(200))
+        .body as { data: { id: string; occupied: boolean; current: unknown }[] };
+      const t4 = floor.data.find((t) => t.id === r.t4)!;
+      expect(t4.occupied).toBe(false);
+      expect(t4.current).toBeNull();
+    });
+
     it("lets a manual seat over the party's own order, not over a much later walk-in's", async () => {
       const r = await restaurant();
       const own = await book(r, 10);
