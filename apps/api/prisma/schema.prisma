@@ -1052,6 +1052,8 @@ model DiningTable {
   floorX                  Int                           @default(100) @map("floor_x")
   floorY                  Int                           @default(100) @map("floor_y")
   archivedAt              DateTime?                     @map("archived_at") @db.Timestamptz(6)
+  /// Since when the free table waits for Cleaned (pos.tableCleaning); null when clean or in use.
+  needsCleaningSince      DateTime?                     @map("needs_cleaning_since") @db.Timestamptz(6)
   createdAt               DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
   organization            Organization                  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)

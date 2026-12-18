@@ -274,6 +274,10 @@ export const AUDIT_ACTIONS = {
     entityType: 'dining_table',
     label: 'pos.audit.actions.diningTableUpdated',
   },
+  'pos.dining_table.cleaned': {
+    entityType: 'dining_table',
+    label: 'pos.audit.actions.diningTableCleaned',
+  },
   'pos.order.opened': { entityType: 'pos_order', label: 'pos.audit.actions.orderOpened' },
   'pos.order.closed': { entityType: 'pos_order', label: 'pos.audit.actions.orderClosed' },
   'pos.order.moved': { entityType: 'pos_order', label: 'pos.audit.actions.orderMoved' },
@@ -813,6 +817,8 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'floorX',
     'floorY',
     'archivedAt',
+    /** Waits for Cleaned (pos.dining_table.cleaned). */
+    'needsCleaning',
   ],
   pos_order: ['id', 'number', 'tableId', 'locationId', 'status', 'covers', 'closedAt'],
   /** Never line notes (free text). */

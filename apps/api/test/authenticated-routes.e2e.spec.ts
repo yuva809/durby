@@ -351,6 +351,7 @@ describe('route markers', () => {
       'POST /api/v1/pos/stations/kitchen/print-jobs/:id/reprint',
       'POST /api/v1/pos/stations/kitchen/tickets/:id/status',
       'POST /api/v1/pos/tables',
+      'POST /api/v1/pos/tables/:id/cleaned',
       'POST /api/v1/pos/tables/:id/menu-token',
       'POST /api/v1/pos/tables/:tableId/tickets',
       'POST /api/v1/reservations',

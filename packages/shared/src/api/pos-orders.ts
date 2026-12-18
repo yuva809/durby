@@ -159,6 +159,8 @@ export const orderSummarySchema = z.object({
   readyCount: z.int(),
   /** Gross still to bill: items not on a bill that is not cancelled (ADR 0036). */
   unbilled: z.string(),
+  /** Guest checks of bills not cancelled that are not paid yet: with nothing unbilled, the bill was asked for. */
+  unpaidChecks: z.int().default(0),
 });
 
 /** A guest check of a bill, as the order lists it (docs/modules/pos.md → Step 4). */
@@ -222,6 +224,8 @@ export const floorTableSchema = z.object({
   seatedAt: z.iso.datetime().nullable(),
   /** When the open order's newest ticket was sent (ADR 0069). Null when the table is free or has no ticket. */
   lastOrderAt: z.iso.datetime().nullable(),
+  /** Since when the free table waits for Cleaned (pos.tableCleaning); null when clean or in use. */
+  needsCleaningSince: z.iso.datetime().nullable().default(null),
 });
 
 export const floorResponseSchema = z.object({ data: z.array(floorTableSchema) });

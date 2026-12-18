@@ -172,6 +172,7 @@ export class OrdersService {
         area: true,
         shape: true,
         color: true,
+        needsCleaningSince: true,
       },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
     });
@@ -186,11 +187,14 @@ export class OrdersService {
     );
     return tables.map((table) => {
       const order = byTable.get(table.id) ?? null;
+      const { needsCleaningSince, ...rest } = table;
       return {
-        ...table,
+        ...rest,
         order,
         seatedAt: order?.openedAt ?? null,
         lastOrderAt: order ? (lastOrder.get(order.id) ?? null) : null,
+        // An open order wins: guests sit there (a move onto a table waiting for Cleaned).
+        needsCleaningSince: order ? null : (needsCleaningSince?.toISOString() ?? null),
       };
     });
   }
@@ -212,6 +216,7 @@ export class OrdersService {
         area: table.area,
         shape: table.shape,
         color: table.color,
+        needsCleaningSince: open ? null : (table.needsCleaningSince?.toISOString() ?? null),
       },
       order: open ? await this.load(asTenantDb(this.db), open.id) : null,
       processing: await this.processing(table.locationId),
@@ -295,6 +300,11 @@ export class OrdersService {
             select: ORDER_SELECT,
           });
           orderId = order.id;
+          // Guests at the table: it no longer waits for Cleaned (docs/modules/pos.md → Table states).
+          await tx.diningTable.updateMany({
+            where: { id: tableId, needsCleaningSince: { not: null } },
+            data: { needsCleaningSince: null },
+          });
           await this.audit.record(tx, {
             action: 'pos.order.opened',
             actor: auditActor.user(userId),
@@ -435,6 +445,10 @@ export class OrdersService {
           openedByUserId: userId,
         },
         select: ORDER_SELECT,
+      });
+      await tx.diningTable.updateMany({
+        where: { id: table.id, needsCleaningSince: { not: null } },
+        data: { needsCleaningSince: null },
       });
       await this.audit.record(tx, {
         action: 'pos.order.transferred',
@@ -681,6 +695,13 @@ export class OrdersService {
           before: orderSnapshot(before),
           after: orderSnapshot(after),
         });
+        // The guests left: the table waits for Cleaned where the location wants that (Table states).
+        if (await this.settings.get('pos.tableCleaning', { locationId: after.locationId }, tx)) {
+          await tx.diningTable.update({
+            where: { id: after.tableId },
+            data: { needsCleaningSince: new Date() },
+          });
+        }
         // The table is free: consumers (reservations) react through the outbox (ADR 0019 §7).
         await this.outbox.add(tx, {
           type: 'pos.order.closed',
@@ -727,6 +748,7 @@ export class OrdersService {
         shape: true,
         color: true,
         archivedAt: true,
+        needsCleaningSince: true,
       },
     });
     if (!table || !(await this.access.can('pos.orders.read', { locationId: table.locationId }))) {
@@ -1044,6 +1066,12 @@ export class OrdersService {
           unbilled,
           discounts,
         ),
+        bills
+          .filter(({ bill }) => bill.cancellation === null)
+          .reduce(
+            (n, { bill }) => n + bill.checks.filter((c) => c.receipts.length === 0).length,
+            0,
+          ),
       ),
       tickets: ticketList,
       totals,
@@ -1118,7 +1146,7 @@ export class OrdersService {
     const ids = orders.map((o) => o.id);
     const byTicket = await currentOrderByTicket(db, ids);
     const ticketIds = [...byTicket.keys()];
-    const [lines, tickets, billedItems] = await Promise.all([
+    const [lines, tickets, billedItems, unpaid] = await Promise.all([
       db.posOrderLine.findMany({
         where: { ticketId: { in: ticketIds } },
         select: {
@@ -1138,7 +1166,19 @@ export class OrdersService {
         where: { orderId: { in: ids }, bill: { cancellation: null } },
         select: { orderLineId: true, quantity: true },
       }),
+      // Checks of bills not cancelled without a sale receipt: asked for, not paid (Table states).
+      db.posGuestCheck.findMany({
+        where: {
+          bill: { cancellation: null, orders: { some: { orderId: { in: ids } } } },
+          receipts: { none: { kind: 'sale', cancelledBy: null } },
+        },
+        select: { bill: { select: { orders: { select: { orderId: true } } } } },
+      }),
     ]);
+    const unpaidChecks = new Map<string, number>();
+    for (const check of unpaid)
+      for (const { orderId } of check.bill.orders)
+        unpaidChecks.set(orderId, (unpaidChecks.get(orderId) ?? 0) + 1);
     const unbilled = unbilledOf(remainingOf(lines), billedByLine(billedItems));
     const discountsOf = new Map(
       await Promise.all(
@@ -1172,6 +1212,7 @@ export class OrdersService {
           unbilled,
           discountsOf.get(order.id) ?? new Map(),
         ),
+        unpaidChecks.get(order.id) ?? 0,
       );
     });
   }
@@ -1225,6 +1266,7 @@ function summaryOf(
   gross: string,
   ready: number,
   unbilled: string,
+  unpaidChecks = 0,
 ): OrderSummary {
   return {
     id: order.id,
@@ -1240,6 +1282,7 @@ function summaryOf(
     gross,
     readyCount: ready,
     unbilled,
+    unpaidChecks,
   };
 }
 

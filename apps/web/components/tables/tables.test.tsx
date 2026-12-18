@@ -76,6 +76,7 @@ const ORDER = {
   gross: '56.00',
   readyCount: 0,
   unbilled: '0.00',
+  unpaidChecks: 0,
 };
 
 function signedInAs(role: SystemRole) {

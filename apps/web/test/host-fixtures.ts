@@ -40,6 +40,7 @@ export function table(n: number, name: string, over: Partial<ReservationsFloorTa
     state: 'free',
     overrun: false,
     walkInOnly: false,
+    needsCleaning: false,
     minParty: 1,
     maxParty: null,
     current: null,

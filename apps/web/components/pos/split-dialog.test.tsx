@@ -44,6 +44,7 @@ const ORDER = {
   status: 'open',
   covers: 3,
   unbilled: '20.30',
+  unpaidChecks: 0,
   tickets: [
     {
       id: id(2),
@@ -105,6 +106,7 @@ function api(checks = 1) {
                 gross: '12.00',
                 readyCount: 0,
                 unbilled: '12.00',
+                unpaidChecks: 0,
               },
             },
           ],

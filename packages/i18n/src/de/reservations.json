@@ -266,6 +266,7 @@
   "reservations.host.servedBy": "Bedient von {name}",
   "reservations.host.overrun": "Überzogen",
   "reservations.host.walkInOnly": "Nur Laufkundschaft",
+  "reservations.host.needsCleaning": "Reinigen",
   "reservations.host.legend": "Frei · Bald reserviert · Jetzt fällig · Ankunft · Belegt",
   "reservations.host.state.occupied": "Belegt",
   "reservations.host.state.arriving": "Ankunft",

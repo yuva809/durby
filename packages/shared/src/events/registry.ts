@@ -11,6 +11,7 @@ import {
   posKitchenTicketCreatedV1,
   posKitchenTicketStatusChangedV1,
   posOrderClosedV1,
+  posDiningTableCleanedV1,
   posOrderOpenedV1,
   posOrderUpdatedV1,
   fiscalClosingUploadV1,
@@ -50,6 +51,7 @@ export const EVENTS = {
   'pos.order.opened': { current: 1, versions: { 1: posOrderOpenedV1 } },
   'pos.order.closed': { current: 1, versions: { 1: posOrderClosedV1 } },
   'pos.order.updated': { current: 1, versions: { 1: posOrderUpdatedV1 } },
+  'pos.dining_table.cleaned': { current: 1, versions: { 1: posDiningTableCleanedV1 } },
   'pos.kitchen_ticket.created': { current: 1, versions: { 1: posKitchenTicketCreatedV1 } },
   'pos.kitchen_ticket.status_changed': {
     current: 1,

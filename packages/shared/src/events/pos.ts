@@ -24,6 +24,12 @@ export const posOrderClosedV1 = z.strictObject({
   tableId: z.uuid(),
 });
 
+/** Staff tapped Cleaned on a table (docs/modules/pos.md → Table states): open floors reload. */
+export const posDiningTableCleanedV1 = z.strictObject({
+  tableId: z.uuid(),
+  locationId: z.uuid(),
+});
+
 /**
  * A send opened an order on a table (POST /pos/tables/:id/tickets when the table had none). First
  * consumer: reservations auto-seats the booking expected at that table (docs/modules/reservations.md

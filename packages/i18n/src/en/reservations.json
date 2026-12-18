@@ -266,6 +266,7 @@
   "reservations.host.servedBy": "Served by {name}",
   "reservations.host.overrun": "Overrun",
   "reservations.host.walkInOnly": "Walk-ins only",
+  "reservations.host.needsCleaning": "Needs cleaning",
   "reservations.host.legend": "Free · Reserved soon · Due now · Arriving · Occupied",
   "reservations.host.state.occupied": "Occupied",
   "reservations.host.state.arriving": "Arriving",

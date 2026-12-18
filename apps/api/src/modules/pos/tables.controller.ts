@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   createDiningTableRequestSchema,
   type CreateDiningTableRequest,
@@ -61,5 +72,16 @@ export class TablesController {
     @Param('id', new ParseUUIDPipe({ exceptionFactory: posErrors.tableNotFound })) id: string,
   ): Promise<DiningTable> {
     return this.tables.rotateMenuToken(id);
+  }
+
+  /** The table is clean again (docs/modules/pos.md → Table states); cleaning a clean table changes nothing. */
+  @RequirePermission('pos.orders.take')
+  @Idempotent()
+  @Post(':id/cleaned')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  cleaned(
+    @Param('id', new ParseUUIDPipe({ exceptionFactory: posErrors.tableNotFound })) id: string,
+  ): Promise<void> {
+    return this.tables.cleaned(id);
   }
 }

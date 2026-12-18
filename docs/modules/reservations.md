@@ -1088,6 +1088,9 @@ when the caller's role is ticked at that location, and Host then hides **+ Walk-
 and the table panel's button. It hides buttons only: whoever holds `reservations.bookings.create` may still seat a
 walk-in through the api.
 
+**Needs cleaning** (2026-12-18): a free table whose last guests left and nobody tapped Cleaned yet shows a badge on Host
+(`needsCleaning` on the floor, from pos' reader; docs/modules/pos.md → Table states). It stays bookable and seatable.
+
 - **`/host`** (tab "Host", feature `reservations`, `reservations.bookings.read`), built for a tablet at the door:
 
 ```

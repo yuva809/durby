@@ -62,6 +62,7 @@ const SUMMARY = {
   gross: '17.60',
   readyCount: 0,
   unbilled: '3.80',
+  unpaidChecks: 0,
 };
 const CHECK: GuestCheck = {
   id: id(30),

@@ -493,6 +493,27 @@ items" dialog that opens the new table afterwards.
 Errors: `pos.table_occupied`, `pos.order_not_same_location` (existing), `pos.line_billed` (existing),
 `pos.transfer_exceeds` (quantity over what is left).
 
+### Table states (2026-12-18)
+
+The Service floor (tiles, list and plan) shows each table as one of:
+
+| State              | When                                                                                   | Stored?                                       |
+| ------------------ | -------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Free               | no open order                                                                          | no                                            |
+| Open               | an open order (with minutes seated, last order, ready items)                           | no                                            |
+| **Bill**           | open order with items, nothing unbilled (`unbilled = 0.00`) and a guest check not paid | no (`unpaidChecks` on the order summary)      |
+| **Needs cleaning** | no open order and `dining_tables.needs_cleaning_since` is set                          | yes, one nullable column (state, not history) |
+
+- **Needs cleaning** starts when an order is closed (`POST /pos/orders/:id/close`) while `pos.tableCleaning` is on at
+  the location (default on; Settings → Service). A merge does not set it.
+- It ends with **Cleaned** on the table's page (`POST /pos/tables/:id/cleaned`, `pos.orders.take` at the table's
+  location, 204, a clean table stays as it is), or when an order is opened on the table (first send, or a transfer to
+  it). Cleaned writes the audit action `pos.dining_table.cleaned` and the event `pos.dining_table.cleaned` (v1:
+  `tableId`, `locationId`), which reloads open floors.
+- Host shows the table as free with a **Needs cleaning** badge (`needsCleaning` on `GET /reservations/floor`): it can
+  still be booked and seated.
+- Paid is not a state of its own: a closed table is Needs cleaning, or Free with cleaning switched off.
+
 ## Step 6: seat numbers (ADR 0070)
 
 An item sent to the kitchen may name a seat (1–20). The seat is stored on the line, copied to the void of that line

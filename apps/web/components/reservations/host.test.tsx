@@ -408,6 +408,23 @@ describe('today (live)', () => {
     expect(screen.queryByTestId('tile-walk-in')).toBeNull();
   });
 
+  it('marks a table that waits for Cleaned after the last guests', async () => {
+    api({
+      ...BASE,
+      'GET /api/v1/reservations/floor': () =>
+        Response.json({
+          ...FLOOR,
+          data: FLOOR.data.map((x) => (x.name === 'T2' ? { ...x, needsCleaning: true } : x)),
+        }),
+    });
+    render(<HostPage />);
+    await rowOf('Weber');
+    expect(within(tileOf('T2')).getByTestId('host-needs-cleaning').textContent).toBe(
+      'Needs cleaning',
+    );
+    expect(within(tileOf('T4')).queryByTestId('host-needs-cleaning')).toBeNull();
+  });
+
   it('seats the next booking from its table', async () => {
     const { writes } = api({
       ...BASE,

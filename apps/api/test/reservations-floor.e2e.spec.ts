@@ -230,6 +230,7 @@ describe('GET /reservations/floor', () => {
       'maxParty',
       'minParty',
       'name',
+      'needsCleaning',
       'next',
       'occupied',
       'occupiedSince',

@@ -408,6 +408,7 @@ function HostTable({
       ? [t('reservations.host.map.joined', { tables: joined.join(' + ') })]
       : []),
     ...(fitState === 'best' ? [t('reservations.host.map.best')] : []),
+    ...(table.needsCleaning ? [t('reservations.host.needsCleaning')] : []),
   ];
   const name = `${table.name}: ${facts.join(', ')}`;
 

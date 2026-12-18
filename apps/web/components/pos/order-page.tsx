@@ -35,6 +35,7 @@ import {
   Printer,
   ReceiptText,
   Search,
+  Sparkles,
   StickyNote,
   Users,
 } from 'lucide-react';
@@ -70,6 +71,7 @@ import {
   sendTicket,
   serveTicket,
   updateOrder,
+  markTableCleaned,
 } from '../../lib/pos/api';
 import {
   type BillLine,
@@ -810,6 +812,9 @@ function TableOrder({
               )}
               <WaitingOrders tableId={tableId} onEdit={editWaiting} />
               <Notice text={partial ? t('pos.offline.orderUnknown') : null} tone="info" />
+              {!order && table.needsCleaningSince && (
+                <NeedsCleaning tableId={tableId} canClean={access.canTake} onDone={reload} />
+              )}
               <OnTheTable
                 order={order}
                 bill={bill}
@@ -1514,6 +1519,53 @@ function CartRow({
         </button>
       )}
     </li>
+  );
+}
+
+/**
+ * The guests left and the table waits for Cleaned (docs/modules/pos.md → Table states). Taking an order clears it too.
+ */
+function NeedsCleaning({
+  tableId,
+  canClean,
+  onDone,
+}: {
+  tableId: string;
+  canClean: boolean;
+  onDone: () => void;
+}) {
+  const t = useT();
+  const { store } = useAuth();
+  const action = useActionKey();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Card className="flex flex-col gap-3 border-dashed p-4" data-testid="needs-cleaning">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-2 font-semibold">
+          <Sparkles aria-hidden className="size-4" />
+          {t('pos.floor.needsCleaning')}
+        </span>
+        {canClean && (
+          <Button
+            data-testid="table-cleaned"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void markTableCleaned(store, action, tableId).then((result) => {
+                setBusy(false);
+                if (result.ok) onDone();
+                else setError(t(errorLabel(result.code)));
+              });
+            }}
+          >
+            {t('pos.floor.cleaned')}
+          </Button>
+        )}
+      </div>
+      <Notice text={error} tone="error" />
+    </Card>
   );
 }
 

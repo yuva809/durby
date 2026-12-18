@@ -23,6 +23,13 @@ export class PosRealtimeHandler {
     return this.realtime.publish(payload.locationId, 'pos.floor', [payload.orderId]);
   }
 
+  /** A table waiting for Cleaned is clean again (Table states). */
+  @OnEvent('pos.dining_table.cleaned', { handler: 'pos.publishTableCleaned' })
+  tableCleaned(event: OutboxEvent): Promise<void> {
+    const payload = event.payload as EventPayload<'pos.dining_table.cleaned'>;
+    return this.realtime.publish(payload.locationId, 'pos.floor', [payload.tableId]);
+  }
+
   @OnEvent('pos.kitchen_ticket.created', { handler: 'pos.publishKitchenTicket' })
   kitchenTicket(event: OutboxEvent): Promise<void> {
     const payload = event.payload as EventPayload<'pos.kitchen_ticket.created'>;

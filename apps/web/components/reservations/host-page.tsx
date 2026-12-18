@@ -1027,7 +1027,10 @@ function FloorTile({
           </span>
         )}
       </span>
-      {(table.overrun || table.walkInOnly || table.next?.tableStillOccupied) && (
+      {(table.overrun ||
+        table.walkInOnly ||
+        table.needsCleaning ||
+        table.next?.tableStillOccupied) && (
         <span className="flex flex-wrap gap-1">
           {table.overrun && (
             <Badge className="border-destructive text-destructive" data-testid="tile-overrun">
@@ -1040,6 +1043,9 @@ function FloorTile({
             </Badge>
           )}
           {table.walkInOnly && <Badge>{t('reservations.host.walkInOnly')}</Badge>}
+          {table.needsCleaning && (
+            <Badge data-testid="host-needs-cleaning">{t('reservations.host.needsCleaning')}</Badge>
+          )}
         </span>
       )}
     </>

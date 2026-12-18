@@ -45,6 +45,8 @@ export const reservationsFloorTableSchema = z.object({
   state: z.enum(FLOOR_STATES),
   /** Live: a seated party is past its planned end, or a till order without a booking past its turn time. */
   overrun: z.boolean(),
+  /** The table waits for Cleaned after the last guests left (pos.tableCleaning; badge). */
+  needsCleaning: z.boolean().default(false),
   /** The table takes walk-ins only (badge). */
   walkInOnly: z.boolean(),
   /**

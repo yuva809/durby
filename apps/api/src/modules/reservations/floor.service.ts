@@ -152,6 +152,8 @@ export class FloorService {
               state,
               overrun,
               walkInOnly,
+              // Free but not cleaned yet after the last guests (pos.tableCleaning): a badge, still bookable.
+              needsCleaning: !occupied && table.needsCleaningSince !== null,
               // The covers range (host party fit): the rule's, or 1 to the seats without one.
               minParty: ruleOf.get(table.id)?.minParty ?? 1,
               maxParty: ruleOf.get(table.id)?.maxParty ?? null,

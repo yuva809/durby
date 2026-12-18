@@ -62,6 +62,7 @@ const table = (n: number, name: string) => ({
   state: 'free' as const,
   overrun: false,
   walkInOnly: false,
+  needsCleaning: false,
   minParty: 1,
   maxParty: null,
   current: null,

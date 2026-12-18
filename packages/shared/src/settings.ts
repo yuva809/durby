@@ -454,6 +454,15 @@ export const SETTINGS = {
     scopes: ALL_SCOPES,
     dataBound: false,
   }),
+  // A closed table shows "Needs cleaning" until someone taps Cleaned (docs/modules/pos.md → Table states).
+  'pos.tableCleaning': define({
+    label: 'platform.settings.posTableCleaning.name',
+    description: 'platform.settings.posTableCleaning.description',
+    schema: z.boolean(),
+    default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
   // Guests see the products' pictures on the table's QR menu (ADR 0049).
   'pos.menuShowPictures': define({
     label: 'platform.settings.posMenuShowPictures.name',

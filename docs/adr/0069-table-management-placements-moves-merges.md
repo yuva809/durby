@@ -66,3 +66,10 @@ reference the same links (ADR 0036). So an item cannot change order by rewriting
 - A move changes the order's table only. Its number stays the same, and numbers are never reused.
 - Merging two orders with billed lines is refused. A bill is first cancelled or left as it is.
 - Transfer creates two tickets per move, so the ticket log shows both sides of the move.
+
+## Amendment 2026-12-18: table states
+
+The floor derives Free, Open and Bill (all billed, a check unpaid) from orders and bills. Needs cleaning is the one
+stored state, `dining_tables.needs_cleaning_since`: set when an order closes while `pos.tableCleaning` is on, cleared by
+Cleaned or a new order. It is a current state, not history, so it is updated in place (no ledger). Details:
+docs/modules/pos.md → Table states.
