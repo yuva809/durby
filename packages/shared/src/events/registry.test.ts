@@ -28,6 +28,7 @@ describe('event registry', () => {
       'pos.order.opened',
       'pos.order.closed',
       'pos.order.updated',
+      'pos.dining_table.cleaned',
       'pos.kitchen_ticket.created',
       'pos.kitchen_ticket.status_changed',
       'reservations.reservation.created',

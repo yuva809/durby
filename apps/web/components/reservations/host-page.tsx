@@ -427,7 +427,7 @@ function HostScreen({
               <Button data-testid="host-new-booking" onClick={() => setDialog({ kind: 'booking' })}>
                 {t('reservations.host.newBooking')}
               </Button>
-              {ready.live && (
+              {ready.live && ready.walkInAllowed && (
                 <Button
                   variant="outline"
                   data-testid="host-new-walk-in"
@@ -539,7 +539,11 @@ function HostScreen({
                   bookings={dayList ?? []}
                   now={now}
                   canManage={canManage}
-                  onWalkIn={(tableId) => setDialog({ kind: 'walkIn', tableIds: [tableId] })}
+                  onWalkIn={
+                    f.walkInAllowed
+                      ? (tableId) => setDialog({ kind: 'walkIn', tableIds: [tableId] })
+                      : undefined
+                  }
                   onDone={done}
                 />
               )}
@@ -558,10 +562,14 @@ function HostScreen({
                   setOpenTable(null);
                   setDialog({ kind: 'tables', booking, mode });
                 }}
-                onWalkIn={(tableId) => {
-                  setOpenTable(null);
-                  setDialog({ kind: 'walkIn', tableIds: [tableId] });
-                }}
+                onWalkIn={
+                  f.walkInAllowed
+                    ? (tableId) => {
+                        setOpenTable(null);
+                        setDialog({ kind: 'walkIn', tableIds: [tableId] });
+                      }
+                    : undefined
+                }
                 onShowFit={(booking) => {
                   setOpenTable(null);
                   setFitFor(booking.id);
@@ -854,7 +862,8 @@ function Floor({
   bookings: Reservation[];
   now: number;
   canManage: boolean;
-  onWalkIn: (tableId: string) => void;
+  /** Left out when the caller's role doesn't see Walk-in (reservations.walkInHiddenRoles). */
+  onWalkIn?: (tableId: string) => void;
   onDone: (booking: Reservation) => void;
 }) {
   const t = useT();
@@ -915,18 +924,23 @@ function FloorTile({
   next: Reservation | undefined;
   now: number;
   canManage: boolean;
-  onWalkIn: (tableId: string) => void;
+  /** Left out when the caller's role doesn't see Walk-in (reservations.walkInHiddenRoles). */
+  onWalkIn?: (tableId: string) => void;
   onDone: (booking: Reservation) => void;
 }) {
   const t = useT();
   const { store } = useAuth();
   const action = useActionKey();
   const [failure, setFailure] = useState<ApiErrorCode | 'unknown' | null>(null);
-  const seatable = live && canManage && (table.state === 'free' || table.state === 'reserved_soon');
   const seatNext =
     next &&
     (next.status === 'booked' || next.status === 'arrived') &&
     actionsFor(next, now).includes('seat');
+  const seatable =
+    live &&
+    canManage &&
+    (table.state === 'free' || table.state === 'reserved_soon') &&
+    (onWalkIn !== undefined || Boolean(seatNext));
   const walkIn = walkInFacts(table, now, timeZone, t);
 
   const body = (
@@ -1013,7 +1027,10 @@ function FloorTile({
           </span>
         )}
       </span>
-      {(table.overrun || table.walkInOnly || table.next?.tableStillOccupied) && (
+      {(table.overrun ||
+        table.walkInOnly ||
+        table.needsCleaning ||
+        table.next?.tableStillOccupied) && (
         <span className="flex flex-wrap gap-1">
           {table.overrun && (
             <Badge className="border-destructive text-destructive" data-testid="tile-overrun">
@@ -1026,6 +1043,9 @@ function FloorTile({
             </Badge>
           )}
           {table.walkInOnly && <Badge>{t('reservations.host.walkInOnly')}</Badge>}
+          {table.needsCleaning && (
+            <Badge data-testid="host-needs-cleaning">{t('reservations.host.needsCleaning')}</Badge>
+          )}
         </span>
       )}
     </>
@@ -1053,9 +1073,11 @@ function FloorTile({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            <DropdownMenuItem onSelect={() => onWalkIn(table.id)} data-testid="tile-walk-in">
-              {t('reservations.host.seatWalkIn')}
-            </DropdownMenuItem>
+            {onWalkIn && (
+              <DropdownMenuItem onSelect={() => onWalkIn(table.id)} data-testid="tile-walk-in">
+                {t('reservations.host.seatWalkIn')}
+              </DropdownMenuItem>
+            )}
             {seatNext && (
               <DropdownMenuItem
                 data-testid="tile-seat-next"

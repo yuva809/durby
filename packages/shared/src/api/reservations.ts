@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MAX_PARTY_SIZE } from '../reservation-settings';
 import { SETTING_KEYS, type SettingKey, settingAllowsScope } from '../settings';
 import { weeklyHoursSchema } from '../time/opening-hours';
+import { roleRefSchema } from './rbac';
 import { resolvedSettingSchema } from './settings';
 import { isLocalDate } from '../time/zoned';
 import { TABLE_COLORS, TABLE_SHAPES } from './pos-tables';
@@ -44,6 +45,8 @@ export const reservationsFloorTableSchema = z.object({
   state: z.enum(FLOOR_STATES),
   /** Live: a seated party is past its planned end, or a till order without a booking past its turn time. */
   overrun: z.boolean(),
+  /** The table waits for Cleaned after the last guests left (pos.tableCleaning; badge). */
+  needsCleaning: z.boolean().default(false),
   /** The table takes walk-ins only (badge). */
   walkInOnly: z.boolean(),
   /**
@@ -104,6 +107,8 @@ export const reservationsFloorResponseSchema = z.object({
   horizonMinutes: z.int(),
   /** reservations.slotIntervalMinutes: the step of the host map's time slider. */
   slotIntervalMinutes: z.int(),
+  /** False when the caller's role is in reservations.walkInHiddenRoles there: Host hides its Walk-in buttons. */
+  walkInAllowed: z.boolean().default(true),
 });
 
 export type ReservationsFloorQuery = z.infer<typeof reservationsFloorQuerySchema>;
@@ -279,6 +284,8 @@ export const reservationSettingsResponseSchema = z.object({
   data: z.array(resolvedSettingSchema),
   /** The location's opening hours (read-only here), to explain service hours. */
   openingHours: weeklyHoursSchema,
+  /** The organization's roles, to pick from for reservations.walkInHiddenRoles. */
+  roles: z.array(roleRefSchema).default([]),
 });
 
 export type ReservationSettingsQuery = z.infer<typeof reservationSettingsQuerySchema>;
@@ -402,6 +409,46 @@ export const anonymiseGuestResponseSchema = z.object({
   anonymisedAt: z.iso.datetime(),
 });
 
+/** GET /reservations/guests (Customers tab): the guests with bookings where the caller may read them. */
+export const reservationGuestsQuerySchema = z
+  .object({
+    /** Part of the name, email or phone. */
+    q: z.string().trim().max(100).optional(),
+    offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  })
+  .strict();
+
+export const reservationGuestSummarySchema = z.object({
+  id: z.uuid(),
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  /** Their bookings at the locations the caller may read. */
+  bookings: z.int(),
+  lastVisitAt: z.iso.datetime().nullable(),
+});
+
+export const RESERVATION_GUESTS_PAGE = 50;
+
+export const reservationGuestsResponseSchema = z.object({
+  data: z.array(reservationGuestSummarySchema),
+  /** More after this page (ask again with offset + RESERVATION_GUESTS_PAGE). */
+  hasMore: z.boolean(),
+});
+
+/** GET /reservations/guests/:id: the guest and their bookings (newest first) where the caller may read them. */
+export const reservationGuestDetailSchema = reservationGuestSummarySchema.extend({
+  history: z.array(
+    z.object({
+      id: z.uuid(),
+      locationId: z.uuid(),
+      startsAt: z.iso.datetime(),
+      partySize: z.int(),
+      status: z.enum(RESERVATION_STATUSES),
+    }),
+  ),
+});
+
 export const reservationStatusChangeSchema = z.object({
   id: z.uuid(),
   fromStatus: z.enum(RESERVATION_STATUSES).nullable(),
@@ -519,3 +566,7 @@ export const RESERVATION_ERROR_CODES = [
 
 export type ReservationErrorCode = (typeof RESERVATION_ERROR_CODES)[number];
 export type AnonymiseGuestResponse = z.infer<typeof anonymiseGuestResponseSchema>;
+export type ReservationGuestsQuery = z.infer<typeof reservationGuestsQuerySchema>;
+export type ReservationGuestSummary = z.infer<typeof reservationGuestSummarySchema>;
+export type ReservationGuestsResponse = z.infer<typeof reservationGuestsResponseSchema>;
+export type ReservationGuestDetail = z.infer<typeof reservationGuestDetailSchema>;

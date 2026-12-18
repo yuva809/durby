@@ -16,7 +16,6 @@ import {
   type ProductCategory,
   billPrinterFor,
   receiptPrinters,
-  type Printer as LocationPrinter,
   printerSettingsOf,
   type SendTicketResponse,
   type SendTicketRequest,
@@ -35,6 +34,7 @@ import {
   Printer,
   ReceiptText,
   Search,
+  Sparkles,
   StickyNote,
   Users,
 } from 'lucide-react';
@@ -70,6 +70,7 @@ import {
   sendTicket,
   serveTicket,
   updateOrder,
+  markTableCleaned,
 } from '../../lib/pos/api';
 import {
   type BillLine,
@@ -91,7 +92,7 @@ import { createBill, loadCheck } from '../../lib/pos/bills';
 import { loadReceipt } from '../../lib/fiscal/api';
 import { loadTicketPrinting } from '../../lib/pos/ticket-printing';
 import { deviceBillPrinter, setDeviceBillPrinter } from '../../lib/print/device-printer';
-import { nativePrintMessage, printBillNatively } from '../../lib/print/native-bill';
+import { printBillNatively } from '../../lib/print/native-bill';
 import type { Api, Result } from '../../lib/api-call';
 import { useBrand } from '../theme-provider';
 import { useActionKey } from '../../lib/use-action-key';
@@ -111,6 +112,7 @@ import { MoneyProvider, useMoney } from './money';
 import { PrintWarnings } from './print-warnings';
 import { PrinterCommandRunner } from './printer-command-runner';
 import { CheckReceipt } from './check-receipt';
+import { type NativeBillJob, NativePrintStatus } from './native-print';
 import { FiscalReceipt } from './fiscal-receipt';
 import { AvailabilityDialog } from '../catalog/availability-dialog';
 import { CheckPayment } from './pay-check';
@@ -226,66 +228,6 @@ function printParts(title: string): void {
 }
 
 /**
- * A bill printed by our Android app (ADR 0032): one job id per tap, kept for Retry. `choose`: the location has
- * several receipt printers and this device has no default yet (ADR 0033).
- */
-type NativeBillJob = {
-  jobId: string;
-  outcome: NativePrintOutcome | null;
-  choose?: LocationPrinter[];
-};
-
-/**
- * What happened to the bill the app printed: printing, sent, or the failure with Retry (same job id, so a bill
- * that was sent never prints twice) and Print with Android (the print screen).
- */
-function NativePrintStatus({
-  job,
-  onRetry,
-  onPrintScreen,
-  onChoose,
-}: {
-  job: NativeBillJob | null;
-  onRetry: () => void;
-  onPrintScreen: () => void;
-  onChoose: (printerId: string) => void;
-}) {
-  const t = useT();
-  if (!job) return null;
-  if (job.choose) {
-    return (
-      <div className="flex flex-col gap-2" data-testid="native-print-choose">
-        <Notice text={t('pos.nativePrint.choosePrinter')} tone="info" />
-        <div className="flex flex-wrap gap-2">
-          {job.choose.map((p) => (
-            <Button key={p.id} variant="outline" onClick={() => onChoose(p.id)}>
-              {p.name}
-            </Button>
-          ))}
-        </div>
-      </div>
-    );
-  }
-  if (!job.outcome) return <Notice text={t('pos.nativePrint.printing')} tone="info" />;
-  const failed = job.outcome.state === 'failed';
-  return (
-    <div data-testid="native-print-status">
-      <Notice text={t(nativePrintMessage(job.outcome.code))} tone={failed ? 'error' : 'info'} />
-      {failed && (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={onRetry} data-testid="native-print-retry">
-            {t('pos.nativePrint.retry')}
-          </Button>
-          <Button variant="ghost" onClick={onPrintScreen}>
-            {t('pos.nativePrint.printWithAndroid')}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
  * The table and its order. Without a connection: the last answer, else what the floor knew of the table, with `partial`
  * when it has an order that can't be shown (ADR 0098).
  */
@@ -391,7 +333,9 @@ function TableOrder({
   /** `chosen`: the receipt printer picked just now, kept as this device's default for the location. */
   const printNatively = (jobId: string, chosen?: string) => {
     const printer = nativePrinter();
-    const bill = document.querySelector<HTMLElement>('#print-root [data-testid="printed-bill"]');
+    // The paid check's signed receipt prints the same way as the interim bill: never through Android's print screen.
+    const part = print?.kind === 'receipt' ? 'printed-receipt' : 'printed-bill';
+    const bill = document.querySelector<HTMLElement>(`#print-root [data-testid="${part}"]`);
     if (!printer || nativeBusy.current || !locationId) return;
     if (chosen) setDeviceBillPrinter(locationId, chosen);
     const target = billPrinterFor(printerList, chosen ?? deviceBillPrinter(locationId));
@@ -449,7 +393,8 @@ function TableOrder({
   useEffect(() => {
     if (!print) return;
     // Started after this effect: printing (or asking which printer) updates the page's state.
-    if (print.kind === 'bill' && nativePrinter()) void Promise.resolve().then(printNewBill);
+    if ((print.kind === 'bill' || print.kind === 'receipt') && nativePrinter())
+      void Promise.resolve().then(printNewBill);
     else if (print.kind === 'bill' && hasReceiptPrinter) void Promise.resolve().then(queueNewBill);
     else printParts(organizationName);
   }, [print, organizationName, hasReceiptPrinter]);
@@ -810,6 +755,9 @@ function TableOrder({
               )}
               <WaitingOrders tableId={tableId} onEdit={editWaiting} />
               <Notice text={partial ? t('pos.offline.orderUnknown') : null} tone="info" />
+              {!order && table.needsCleaningSince && (
+                <NeedsCleaning tableId={tableId} canClean={access.canTake} onDone={reload} />
+              )}
               <OnTheTable
                 order={order}
                 bill={bill}
@@ -1514,6 +1462,53 @@ function CartRow({
         </button>
       )}
     </li>
+  );
+}
+
+/**
+ * The guests left and the table waits for Cleaned (docs/modules/pos.md → Table states). Taking an order clears it too.
+ */
+function NeedsCleaning({
+  tableId,
+  canClean,
+  onDone,
+}: {
+  tableId: string;
+  canClean: boolean;
+  onDone: () => void;
+}) {
+  const t = useT();
+  const { store } = useAuth();
+  const action = useActionKey();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Card className="flex flex-col gap-3 border-dashed p-4" data-testid="needs-cleaning">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-2 font-semibold">
+          <Sparkles aria-hidden className="size-4" />
+          {t('pos.floor.needsCleaning')}
+        </span>
+        {canClean && (
+          <Button
+            data-testid="table-cleaned"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void markTableCleaned(store, action, tableId).then((result) => {
+                setBusy(false);
+                if (result.ok) onDone();
+                else setError(t(errorLabel(result.code)));
+              });
+            }}
+          >
+            {t('pos.floor.cleaned')}
+          </Button>
+        )}
+      </div>
+      <Notice text={error} tone="error" />
+    </Card>
   );
 }
 

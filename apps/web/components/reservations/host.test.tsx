@@ -393,6 +393,38 @@ describe('today (live)', () => {
     await waitFor(() => expect(writes[1]?.body).toMatchObject({ endsAt: T('19:30') }));
   });
 
+  it('hides every Walk-in button from a role the location set up without it', async () => {
+    api({
+      ...BASE,
+      'GET /api/v1/reservations/floor': () => Response.json({ ...FLOOR, walkInAllowed: false }),
+    });
+    render(<HostPage />);
+    await rowOf('Weber');
+    expect(screen.queryByTestId('host-new-walk-in')).toBeNull();
+    expect(screen.getByTestId('host-new-booking')).toBeTruthy();
+    // T2's menu still seats its next booking, but offers no walk-in.
+    await userEvent.click(within(tileOf('T2')).getByRole('button'));
+    expect(await screen.findByTestId('tile-seat-next')).toBeTruthy();
+    expect(screen.queryByTestId('tile-walk-in')).toBeNull();
+  });
+
+  it('marks a table that waits for Cleaned after the last guests', async () => {
+    api({
+      ...BASE,
+      'GET /api/v1/reservations/floor': () =>
+        Response.json({
+          ...FLOOR,
+          data: FLOOR.data.map((x) => (x.name === 'T2' ? { ...x, needsCleaning: true } : x)),
+        }),
+    });
+    render(<HostPage />);
+    await rowOf('Weber');
+    expect(within(tileOf('T2')).getByTestId('host-needs-cleaning').textContent).toBe(
+      'Needs cleaning',
+    );
+    expect(within(tileOf('T4')).queryByTestId('host-needs-cleaning')).toBeNull();
+  });
+
   it('seats the next booking from its table', async () => {
     const { writes } = api({
       ...BASE,

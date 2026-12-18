@@ -180,6 +180,13 @@ export const closeOrder = (
 ): Promise<Result<Order | null>> =>
   write(store, action, `/api/v1/pos/orders/${orderId}/close`, 'POST', undefined, orderSchema);
 
+/** The table is clean again (docs/modules/pos.md → Table states). */
+export const markTableCleaned = (
+  store: Api,
+  action: ActionKey,
+  tableId: string,
+): Promise<Result<null>> => write(store, action, `/api/v1/pos/tables/${tableId}/cleaned`, 'POST');
+
 /** Merges the order `orderId` into the open order `targetOrderId` at the same location (ADR 0069). */
 export const mergeOrder = (
   store: Api,

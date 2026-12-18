@@ -705,7 +705,7 @@ function LocationSettings({
         </p>
       </div>
       <Loaded resource={resource} reload={reload}>
-        {({ data, openingHours }) => (
+        {({ data, openingHours, roles }) => (
           <ul className="flex flex-col gap-3">
             {data.map((loaded) => {
               const setting = rows[loaded.key] ?? loaded;
@@ -717,6 +717,7 @@ function LocationSettings({
                     setting={setting}
                     control={control}
                     openingHours={openingHours}
+                    roles={roles}
                     writes={writes}
                     editable
                     onSaved={(next) =>

@@ -9,6 +9,7 @@ import type {
 } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { IdempotencyService } from '../../platform/idempotency';
+import { OutboxService } from '../../platform/outbox';
 import { AccessService } from '../../platform/rbac';
 import {
   TENANT_PRISMA,
@@ -52,7 +53,41 @@ export class TablesService {
     private readonly access: AccessService,
     private readonly audit: AuditService,
     private readonly idempotency: IdempotencyService,
+    private readonly outbox: OutboxService,
   ) {}
+
+  /**
+   * Staff tapped Cleaned (docs/modules/pos.md → Table states): the table stops waiting. Needs pos.orders.take at the
+   * table's location; a table the caller can't see answers 404. Audited and announced only when it changed.
+   */
+  async cleaned(id: string): Promise<void> {
+    const { userId } = this.tenantContext.require();
+    const found = await this.db.diningTable.findUnique({
+      where: { id },
+      select: { locationId: true },
+    });
+    if (!found || !(await this.access.can('pos.tables.read', { locationId: found.locationId }))) {
+      throw posErrors.tableNotFound();
+    }
+    await this.access.assert('pos.orders.take', { locationId: found.locationId });
+    await this.db.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<{ needs_cleaning_since: Date | null }[]>`
+        SELECT needs_cleaning_since FROM dining_tables WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!row?.needs_cleaning_since) return;
+      await tx.diningTable.update({ where: { id }, data: { needsCleaningSince: null } });
+      await this.audit.record(tx, {
+        action: 'pos.dining_table.cleaned',
+        actor: auditActor.user(userId),
+        entityId: id,
+        before: snapshot('dining_table', { id, needsCleaning: true }),
+        after: snapshot('dining_table', { id, needsCleaning: false }),
+      });
+      await this.outbox.add(tx, {
+        type: 'pos.dining_table.cleaned',
+        payload: { tableId: id, locationId: found.locationId },
+      });
+    });
+  }
 
   async list(query: ListDiningTablesQuery): Promise<DiningTable[]> {
     const scope = await this.access.locationIdsFor('pos.tables.read');

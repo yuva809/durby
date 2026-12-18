@@ -120,6 +120,7 @@ describe('PosFloorReader', () => {
         color: 'neutral',
         sortOrder: 1,
         archivedAt: null,
+        needsCleaningSince: null,
       },
       expect.objectContaining({ id: r.t2.id, name: 'T2', seats: 2, areaId: null, area: null }),
     ]);

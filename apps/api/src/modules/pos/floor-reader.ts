@@ -22,6 +22,8 @@ export interface FloorTable {
   color: TableColor;
   sortOrder: number;
   archivedAt: Date | null;
+  /** Waits for Cleaned since then (pos.tableCleaning); null when clean or in use. */
+  needsCleaningSince: Date | null;
 }
 
 /** An order as other modules see it: where and when, never its lines or totals. */
@@ -57,6 +59,7 @@ const TABLE_SELECT = {
   color: true,
   sortOrder: true,
   archivedAt: true,
+  needsCleaningSince: true,
 } as const;
 
 const FLOOR_ORDER = [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }] as const;
@@ -172,6 +175,7 @@ function toFloorTable(row: {
   color: TableColor;
   sortOrder: number;
   archivedAt: Date | null;
+  needsCleaningSince: Date | null;
 }): FloorTable {
   const { diningArea, ...table } = row;
   return { ...table, area: diningArea?.name ?? null };

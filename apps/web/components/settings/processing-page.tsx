@@ -26,6 +26,8 @@ const SWITCHES = [
   { station: 'pay', key: 'pos.payAtTable' },
   // Product pictures on the table's QR menu (ADR 0049).
   { station: 'pictures', key: 'pos.menuShowPictures' },
+  // A closed table waits for Cleaned (docs/modules/pos.md → Table states).
+  { station: 'cleaning', key: 'pos.tableCleaning' },
 ] as const satisfies readonly { station: string; key: SettingKey }[];
 type Station = (typeof SWITCHES)[number]['station'];
 
@@ -134,12 +136,14 @@ function ProcessingEditor({
     bar: useActionKey(),
     pay: useActionKey(),
     pictures: useActionKey(),
+    cleaning: useActionKey(),
   };
   const resets: Record<Station, ReturnType<typeof useActionKey>> = {
     kitchen: useActionKey(),
     bar: useActionKey(),
     pay: useActionKey(),
     pictures: useActionKey(),
+    cleaning: useActionKey(),
   };
   const canManage = session?.activePermissions.includes('platform.settings.manage') ?? false;
   const [busy, setBusy] = useState(false);

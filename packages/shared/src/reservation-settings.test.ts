@@ -102,10 +102,13 @@ describe('reservations settings', () => {
     for (const [key, def] of Object.entries(SETTINGS)) {
       if (!key.startsWith('reservations.')) continue;
       // Guests are the organization's (one guest across its locations), so their retention is too (Q8).
+      // Role ids are the organization's, and who sees Walk-in is decided per location.
       const scopes =
         key === 'reservations.guestRetentionMonths'
           ? ['partner', 'organization']
-          : ['partner', 'organization', 'brand', 'location'];
+          : key === 'reservations.walkInHiddenRoles'
+            ? ['location']
+            : ['partner', 'organization', 'brand', 'location'];
       expect(def.scopes, key).toEqual(scopes);
       expect(def.dataBound, key).toBe(false);
     }

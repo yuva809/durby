@@ -152,6 +152,7 @@ const ORDER = {
   gross: '13.80',
   readyCount: 0,
   unbilled: '13.80',
+  unpaidChecks: 0,
   tickets: [TICKET],
   totals: {
     itemCount: 2,

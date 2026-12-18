@@ -12,7 +12,7 @@ import {
   SettingsAdmin,
   SettingsService,
 } from '../../../platform/config/settings';
-import { AccessService } from '../../../platform/rbac';
+import { AccessService, MemberNames } from '../../../platform/rbac';
 import { asTenantDb, TENANT_PRISMA, type TenantPrismaClient } from '../../../platform/tenancy';
 import { readableLocation } from './table-rules.service';
 
@@ -30,6 +30,7 @@ export class LocationSettingsService {
     private readonly access: AccessService,
     private readonly settings: SettingsService,
     private readonly admin: SettingsAdmin,
+    private readonly names: MemberNames,
   ) {}
 
   async list(locationId: string): Promise<ReservationSettingsResponse> {
@@ -40,6 +41,7 @@ export class LocationSettingsService {
         toResponse(key, resolved.get(key) as ResolvedSettingValue),
       ),
       openingHours: resolved.get('openingHours')?.value as WeeklyHours,
+      roles: await this.names.roles(asTenantDb(this.db)),
     };
   }
 

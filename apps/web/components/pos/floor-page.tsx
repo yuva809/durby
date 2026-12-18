@@ -1,7 +1,16 @@
 'use client';
 
 import type { FloorPlanTable, LivePlan, LocationSummary } from '@durby/shared';
-import { BellRing, CalendarClock, ChevronRight, Clock, CloudOff, Users } from 'lucide-react';
+import {
+  BellRing,
+  CalendarClock,
+  ChevronRight,
+  Clock,
+  CloudOff,
+  ReceiptText,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
@@ -333,8 +342,34 @@ function LocationFloor({ locations }: { locations: LocationSummary[] }) {
 }
 
 /** Open or free; not known when the till was opened without a connection (ADR 0099). */
-const tableState = (table: TillTable) =>
-  table.unknown ? 'pos.offline.stateUnknown' : table.order ? 'pos.floor.open' : 'pos.floor.free';
+/** Everything is on a bill and a check is unpaid: the guests asked for the bill (Table states). */
+const billRequested = (table: TillTable) =>
+  table.order !== null &&
+  table.order.itemCount > 0 &&
+  table.order.unbilled === '0.00' &&
+  table.order.unpaidChecks > 0;
+
+/** Derived, never stored except the wait for Cleaned (docs/modules/pos.md → Table states). */
+const stateOf = (table: TillTable): 'unknown' | 'bill' | 'open' | 'cleaning' | 'free' =>
+  table.unknown
+    ? 'unknown'
+    : billRequested(table)
+      ? 'bill'
+      : table.order
+        ? 'open'
+        : table.needsCleaningSince
+          ? 'cleaning'
+          : 'free';
+
+const STATE_LABEL = {
+  unknown: 'pos.offline.stateUnknown',
+  bill: 'pos.floor.billRequested',
+  open: 'pos.floor.open',
+  cleaning: 'pos.floor.needsCleaning',
+  free: 'pos.floor.free',
+} as const;
+
+const tableState = (table: TillTable) => STATE_LABEL[stateOf(table)];
 
 const matchesFilter = (x: TillTable, filter: Filter) =>
   filter === 'all' || x.unknown || (filter === 'open' ? x.order !== null : x.order === null);
@@ -502,7 +537,7 @@ function AreaPlan({
             title={name}
             data-testid="floor-plan-table"
             data-name={table.name}
-            data-state={table.unknown ? 'unknown' : order ? 'open' : 'free'}
+            data-state={stateOf(table)}
             data-detail={detail}
             draggable={false}
             className={cn(
@@ -565,6 +600,24 @@ function AreaPlan({
                   {(full || !phone) && ready}
                 </span>
               )}
+              {(stateOf(table) === 'bill' || stateOf(table) === 'cleaning') && (
+                <span
+                  data-testid="floor-plan-state"
+                  data-state={stateOf(table)}
+                  className={cn(
+                    'absolute -bottom-2 -right-2 inline-flex items-center rounded-full p-0.5 shadow-sm',
+                    stateOf(table) === 'bill'
+                      ? 'bg-accent text-accent-foreground'
+                      : 'border border-border bg-card text-foreground',
+                  )}
+                >
+                  {stateOf(table) === 'bill' ? (
+                    <ReceiptText aria-hidden className="size-3.5" />
+                  ) : (
+                    <Sparkles aria-hidden className="size-3.5" />
+                  )}
+                </span>
+              )}
               {unsent > 0 && (
                 <span
                   data-testid="floor-plan-waiting"
@@ -610,17 +663,19 @@ function TableRow({ table, now, badge }: { table: TillTable; now: number; badge?
   const seated = order ? durationLabel(minutesSince(table.seatedAt ?? order.openedAt, now)) : null;
   const chip = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs';
   return (
-    <li
-      data-testid="floor-table"
-      data-name={table.name}
-      data-state={table.unknown ? 'unknown' : order ? 'open' : 'free'}
-    >
+    <li data-testid="floor-table" data-name={table.name} data-state={stateOf(table)}>
       <Link
         href={`/service/${table.id}`}
         onClick={stayWithin(`/service/${table.id}`)}
         className={cn(
           'flex min-h-16 items-center gap-3 border-l-4 py-2 pr-2 pl-3 text-foreground no-underline hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2',
-          order ? 'border-primary bg-primary/5' : 'border-transparent',
+          stateOf(table) === 'bill'
+            ? 'border-accent bg-accent/20'
+            : order
+              ? 'border-primary bg-primary/5'
+              : stateOf(table) === 'cleaning'
+                ? 'border-muted-foreground bg-muted'
+                : 'border-transparent',
         )}
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -678,7 +733,14 @@ function TableRow({ table, now, badge }: { table: TillTable; now: number; badge?
           </span>
         </span>
         {order ? (
-          <span className="text-lg font-semibold tabular-nums">{money(order.gross)}</span>
+          <span className="flex flex-col items-end">
+            <span className="text-lg font-semibold tabular-nums">{money(order.gross)}</span>
+            {billRequested(table) && (
+              <span className="text-xs font-semibold" data-testid="floor-bill">
+                {t('pos.floor.billRequested')}
+              </span>
+            )}
+          </span>
         ) : (
           <span className="text-sm text-muted-foreground">{t(tableState(table))}</span>
         )}
@@ -717,19 +779,19 @@ function TableTile({ table, now, badge }: { table: TillTable; now: number; badge
     </span>
   );
   return (
-    <li
-      data-testid="floor-table"
-      data-name={table.name}
-      data-state={table.unknown ? 'unknown' : order ? 'open' : 'free'}
-    >
+    <li data-testid="floor-table" data-name={table.name} data-state={stateOf(table)}>
       <Link
         href={`/service/${table.id}`}
         onClick={stayWithin(`/service/${table.id}`)}
         className={cn(
           'flex h-full min-h-32 flex-col justify-between gap-3 rounded-lg border p-4 text-foreground no-underline shadow-sm transition-colors hover:no-underline focus-visible:outline-2',
-          order
-            ? 'border-primary bg-primary/10 hover:bg-primary/15'
-            : 'border-border bg-card hover:bg-muted',
+          stateOf(table) === 'bill'
+            ? 'border-accent bg-accent/30 hover:bg-accent/40'
+            : order
+              ? 'border-primary bg-primary/10 hover:bg-primary/15'
+              : stateOf(table) === 'cleaning'
+                ? 'border-dashed border-muted-foreground bg-muted hover:bg-muted/80'
+                : 'border-border bg-card hover:bg-muted',
         )}
       >
         <span className="flex flex-wrap items-start justify-between gap-2">
@@ -740,8 +802,13 @@ function TableTile({ table, now, badge }: { table: TillTable; now: number; badge
           <span
             className={cn(
               'rounded-full px-2 py-0.5 text-xs font-medium',
-              order ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+              stateOf(table) === 'bill'
+                ? 'bg-accent text-accent-foreground'
+                : order
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground',
             )}
+            data-testid="floor-state"
           >
             {t(tableState(table))}
           </span>

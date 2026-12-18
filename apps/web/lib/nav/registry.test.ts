@@ -89,7 +89,6 @@ describe('visibleNav', () => {
       'checkout',
       'kitchen',
       'bar',
-      'host',
       'reservations',
       'tables',
       'reports',
@@ -194,8 +193,11 @@ describe('activeNavItem', () => {
     ['/service', 'service'],
     ['/service/x', 'service'],
     ['/tables', 'tables'],
-    ['/host', 'host'],
+    // One item for Host, Bookings and Customers, active on each of its tabs.
+    ['/host', 'reservations'],
     ['/reservations', 'reservations'],
+    ['/reservations/customers', 'reservations'],
+    ['/reservations/import', 'reservations'],
     ['/unknown', undefined],
   ])('%s → %s', (path, id) => {
     expect(activeNavItem(NAV_ITEMS, path)?.id).toBe(id);

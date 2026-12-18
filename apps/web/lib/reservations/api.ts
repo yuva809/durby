@@ -7,6 +7,10 @@ import {
   type ReservationCombination,
   reservationCombinationSchema,
   reservationCombinationsResponseSchema,
+  type ReservationGuestDetail,
+  reservationGuestDetailSchema,
+  type ReservationGuestsResponse,
+  reservationGuestsResponseSchema,
   type ReservationSettingsResponse,
   reservationSettingsResponseSchema,
   type ReservationTable,
@@ -138,3 +142,21 @@ export const loadBookingPage = (store: Api, locationId: string) =>
 
 export const saveBookingPage = (store: Api, action: ActionKey, body: PutBookingPageRequest) =>
   write(store, action, '/api/v1/reservations/booking-page', 'PUT', body, bookingPageSchema);
+
+/** The Customers tab (docs/modules/reservations.md → Customers). */
+export const loadGuests = (
+  store: Api,
+  q: string,
+  offset: number,
+): Promise<Result<ReservationGuestsResponse>> => {
+  const params = new URLSearchParams({ offset: String(offset) });
+  if (q.trim() !== '') params.set('q', q.trim());
+  return read(store, `/api/v1/reservations/guests?${params}`, reservationGuestsResponseSchema);
+};
+
+export const loadGuest = (store: Api, id: string): Promise<Result<ReservationGuestDetail>> =>
+  read(
+    store,
+    `/api/v1/reservations/guests/${encodeURIComponent(id)}`,
+    reservationGuestDetailSchema,
+  );

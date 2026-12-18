@@ -74,6 +74,9 @@ export interface SettingDefinition<S extends z.ZodType = z.ZodType> {
 
 const ALL_SCOPES = ['partner', 'organization', 'brand', 'location'] as const;
 
+/** Role ids of the organization (system or custom), e.g. the roles that don't see a button. */
+export const roleIdsSchema = z.array(z.uuid()).max(200);
+
 /** When the ordering device prints kitchen and bar tickets itself (ADR 0104). */
 export const TICKETS_FROM_ORDERING_DEVICE = ['offline', 'always'] as const;
 export type TicketsFromOrderingDevice = (typeof TICKETS_FROM_ORDERING_DEVICE)[number];
@@ -314,6 +317,16 @@ export const SETTINGS = {
     scopes: ['partner', 'organization'],
     dataBound: false,
   }),
+  // Roles that don't see Host's Walk-in buttons at the location (docs/modules/reservations.md → Web). Hides the
+  // buttons only: who may create bookings still may seat a walk-in through the api.
+  'reservations.walkInHiddenRoles': define({
+    label: 'platform.settings.reservationsWalkInHiddenRoles.name',
+    description: 'platform.settings.reservationsWalkInHiddenRoles.description',
+    schema: roleIdsSchema,
+    default: [],
+    scopes: ['location'],
+    dataBound: false,
+  }),
   'reservations.holdMinutes': define({
     label: 'platform.settings.reservationsHoldMinutes.name',
     description: 'platform.settings.reservationsHoldMinutes.description',
@@ -436,6 +449,15 @@ export const SETTINGS = {
   'pos.payAtTable': define({
     label: 'platform.settings.posPayAtTable.name',
     description: 'platform.settings.posPayAtTable.description',
+    schema: z.boolean(),
+    default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // A closed table shows "Needs cleaning" until someone taps Cleaned (docs/modules/pos.md → Table states).
+  'pos.tableCleaning': define({
+    label: 'platform.settings.posTableCleaning.name',
+    description: 'platform.settings.posTableCleaning.description',
     schema: z.boolean(),
     default: true,
     scopes: ALL_SCOPES,

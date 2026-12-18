@@ -1,7 +1,6 @@
 import type { LabelKey } from '@durby/i18n';
 import type { FeatureKey, PermissionKey } from '@durby/shared';
 import {
-  CalendarClock,
   CalendarDays,
   ChefHat,
   ClipboardList,
@@ -21,6 +20,7 @@ import {
 } from 'lucide-react';
 import { INVENTORY_PAGES } from './inventory-pages';
 import { REPORT_TABS } from './report-tabs';
+import { RESERVATION_TABS } from './reservation-tabs';
 import { SETTINGS_TABS } from './settings-tabs';
 
 /** `operations`, `administration` and `tools`: the groups of the operations layout (ADR 0044). */
@@ -146,24 +146,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     permission: 'pos.bar.use',
   },
   {
-    // The door: bookings, walk-ins and the floor (docs/modules/reservations.md → Web).
-    id: 'host',
-    href: '/host',
-    label: 'reservations.nav.host',
-    icon: CalendarClock,
-    group: 'modules',
-    feature: 'reservations',
-    permission: 'reservations.bookings.read',
-  },
-  {
-    // Bookings over a few days: search, edit, cancel (docs/modules/reservations.md → Web, R1.9).
+    // Host · Bookings · Customers as tabs of one item (lib/nav/reservation-tabs.ts); opens on Host, the door.
     id: 'reservations',
-    href: '/reservations',
+    href: '/host',
     label: 'reservations.nav.reservations',
     icon: CalendarDays,
     group: 'modules',
     feature: 'reservations',
     permission: 'reservations.bookings.read',
+    children: RESERVATION_TABS,
   },
   {
     id: 'tables',
@@ -244,14 +235,18 @@ export function visibleNav(items: readonly NavItem[], access: NavAccess): NavIte
  * match wins, so `/pos/tables` is Tables, not POS.
  */
 export function activeNavItem(items: readonly NavItem[], pathname: string): NavItem | undefined {
+  const matches = (href: string) =>
+    href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+  // An item whose tabs live under other paths (Reservations: /host, /reservations) is active on each of them.
+  const length = (item: NavItem) =>
+    Math.max(
+      matches(item.href) ? item.href.length : -1,
+      ...(item.children ?? []).map((c) => (matches(c.href) ? c.href.length : -1)),
+    );
   return items
-    .filter((item) =>
-      item.href === '/'
-        ? pathname === '/'
-        : pathname === item.href || pathname.startsWith(`${item.href}/`),
-    )
+    .filter((item) => length(item) >= 0)
     .reduce<NavItem | undefined>(
-      (best, item) => (best && best.href.length >= item.href.length ? best : item),
+      (best, item) => (best && length(best) >= length(item) ? best : item),
       undefined,
     );
 }

@@ -201,4 +201,108 @@ describe('reservations: guest anonymise', () => {
     );
     expect(still).toMatchObject({ name: 'Ada Lovelace', anonymisedAt: null });
   });
+
+  describe('Customers tab (GET /reservations/guests)', () => {
+    it('lists guests with their booking count where the caller may read, and searches', async () => {
+      const r = await restaurant();
+      await book(r.owner, r.here, at('12:00'));
+      await book(r.owner, r.here, at('19:00'));
+      await book(r.owner, r.there, at('12:00'), {
+        guest: { name: 'Grace Hopper', phone: '030 7654321', email: 'grace@example.test' },
+      });
+
+      const all = (await get(r.owner, '/reservations/guests').expect(200)).body as {
+        data: { name: string; bookings: number }[];
+        hasMore: boolean;
+      };
+      expect(all.hasMore).toBe(false);
+      expect(all.data.map((g) => [g.name, g.bookings]).sort()).toEqual([
+        ['Ada Lovelace', 2],
+        ['Grace Hopper', 1],
+      ]);
+
+      const found = (await get(r.owner, '/reservations/guests?q=GRACE').expect(200)).body as {
+        data: { name: string }[];
+      };
+      expect(found.data.map((g) => g.name)).toEqual(['Grace Hopper']);
+
+      // A host of the first location only: Grace booked elsewhere and isn't theirs to see.
+      const host = await memberToken(r.org, 'host', [r.here]);
+      const theirs = (await get(host, '/reservations/guests').expect(200)).body as {
+        data: { id: string; name: string }[];
+      };
+      expect(theirs.data.map((g) => g.name)).toEqual(['Ada Lovelace']);
+      const grace = all.data.find((g) => g.name === 'Grace Hopper') as unknown as { id: string };
+      await get(host, `/reservations/guests/${grace.id}`).expect(404);
+    });
+
+    it('shows one guest with their bookings, newest first, and hides anonymised guests', async () => {
+      const r = await restaurant();
+      const first = await book(r.owner, r.here, at('12:00'));
+      await book(r.owner, r.here, at('19:00'));
+      const detail = (await get(r.owner, `/reservations/guests/${first.guest.id}`).expect(200))
+        .body as { bookings: number; history: { startsAt: string; partySize: number }[] };
+      expect(detail.bookings).toBe(2);
+      expect(detail.history.map((h) => h.startsAt)).toEqual([
+        new Date(at('19:00')).toISOString(),
+        new Date(at('12:00')).toISOString(),
+      ]);
+
+      await anonymise(r.owner, first.guest.id).expect(201);
+      const after = (await get(r.owner, '/reservations/guests').expect(200)).body as {
+        data: unknown[];
+      };
+      expect(after.data).toEqual([]);
+      await get(r.owner, `/reservations/guests/${first.guest.id}`).expect(404);
+    });
+
+    it("never shows another organization's guests", async () => {
+      const a = await restaurant();
+      const b = await restaurant();
+      const ada = await book(a.owner, a.here, at('12:00'));
+      const list = (await get(b.owner, '/reservations/guests').expect(200)).body as {
+        data: unknown[];
+      };
+      expect(list.data).toEqual([]);
+      await get(b.owner, `/reservations/guests/${ada.guest.id}`).expect(404);
+    });
+
+    it('needs reservations.bookings.read', async () => {
+      const r = await restaurant();
+      const cashier = await memberToken(r.org, 'cashier');
+      await get(cashier, '/reservations/guests').expect(403);
+    });
+  });
+
+  describe('Walk-in hidden per role (reservations.walkInHiddenRoles)', () => {
+    it("tells Host to hide Walk-in from the location's chosen roles, Owner included", async () => {
+      const r = await restaurant();
+      const host = await memberToken(r.org, 'host');
+      const floor = async (token: string, locationId = r.here) =>
+        (
+          (await get(token, `/reservations/floor?locationId=${locationId}`).expect(200)).body as {
+            walkInAllowed: boolean;
+          }
+        ).walkInAllowed;
+      expect(await floor(r.owner)).toBe(true);
+      expect(await floor(host)).toBe(true);
+
+      const settings = (
+        await get(r.owner, `/reservations/settings?locationId=${r.here}`).expect(200)
+      ).body as { roles: { id: string; systemKey: string | null }[] };
+      expect(settings.roles.map((x) => x.systemKey)).toContain('owner');
+      expect(settings.roles.map((x) => x.id)).toContain(r.org.roles.host);
+
+      await request(server)
+        .put(`/api/v1/reservations/settings/reservations.walkInHiddenRoles?locationId=${r.here}`)
+        .set('Idempotency-Key', uuidv7())
+        .auth(r.owner, { type: 'bearer' })
+        .send({ value: [r.org.roles.owner] })
+        .expect(200);
+      expect(await floor(r.owner)).toBe(false);
+      expect(await floor(host)).toBe(true);
+      // Per location: the other one still shows it.
+      expect(await floor(r.owner, r.there)).toBe(true);
+    });
+  });
 });

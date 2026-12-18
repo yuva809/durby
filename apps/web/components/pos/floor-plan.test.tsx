@@ -33,6 +33,7 @@ const order = (tableId: string, readyCount = 0) => ({
   gross: '13.80',
   readyCount,
   unbilled: '13.80',
+  unpaidChecks: 0,
 });
 const floorTable = (n: number, name: string, area: string | null, extra: object = {}) => ({
   id: id(10 + n),

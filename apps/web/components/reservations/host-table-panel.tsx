@@ -45,7 +45,8 @@ export function HostTablePanel({
   onClose: () => void;
   onDone: (booking: Reservation) => void;
   onChangeTables: (booking: Reservation, mode: 'move' | 'seat') => void;
-  onWalkIn: (tableId: string) => void;
+  /** Left out when the caller's role doesn't see Walk-in (reservations.walkInHiddenRoles). */
+  onWalkIn?: (tableId: string) => void;
   onShowFit: (booking: Reservation) => void;
 }) {
   const t = useT();
@@ -106,7 +107,8 @@ function PanelBody({
   canManage: boolean;
   onDone: (booking: Reservation) => void;
   onChangeTables: (booking: Reservation, mode: 'move' | 'seat') => void;
-  onWalkIn: (tableId: string) => void;
+  /** Left out when the caller's role doesn't see Walk-in (reservations.walkInHiddenRoles). */
+  onWalkIn?: (tableId: string) => void;
   onShowFit: (booking: Reservation) => void;
 }) {
   const t = useT();
@@ -226,7 +228,7 @@ function PanelBody({
         <p className="text-sm text-muted-foreground">{t('reservations.host.map.noBooking')}</p>
       )}
 
-      {seatable && (
+      {seatable && onWalkIn && (
         <Button variant="outline" data-testid="panel-walk-in" onClick={() => onWalkIn(table.id)}>
           {t('reservations.host.seatWalkIn')}
         </Button>

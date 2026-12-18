@@ -114,11 +114,21 @@ export class PosEventsHandler {
     if (current.status !== 'seated') return;
     if (await changedSince(tx, id, event.id)) return;
 
-    // The previous party's late close never finishes this booking: the order must be its own.
+    // The previous party's late close never finishes this booking: the order must be its own. Its own is one opened
+    // near its start (the till seated it), or one opened while it sat at the table (they ordered long after the start).
     const order = await this.pos.order(payload.orderId, tx);
     if (!order) return;
     const window = await this.windowAt(payload.locationId, tx);
-    if (!isPartyOrder(order.openedAt, await startBeforeSeating(tx, current), window)) return;
+    const { seatedAt } = await tx.reservation.findUniqueOrThrow({
+      where: { id },
+      select: { seatedAt: true },
+    });
+    const orderedWhileSeated = seatedAt !== null && order.openedAt >= seatedAt;
+    if (
+      !orderedWhileSeated &&
+      !isPartyOrder(order.openedAt, await startBeforeSeating(tx, current), window)
+    )
+      return;
     // Separate bills: the last of the booking's orders to close finishes it.
     const tableIds = current.tables.map((t) => t.tableId);
     const open = await this.pos.openOrders(payload.locationId, tx);

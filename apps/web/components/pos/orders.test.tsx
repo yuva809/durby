@@ -136,6 +136,7 @@ const ORDER: Order = {
   bills: [],
   discounts: [],
   unbilled: '13.80',
+  unpaidChecks: 0,
 };
 
 function signedInAs(role: SystemRole, without: string[] = []) {
@@ -406,6 +407,46 @@ describe('FloorPage ready', () => {
     expect(within(free!).queryByTestId('floor-seated')).toBeNull();
     expect(within(free!).queryByTestId('floor-last-order')).toBeNull();
   });
+
+  it('shows tables whose bill was asked for and tables that need cleaning (Table states)', async () => {
+    signedInAs('waiter');
+    api({
+      ...SETTINGS,
+      'GET /api/v1/locations': () => Response.json({ data: [LOCATION] }),
+      'GET /api/v1/pos/floor': () =>
+        Response.json({
+          data: [
+            {
+              ...TABLE,
+              seatedAt: null,
+              lastOrderAt: null,
+              order: {
+                ...ORDER,
+                unbilled: '0.00',
+                unpaidChecks: 1,
+                tickets: undefined,
+                totals: undefined,
+              },
+            },
+            {
+              ...TABLE,
+              id: id(5),
+              name: 'T2',
+              seatedAt: null,
+              lastOrderAt: null,
+              order: null,
+              needsCleaningSince: new Date().toISOString(),
+            },
+            { ...TABLE, id: id(6), name: 'T3', seatedAt: null, lastOrderAt: null, order: null },
+          ],
+        }),
+    });
+    render(<FloorPage />);
+    const tiles = await screen.findAllByTestId('floor-table');
+    expect(tiles.map((x) => x.dataset.state)).toEqual(['bill', 'cleaning', 'free']);
+    expect(within(tiles[0]!).getByTestId('floor-state').textContent).toBe('Bill');
+    expect(within(tiles[1]!).getByTestId('floor-state').textContent).toBe('Needs cleaning');
+  });
 });
 
 describe('OrderPage (till)', () => {
@@ -413,6 +454,32 @@ describe('OrderPage (till)', () => {
     (await screen.findAllByTestId('menu-product')).find((b) => b.dataset.name === name)!;
   const cartLine = (name: string) =>
     screen.getAllByTestId('cart-line').find((l) => l.dataset.name === name)!;
+
+  it('marks a table that needs cleaning as Cleaned (Table states)', async () => {
+    signedInAs('waiter');
+    let dirty = true;
+    const writes = api({
+      ...SETTINGS,
+      ...menu,
+      [`GET /api/v1/pos/tables/${TABLE.id}/order`]: () =>
+        Response.json({
+          table: { ...TABLE, needsCleaningSince: dirty ? '2026-10-27T12:00:00.000Z' : null },
+          order: null,
+          processing: ON,
+          payAtTable: true,
+        }),
+      [`POST /api/v1/pos/tables/${TABLE.id}/cleaned`]: () => {
+        dirty = false;
+        return new Response(null, { status: 204 });
+      },
+    });
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('table-cleaned'));
+    await waitFor(() => expect(screen.queryByTestId('needs-cleaning')).toBeNull());
+    expect(writes).toEqual([
+      { method: 'POST', path: `/api/v1/pos/tables/${TABLE.id}/cleaned`, body: undefined },
+    ]);
+  });
 
   it('on a phone: the order opens over the menu, and a failed send says so beside Send', async () => {
     onPhone();
@@ -1034,6 +1101,7 @@ describe('OrderPage (till)', () => {
     const billed: Order = {
       ...ORDER,
       unbilled: '0.00',
+      unpaidChecks: 0,
       bills: [
         {
           id: id(71),
@@ -1063,6 +1131,7 @@ describe('OrderPage (till)', () => {
     const bill = (receiptId?: string): Order => ({
       ...ORDER,
       unbilled: '0.00',
+      unpaidChecks: 0,
       bills: [
         {
           id: id(71),
@@ -1129,6 +1198,7 @@ describe('OrderPage (till)', () => {
     const billed: Order = {
       ...ORDER,
       unbilled: '0.00',
+      unpaidChecks: 0,
       bills: [
         {
           id: id(71),
@@ -1220,6 +1290,7 @@ describe('OrderPage (till)', () => {
     const billed: Order = {
       ...ORDER,
       unbilled: '0.00',
+      unpaidChecks: 0,
       bills: [
         {
           id: id(71),
@@ -1433,6 +1504,7 @@ describe('OrderPage (till)', () => {
   const BILLED: Order = {
     ...ORDER,
     unbilled: '0.00',
+    unpaidChecks: 0,
     bills: [
       {
         id: id(71),
@@ -1634,6 +1706,7 @@ describe('with reservations', () => {
     state: 'free',
     overrun: false,
     walkInOnly: false,
+    needsCleaning: false,
     minParty: 1,
     maxParty: null,
     current: null,

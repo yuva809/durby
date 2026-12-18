@@ -3,6 +3,7 @@
 import {
   DEFAULT_OPENING_HOURS,
   type ResolvedSetting,
+  type RoleRef,
   type SettingKey,
   type TurnTimes,
   type WeeklyHours,
@@ -15,6 +16,7 @@ import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
 import type { Result } from '../../lib/api-call';
 import { errorLabel } from '../../lib/auth/errors';
+import { roleName } from '../../lib/rbac/roles';
 import type { ActionKey } from '../../lib/idempotency';
 import { deleteSetting, loadSettings, putSetting } from '../../lib/settings/api';
 import {
@@ -202,6 +204,7 @@ export function SettingRow({
   editable,
   onSaved,
   below,
+  roles = [],
 }: {
   setting: ResolvedSetting;
   control: SettingControl;
@@ -210,6 +213,8 @@ export function SettingRow({
   editable: boolean;
   onSaved: (setting: ResolvedSetting) => void;
   below?: (draft: unknown) => ReactNode;
+  /** The organization's roles, for a `roles` control. */
+  roles?: readonly RoleRef[];
 }) {
   const t = useT();
   const id = useId();
@@ -300,6 +305,31 @@ export function SettingRow({
               {draft === true ? t('platform.settingsPage.on') : t('platform.settingsPage.off')}
             </span>
           </div>
+        ) : control.kind === 'roles' ? (
+          <ul className="flex flex-col gap-1" data-testid="setting-roles">
+            {roles.map((role) => {
+              const ids = draft as string[];
+              const checked = ids.includes(role.id);
+              return (
+                <li key={role.id} className="flex min-h-11 items-center gap-3">
+                  <Checkbox
+                    id={`${id}-role-${role.id}`}
+                    data-testid="setting-role"
+                    data-role={role.systemKey ?? role.name ?? role.id}
+                    checked={checked}
+                    disabled={!canEdit}
+                    aria-describedby={`${id}-description`}
+                    onCheckedChange={(next) =>
+                      setDraft(next === true ? [...ids, role.id] : ids.filter((x) => x !== role.id))
+                    }
+                  />
+                  <Label htmlFor={`${id}-role-${role.id}`} className="cursor-pointer text-sm">
+                    {roleName(role, t)}
+                  </Label>
+                </li>
+              );
+            })}
+          </ul>
         ) : control.kind === 'weeklyHours' ? (
           <WeeklyHoursEditor
             value={draft as WeeklyHours}
