@@ -367,6 +367,14 @@ export class CatalogService {
     return row ? { ...row, data: Buffer.from(row.data) } : null;
   }
 
+  /** Which products on the menu have a picture, and since when; no bytes (the public QR menu, ADR 0049). */
+  async menuImages(): Promise<{ productId: string; updatedAt: Date }[]> {
+    return this.db.productImage.findMany({
+      where: { product: { archivedAt: null, category: { archivedAt: null } } },
+      select: { productId: true, updatedAt: true },
+    });
+  }
+
   /** Products by id, archived ones too, for other modules (inventory recipes, ADR 0028). */
   async productsByIds(ids: readonly string[]): Promise<Product[]> {
     if (ids.length === 0) return [];

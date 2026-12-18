@@ -163,10 +163,11 @@ describe('tips (ADR 0093)', () => {
       '/api/v1/fiscal/checkout': { ...RECEIPT, kind: 'sale', refunds: null, tip: '2.40' },
     });
     render(<PayCheck check={CHECK} onPrint={vi.fn()} />);
+    await userEvent.click(screen.getByTestId('pay-method-cash'));
     const tip = screen.getByTestId('pay-tip');
     await userEvent.clear(tip);
     await userEvent.type(tip, '2.40');
-    expect(screen.getByTestId<HTMLInputElement>('pay-cash').value).toBe('20.00');
+    expect(screen.getByTestId<HTMLInputElement>('pay-amount').value).toBe('20.00');
     expect(screen.getByTestId('pay-submit').textContent).toContain('20.00');
     await userEvent.click(screen.getByTestId('pay-submit'));
     expect(writes[0]!.body).toEqual({

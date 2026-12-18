@@ -24,6 +24,8 @@ const SWITCHES = [
   { station: 'bar', key: 'pos.barProcessing' },
   // Pay at the table (ADR 0090): Pay on the order screen, not only at Checkout.
   { station: 'pay', key: 'pos.payAtTable' },
+  // Product pictures on the table's QR menu (ADR 0049).
+  { station: 'pictures', key: 'pos.menuShowPictures' },
 ] as const satisfies readonly { station: string; key: SettingKey }[];
 type Station = (typeof SWITCHES)[number]['station'];
 
@@ -131,11 +133,13 @@ function ProcessingEditor({
     kitchen: useActionKey(),
     bar: useActionKey(),
     pay: useActionKey(),
+    pictures: useActionKey(),
   };
   const resets: Record<Station, ReturnType<typeof useActionKey>> = {
     kitchen: useActionKey(),
     bar: useActionKey(),
     pay: useActionKey(),
+    pictures: useActionKey(),
   };
   const canManage = session?.activePermissions.includes('platform.settings.manage') ?? false;
   const [busy, setBusy] = useState(false);

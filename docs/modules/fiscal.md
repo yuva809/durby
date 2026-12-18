@@ -61,6 +61,9 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
   takes back only the rest. Printed "ERSTATTUNG zu Beleg …".
 - **Tips**: checkout `tip`; payments = total + tip; signed as a `NULL` VAT line; DSFinV-K `TrinkgeldAN`; Z-Bon "Tips".
   Who got which tips: [reports → Tips](reports.md) (ADR 0108), through `TipReader`.
+- **Paying, in the web**: tap Cash or Card (nothing is chosen at first), then enter the amount; it starts as the whole
+  amount due, after tip and voucher. Cash given above it is change. Less leaves a rest, which one tap puts on the other
+  method. A card takes at most what is due; more is a tip. `cashGiven` is sent only when there is change.
 - **Change** (ADR 0106): checkout `cashGiven`, at least the cash payment (`fiscal.cash_given_too_low`), stored as
   `pos_receipts.cash_given`. The receipt shows "Given" and "Change" (given minus cash); only the cash due is booked,
   signed and exported. Stornos and refunds have none.

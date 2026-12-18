@@ -294,11 +294,13 @@ would add them.
   - `pos.billHeader` `{ logo, name, phone, email, website }`, each `null` or text (name ≤ 100, phone ≤ 40, email
     ≤ 120, website ≤ 120); `logo` a `data:image/png|jpeg|webp;base64,…` URL of at most 200 000 characters. Default:
     all `null`.
+  - `pos.billShowAddress`, default `true`: prints the location's address (Settings → Locations, the one on the paid
+    receipt) under the name. Not a field of the header: its schema is strict, so the previous release could not read it.
   - `pos.billFooter` `{ lines }`, 0–4 lines of 1–64 characters. Default: none (the label `pos.bill.thanks`).
 - `GET /pos/bill-layout?locationId=` (`pos.bills.print` at that location, `@RequireFeature('pos')`) → `{ header,
-footer }`, the effective values there. An unknown or unreadable location → 404 `pos.location_not_found`.
-- Web: Settings → **Bill** edits both for the organization or one location, with a preview of the real bill. The
-  logo is shrunk in the browser to at most 384 × 192 px, grayscale, before it is saved.
+footer, address }`, the effective values there; `address` is `null` when there is none or it is switched off. An unknown or unreadable location → 404 `pos.location_not_found`.
+- Web: Settings → **Bill** edits both for the organization or one location, with a preview of the real bill, and
+  names the locations that have no address. The logo is shrunk in the browser to at most 384 × 192 px, grayscale, before it is saved.
 
 ### Text size
 
@@ -635,14 +637,20 @@ that are not on the plan are listed below it; tables that left the area or are o
 Every dining table has a `menu_token` (24 random URL-safe characters, unique per tenant). Its QR code links to
 `/menu/<organizationId>.<menuToken>`; guests see the menu without signing in.
 
-| Method + path                     | Access                                            | Notes                                                          |
-| --------------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
-| `GET /public/menu/:token`         | `@Public()`, rate-limited per IP                  | 404 for an unknown token, an archived table or no `pos`        |
-| `POST /pos/tables/:id/menu-token` | `pos.tables.manage` at the table, `@Idempotent()` | new token; the old QR stops working; audited without the token |
+| Method + path                           | Access                                            | Notes                                                          |
+| --------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
+| `GET /public/menu/:token`               | `@Public()`, rate-limited per IP                  | 404 for an unknown token, an archived table or no `pos`        |
+| `GET /public/menu/:token/images/:image` | `@Public()`, its own higher limit per IP          | a picture of that menu; else 404                               |
+| `POST /pos/tables/:id/menu-token`       | `pos.tables.manage` at the table, `@Idempotent()` | new token; the old QR stops working; audited without the token |
 
 - Response: `{ name, logo, tableName, currency, locale, categories: [{ name, products: [{ name, description,
 price }] }] }`: the bill header's name and logo (else the organization's name), non-archived categories with
   their non-archived products in menu order. No ids, VAT rates or staff data.
+- **Pictures** (ADR 0049): a product with one carries `image`, a hash of the table's token, the product and the
+  picture's version. It names no product, and changes when the picture is replaced or the QR code renewed, so phones may
+  cache it. `pos.menuShowPictures` (default on, all scopes, Settings → Service) switches them off: `image` is `null` and
+  the route answers 404. The page loads a picture when the guest scrolls near it, shows it large on a tap, and leaves
+  out one that fails.
 - Tables (`GET /pos/tables`) carry it as `menuCode` for `pos.tables.read` holders, who print the QR (not
   "token": ADR 0014 §7 never stores replies with token-like keys).
 - Web: Tables page → **QR** per table (code, link, print card, new code); public page `/menu/[token]`.

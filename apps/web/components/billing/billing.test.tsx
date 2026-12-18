@@ -75,7 +75,7 @@ beforeEach(() => {
         ? Response.json({ ...profile, ...sent })
         : init?.method && init.method !== 'GET'
           ? Response.json({ ...ACME, ...sent })
-          : Response.json({ data: customers }),
+          : Response.json({ data: path.includes('/settings') ? [] : customers }),
     );
   });
 });

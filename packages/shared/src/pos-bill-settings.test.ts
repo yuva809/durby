@@ -5,6 +5,9 @@ import {
   billHeaderSchema,
   DEFAULT_BILL_FOOTER,
   DEFAULT_BILL_HEADER,
+  INVOICE_LOGO_MAX_LENGTH,
+  invoiceFooterSchema,
+  invoiceLogoSchema,
 } from './pos-bill-settings';
 import { SETTINGS } from './settings';
 
@@ -57,5 +60,31 @@ describe('bill footer', () => {
     expect(billFooterSchema.safeParse({ lines: ['a', 'b', 'c', 'd', 'e'] }).success).toBe(false);
     expect(billFooterSchema.safeParse({ lines: ['x'.repeat(65)] }).success).toBe(false);
     expect(billFooterSchema.safeParse({ lines: [' '] }).success).toBe(false);
+  });
+});
+
+describe('invoice layout', () => {
+  it('belongs to the organization and starts empty', () => {
+    for (const key of ['billing.invoiceLogo', 'billing.invoiceFooter'] as const) {
+      expect(SETTINGS[key].scopes).not.toContain('location');
+      expect(SETTINGS[key].schema.safeParse(SETTINGS[key].default).success).toBe(true);
+    }
+  });
+
+  it('takes JPEG logos only, up to the limit', () => {
+    const ok = (image: string | null) => invoiceLogoSchema.safeParse({ image }).success;
+    expect(ok(null)).toBe(true);
+    expect(ok('data:image/jpeg;base64,/9j/4AAQ')).toBe(true);
+    expect(ok('data:image/png;base64,iVBORw0KGgo=')).toBe(false);
+    expect(ok('https://example.com/logo.jpg')).toBe(false);
+    expect(ok(`data:image/jpeg;base64,/9j/${'A'.repeat(INVOICE_LOGO_MAX_LENGTH)}`)).toBe(false);
+  });
+
+  it('takes up to four lines of 120 characters', () => {
+    const ok = (lines: string[]) => invoiceFooterSchema.safeParse({ lines }).success;
+    expect(ok(['a', 'b', 'c', 'd'.repeat(120)])).toBe(true);
+    expect(ok(['a', 'b', 'c', 'd', 'e'])).toBe(false);
+    expect(ok(['d'.repeat(121)])).toBe(false);
+    expect(ok([' '])).toBe(false);
   });
 });

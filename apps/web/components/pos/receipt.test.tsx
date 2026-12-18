@@ -101,3 +101,27 @@ describe('Receipt: guest checks (ADR 0036)', () => {
     expect(screen.queryByTestId('bill-cancelled')).toBeNull();
   });
 });
+
+describe("Receipt: the location's address", () => {
+  const header = { ...DEFAULT_BILL_HEADER, name: 'Bistro', phone: '030 1' };
+  const withAddress = (address?: string | null) =>
+    render(
+      <Receipt
+        {...bill([]).props}
+        layout={{ header, footer: { lines: [] }, ...(address === undefined ? {} : { address }) }}
+      />,
+    );
+
+  it('prints between the name and the phone number', () => {
+    withAddress('Ring 2, Köln');
+    expect(screen.getByTestId('bill-header').textContent).toBe('BistroRing 2, Köln030 1');
+  });
+
+  it('prints nothing without one, or from an older api', () => {
+    for (const none of [null, undefined]) {
+      withAddress(none);
+      expect(screen.queryByTestId('bill-address')).toBeNull();
+      cleanup();
+    }
+  });
+});

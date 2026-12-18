@@ -81,6 +81,9 @@ export function controlOf(key: SettingKey): SettingControl | null {
   // Printers per location, with Find printer and a test print through the Android app (ADR 0032).
   if (SETTINGS[key].schema === posPrintersSchema)
     return { kind: 'page', href: '/settings/printers' };
+  if (key === 'pos.billShowAddress') return { kind: 'page', href: '/settings/bill' };
+  if (key === 'billing.invoiceLogo' || key === 'billing.invoiceFooter')
+    return { kind: 'page', href: '/settings/business' };
   // The till's discount reasons, next to the other service settings.
   if (SETTINGS[key].schema === discountReasonsSchema)
     return { kind: 'page', href: '/settings/service' };

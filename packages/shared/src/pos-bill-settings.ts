@@ -46,6 +46,30 @@ export const DEFAULT_BILL_FOOTER: BillFooter = { lines: [] };
 export type BillHeader = z.infer<typeof billHeaderSchema>;
 export type BillFooter = z.infer<typeof billFooterSchema>;
 
+/** Invoices have their own logo and closing text (docs/modules/billing.md → PDF, ADR 0102). */
+export const INVOICE_LOGO_MAX_LENGTH = 200_000;
+export const INVOICE_FOOTER_MAX_LINES = 4;
+export const INVOICE_FOOTER_LINE_MAX_LENGTH = 120;
+
+/**
+ * JPEG only: it has no transparency (PDF/A), and the PDF library reads it at once, so a broken one can be caught.
+ * The web converts what is uploaded.
+ */
+export const invoiceLogoSchema = z.strictObject({
+  image: z
+    .string()
+    .max(INVOICE_LOGO_MAX_LENGTH)
+    .regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/, 'Invalid image')
+    .nullable(),
+});
+export const invoiceFooterSchema = z.strictObject({
+  lines: z
+    .array(z.string().trim().min(1).max(INVOICE_FOOTER_LINE_MAX_LENGTH))
+    .max(INVOICE_FOOTER_MAX_LINES),
+});
+export type InvoiceLogo = z.infer<typeof invoiceLogoSchema>;
+export type InvoiceFooter = z.infer<typeof invoiceFooterSchema>;
+
 /**
  * Text sizes of the printed bill and of kitchen and bar tickets (docs/modules/pos.md → Text size). One overall size,
  * and optionally a size per part; `null` means "as the overall size". Scales the receipt's type, not the paper.

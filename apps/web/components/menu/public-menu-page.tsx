@@ -6,9 +6,10 @@ import { Search, UtensilsCrossed } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { type ApiErrorCode, errorLabel } from '../../lib/auth/errors';
 import { allergenLines } from '../../lib/catalog/allergen-text';
-import { loadPublicMenu } from '../../lib/pos/public-menu';
+import { loadPublicMenu, menuImageUrl } from '../../lib/pos/public-menu';
 import { cn } from '../../lib/utils';
 import { useBrand } from '../theme-provider';
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '../ui/dialog';
 import { Input } from '../ui/input';
 
 type State =
@@ -53,10 +54,62 @@ export function PublicMenuPage({ link }: { link: string }) {
       </main>
     );
   }
-  return <Menu menu={state.menu} productName={productName} />;
+  return <Menu link={link} menu={state.menu} productName={productName} />;
 }
 
-function Menu({ menu, productName }: { menu: PublicMenu; productName: string }) {
+/**
+ * A product's picture, loaded when the guest gets near it; a tap shows it large. One that can't be loaded is left out.
+ */
+function Picture({
+  src,
+  name,
+  openLabel,
+  closeLabel,
+}: {
+  src: string;
+  name: string;
+  openLabel: string;
+  closeLabel: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <Dialog>
+      <DialogTrigger
+        className="size-16 shrink-0 overflow-hidden rounded-md bg-muted"
+        aria-label={openLabel}
+        data-testid="menu-picture"
+      >
+        {/* Served by the api and already small: nothing for next/image to do. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className="size-full object-cover"
+          onError={() => setFailed(true)}
+        />
+      </DialogTrigger>
+      <DialogContent closeLabel={closeLabel} aria-describedby={undefined}>
+        <DialogTitle>{name}</DialogTitle>
+        <DialogClose aria-label={closeLabel} data-testid="menu-picture-large">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt={name} className="max-h-[70dvh] w-full rounded-md object-contain" />
+        </DialogClose>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Menu({
+  link,
+  menu,
+  productName,
+}: {
+  link: string;
+  menu: PublicMenu;
+  productName: string;
+}) {
   const locale = isLocale(menu.locale) ? menu.locale : DEFAULT_LOCALE;
   const t = createTranslator(locale);
   const [query, setQuery] = useState('');
@@ -143,7 +196,16 @@ function Menu({ menu, productName }: { menu: PublicMenu; productName: string }) 
                   className="flex items-start justify-between gap-3 p-3"
                   data-testid="menu-item"
                 >
-                  <div className="min-w-0">
+                  {p.image && (
+                    <Picture
+                      key={p.image}
+                      src={menuImageUrl(link, p.image)}
+                      name={p.name}
+                      openLabel={t('pos.menu.picture', { name: p.name })}
+                      closeLabel={t('pos.menu.close')}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
                     <p className="font-medium">{p.name}</p>
                     {p.description && (
                       <p className="text-sm text-muted-foreground">{p.description}</p>

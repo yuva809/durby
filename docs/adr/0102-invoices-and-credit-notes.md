@@ -29,5 +29,11 @@ without gaps and must not change (GoBD); e-invoices (step 3) need the same data.
 ## Consequences
 
 - Nothing connects invoices to the till; people must not invoice what was rung up there.
-- No partial or final invoices, discounts, reverse charge or logo yet.
+- No partial or final invoices, discounts or reverse charge yet.
 - The PDFs are in the database, about 40 KB each; with many of them they should move to file storage.
+
+## Amendment 2026-12-17: logo and closing text
+
+`billing.invoiceLogo` and `billing.invoiceFooter` (organization scope) add a logo and up to four lines to PDFs issued
+from then on. The logo is a JPEG in the setting, as in ADR 0025. The legal details stay fixed, and a logo that can't be
+drawn is left out rather than stopping the invoice.

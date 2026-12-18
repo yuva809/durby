@@ -148,6 +148,9 @@ describe('/api/v1/settings', () => {
           ['reservations.holdMinutes', 5],
           ['pos.billHeader', DEFAULT_BILL_HEADER],
           ['pos.billFooter', DEFAULT_BILL_FOOTER],
+          ['pos.billShowAddress', true],
+          ['billing.invoiceLogo', { image: null }],
+          ['billing.invoiceFooter', { lines: [] }],
           ['pos.billText', DEFAULT_BILL_TEXT],
           ['pos.ticketText', DEFAULT_TICKET_TEXT],
           ['pos.printers', DEFAULT_POS_PRINTERS],
@@ -156,6 +159,7 @@ describe('/api/v1/settings', () => {
           ['pos.kitchenProcessing', true],
           ['pos.barProcessing', true],
           ['pos.payAtTable', true],
+          ['pos.menuShowPictures', true],
           ['pos.discountReasons', { reasons: [] }],
         ].map(([key, value]) => ({ key, value, source: 'default', dataBound: false })),
         {

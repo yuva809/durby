@@ -330,7 +330,7 @@
   "catalog.categoryDialog.imageRemove": "Bild entfernen",
   "catalog.productDialog.image": "Bild (optional)",
   "catalog.productDialog.imageAdd": "Bild",
-  "catalog.productDialog.imageHint": "Wird im QR-Menü und am Kiosk gezeigt. Wird passend verkleinert; ein transparenter Hintergrund wird weiß.",
+  "catalog.productDialog.imageHint": "Wird Gästen im QR-Menü gezeigt. Wird passend verkleinert; ein transparenter Hintergrund wird weiß.",
   "catalog.productDialog.imageRemove": "Bild entfernen",
   "catalog.categoriesPage.items": "{count} Artikel",
   "catalog.categoriesPage.search": "Kategorien suchen",

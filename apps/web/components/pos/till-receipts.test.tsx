@@ -160,6 +160,7 @@ describe('training and storno on the receipt (ADR 0091)', () => {
         onPrint={vi.fn()}
       />,
     );
+    await userEvent.click(screen.getByTestId('pay-method-cash'));
     await userEvent.click(screen.getByTestId('pay-training'));
     await userEvent.click(screen.getByTestId('pay-submit'));
     await vi.waitFor(() =>
