@@ -481,6 +481,82 @@ describe('OrderPage (till)', () => {
     ]);
   });
 
+  describe('on a phone: Cleaned in the bottom bar (Table states)', () => {
+    /** A table without an order; `dirty` is whether it waits for Cleaned. */
+    const waiting = (cleaned: () => Response = () => new Response(null, { status: 204 })) => {
+      let dirty = true;
+      const writes = api({
+        ...SETTINGS,
+        ...menu,
+        [`GET /api/v1/pos/tables/${TABLE.id}/order`]: () =>
+          Response.json({
+            table: { ...TABLE, needsCleaningSince: dirty ? '2026-10-27T12:00:00.000Z' : null },
+            order: null,
+            processing: ON,
+            payAtTable: true,
+          }),
+        [`POST /api/v1/pos/tables/${TABLE.id}/cleaned`]: () => {
+          const answer = cleaned();
+          if (answer.ok) dirty = false;
+          return answer;
+        },
+      });
+      return writes;
+    };
+
+    it('marks the table cleaned from the bar, without opening the order', async () => {
+      onPhone();
+      signedInAs('waiter');
+      const writes = waiting();
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      const bar = within(await screen.findByTestId('send-bar'));
+      await userEvent.click(await bar.findByTestId('table-cleaned-bar'));
+      await waitFor(() => expect(screen.queryByTestId('table-cleaned-bar')).toBeNull());
+      expect(writes).toEqual([
+        { method: 'POST', path: `/api/v1/pos/tables/${TABLE.id}/cleaned`, body: undefined },
+      ]);
+    });
+
+    it('gives its place to Send once something is in the cart', async () => {
+      onPhone();
+      signedInAs('waiter');
+      waiting();
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      expect(await screen.findByTestId('table-cleaned-bar')).toBeTruthy();
+      await userEvent.click(await tile('Soup'));
+      expect(screen.queryByTestId('table-cleaned-bar')).toBeNull();
+    });
+
+    it('is not there for someone without pos.orders.take', async () => {
+      onPhone();
+      signedInAs('waiter', ['pos.orders.take']);
+      waiting();
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      await screen.findByTestId('needs-cleaning');
+      expect(screen.queryByTestId('table-cleaned-bar')).toBeNull();
+    });
+
+    it('is not there when the table does not wait for Cleaned (pos.tableCleaning off)', async () => {
+      onPhone();
+      signedInAs('waiter');
+      api({ ...withOrder(null) });
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      await screen.findByTestId('view-order');
+      expect(screen.queryByTestId('table-cleaned-bar')).toBeNull();
+    });
+
+    it('says in the bar when Cleaned failed, and stays', async () => {
+      onPhone();
+      signedInAs('waiter');
+      waiting(() => Response.json({ code: 'platform.busy', message: 'busy' }, { status: 503 }));
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      const bar = within(await screen.findByTestId('send-bar'));
+      await userEvent.click(await bar.findByTestId('table-cleaned-bar'));
+      await waitFor(() => expect(bar.getByRole('alert')).toBeTruthy());
+      expect(bar.getByTestId('table-cleaned-bar')).toBeTruthy();
+    });
+  });
+
   it('on a phone: the order opens over the menu, and a failed send says so beside Send', async () => {
     onPhone();
     signedInAs('waiter');
