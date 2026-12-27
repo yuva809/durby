@@ -70,7 +70,6 @@ import {
   sendTicket,
   serveTicket,
   updateOrder,
-  markTableCleaned,
 } from '../../lib/pos/api';
 import {
   type BillLine,
@@ -83,6 +82,7 @@ import {
   times,
 } from '../../lib/pos/format';
 import { enterTarget, searchMenu } from '../../lib/pos/menu-search';
+import { useMarkTableCleaned } from '../../lib/pos/use-mark-table-cleaned';
 import { useNow } from '../../lib/pos/use-now';
 import { printAs } from '../../lib/pos/print';
 import { renderBillImage } from '../../lib/print/bill-image';
@@ -274,6 +274,8 @@ function TableOrder({
   const ownerKey = useOwnerKey();
   const offline = useOffline();
   const [view, reload] = useResource(tableId, () => tableOrder(store, ownerKey, tableId));
+  // Cleaned in the phone's bottom bar (Table states): the same action as the card in the order panel.
+  const cleaning = useMarkTableCleaned(tableId, reload);
   // The bill's header and footer at the table's location (ADR 0025), for those who print bills.
   const locationId = view.status === 'ready' ? view.data.table.locationId : null;
   const [layout] = useResource(access.canPrintBill ? locationId : null, () =>
@@ -701,6 +703,9 @@ function TableOrder({
         const barAction = sendAction ?? printAction;
         // On a phone the order opens over the menu instead of far below it.
         const sheet = phone && access.canTake;
+        // On a phone the table that waits for Cleaned offers it beside the summary, while nothing new is in the cart.
+        const cleanAction =
+          sheet && !order && Boolean(table.needsCleaningSince) && cart.length === 0;
         const bar = barAction !== null || payAction !== null || sheet;
         // A bill on its way to the printer shows its status here, also once nothing is left to press.
         const printing = nativeJob !== null || queuedBill !== null;
@@ -922,6 +927,7 @@ function TableOrder({
                 {sheet && !panelOpen && (
                   <>
                     <Notice text={error} tone="error" />
+                    {cleanAction && <Notice text={cleaning.error} tone="error" />}
                     <Notice text={sent} tone="info" />
                     {nativeStatus}
                   </>
@@ -961,6 +967,17 @@ function TableOrder({
                     >
                       <Banknote aria-hidden />
                       {t('pos.order.payNow')}
+                    </Button>
+                  )}
+                  {cleanAction && (
+                    <Button
+                      className="min-h-12 gap-2 px-3 sm:px-4"
+                      disabled={cleaning.busy}
+                      onClick={cleaning.clean}
+                      data-testid="table-cleaned-bar"
+                    >
+                      <Sparkles aria-hidden />
+                      {t('pos.floor.cleaned')}
                     </Button>
                   )}
                 </div>
@@ -1478,10 +1495,7 @@ function NeedsCleaning({
   onDone: () => void;
 }) {
   const t = useT();
-  const { store } = useAuth();
-  const action = useActionKey();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, clean } = useMarkTableCleaned(tableId, onDone);
   return (
     <Card className="flex flex-col gap-3 border-dashed p-4" data-testid="needs-cleaning">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1490,19 +1504,7 @@ function NeedsCleaning({
           {t('pos.floor.needsCleaning')}
         </span>
         {canClean && (
-          <Button
-            data-testid="table-cleaned"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              setError(null);
-              void markTableCleaned(store, action, tableId).then((result) => {
-                setBusy(false);
-                if (result.ok) onDone();
-                else setError(t(errorLabel(result.code)));
-              });
-            }}
-          >
+          <Button data-testid="table-cleaned" disabled={busy} onClick={clean}>
             {t('pos.floor.cleaned')}
           </Button>
         )}

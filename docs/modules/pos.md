@@ -515,6 +515,9 @@ The Service floor (tiles, list and plan) shows each table as one of:
   location, 204, a clean table stays as it is), or when an order is opened on the table (first send, or a transfer to
   it). Cleaned writes the audit action `pos.dining_table.cleaned` and the event `pos.dining_table.cleaned` (v1:
   `tableId`, `locationId`), which reloads open floors.
+- On a phone **Cleaned** is also in the order page's bottom bar, beside the summary, while the cart is empty (a send
+  ends Needs cleaning anyway, so Send takes its place). It needs `pos.orders.take`, like the card in the order panel;
+  with `pos.tableCleaning` off no table waits for it, so neither shows.
 - Host shows the table as free with a **Needs cleaning** badge (`needsCleaning` on `GET /reservations/floor`): it can
   still be booked and seated.
 - Paid is not a state of its own: a closed table is Needs cleaning, or Free with cleaning switched off.
