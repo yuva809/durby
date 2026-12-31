@@ -1,5 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import {
+  type CloseOrderRequest,
+  closeOrderRequestSchema,
   type FloorQuery,
   floorQuerySchema,
   type FloorResponse,
@@ -138,7 +140,8 @@ export class OrdersController {
   @Post('orders/:id/close')
   close(
     @Param('id', new ParseUUIDPipe({ exceptionFactory: posErrors.orderNotFound })) id: string,
+    @Body(new ZodBody(closeOrderRequestSchema)) body: CloseOrderRequest,
   ): Promise<Order> {
-    return this.orders.close(id);
+    return this.orders.close(id, body);
   }
 }

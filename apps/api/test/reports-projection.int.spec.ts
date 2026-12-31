@@ -214,7 +214,7 @@ describe('reports projection', () => {
       reason: 'Wrong item',
       lines: [{ lineId: colaLine, quantity: 1 }],
     }).expect(201);
-    await post(s.owner, `/pos/orders/${order.id}/close`).expect(201);
+    await post(s.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
     await deliver(s.org);
     expect(await totals(s.org)).toMatchObject({ items: 5, gross: 25.2 });
     const fact = await orderFact(s.org, order.id);
@@ -333,7 +333,7 @@ describe('reports projection', () => {
     const s = await setup();
     const order = await send(s.owner, s.t1, [[s.soup, 1]]);
     await send(s.owner, s.t1, [[s.cola, 2]]);
-    await post(s.owner, `/pos/orders/${order.id}/close`).expect(201);
+    await post(s.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
     await deliver(s.org, { reverse: true });
     const once = await facts(s.org);
     expect(await totals(s.org)).toMatchObject({ items: 3, gross: 14.5 });

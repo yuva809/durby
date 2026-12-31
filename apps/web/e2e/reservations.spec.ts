@@ -89,7 +89,9 @@ test('book, arrive, seat, undo, seat; the till closes the order and finishes the
   await waiter.getByTestId('menu-product').first().click();
   await waiter.getByTestId('send-to-kitchen').click();
   await waiter.getByTestId('close-order').click();
-  await waiter.getByRole('alertdialog').getByRole('button', { name: 'Close order' }).click();
+  // Nothing was billed, so closing asks why (ADR 0111).
+  await waiter.getByTestId('close-reason').selectOption('Test order');
+  await waiter.getByTestId('form-save').click();
   await expect(waiter.getByTestId('close-order')).toBeHidden();
 
   // The worker handles pos.order.closed: the booking is finished, by the till.

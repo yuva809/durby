@@ -71,6 +71,8 @@ describe('settings registry', () => {
       'pos.discountReasons',
       'pos.cancelReasons',
       'pos.cancelReasonRequired',
+      'pos.closeUnpaid',
+      'pos.closeUnpaidReasons',
       'inventory.valuationMethod',
       'inventory.targetFoodCostPercent',
       'inventory.allowNegativeStock',

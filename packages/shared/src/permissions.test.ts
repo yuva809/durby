@@ -147,6 +147,7 @@ describe('system roles', () => {
       'pos.tables.delete',
       'pos.tables.edit',
       'pos.tables.read',
+      'reports.corrections.read',
       'reports.profit.read',
       'reports.reservations.read',
       'reports.sales.read',

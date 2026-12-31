@@ -16,6 +16,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Label } from '../ui/label';
 import { Select } from '../ui/select';
 import { Loaded, NoAccess } from '../users/common';
+import { CloseUnpaid } from './close-unpaid';
 import { ReasonList } from './reason-list';
 
 /** Each switch: its labels (`pos.processingSettings.<station>`, `…On`, `…Off`) and its setting. */
@@ -99,6 +100,7 @@ function ProcessingSettings({ locations }: { locations: LocationSummary[] }) {
         {(list) => {
           const reasonLists = [
             { list: 'cancel', setting: list.find((s) => s.key === 'pos.cancelReasons') },
+            { list: 'close', setting: list.find((s) => s.key === 'pos.closeUnpaidReasons') },
             { list: 'discount', setting: list.find((s) => s.key === 'pos.discountReasons') },
           ] as const;
           return (
@@ -107,6 +109,12 @@ function ProcessingSettings({ locations }: { locations: LocationSummary[] }) {
                 key={scope}
                 locationId={scope || null}
                 settings={list}
+                onChanged={reload}
+              />
+              <CloseUnpaid
+                key={`closeUnpaid:${scope}`}
+                locationId={scope || null}
+                setting={list.find((s) => s.key === 'pos.closeUnpaid')}
                 onChanged={reload}
               />
               {reasonLists.map(({ list: name, setting }) => (

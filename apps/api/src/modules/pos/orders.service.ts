@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  type CloseOrderRequest,
   type DevicePrints,
   discountReasonsSchema,
   type FloorQuery,
@@ -19,6 +20,7 @@ import {
   type TransferOrderRequest,
   type TransferOrderResponse,
   type MoveOrderRequest,
+  unpaidGross,
   type UpdateOrderRequest,
   type VoidLinesRequest,
 } from '@durby/shared';
@@ -208,7 +210,9 @@ export class OrdersService {
       select: { id: true },
     });
     const settings = await this.settings.all({ locationId: table.locationId });
-    const reasonsOf = (key: 'pos.discountReasons' | 'pos.cancelReasons') => {
+    const reasonsOf = (
+      key: 'pos.discountReasons' | 'pos.cancelReasons' | 'pos.closeUnpaidReasons',
+    ) => {
       const parsed = discountReasonsSchema.safeParse(settings.get(key)?.value);
       return parsed.success ? parsed.data.reasons : [];
     };
@@ -229,6 +233,8 @@ export class OrdersService {
       discountReasons: reasonsOf('pos.discountReasons'),
       cancelReasons: reasonsOf('pos.cancelReasons'),
       cancelReasonRequired: settings.get('pos.cancelReasonRequired')?.value !== false,
+      closeUnpaid: await this.settings.get('pos.closeUnpaid', { locationId: table.locationId }),
+      closeUnpaidReasons: reasonsOf('pos.closeUnpaidReasons'),
     };
   }
 
@@ -685,8 +691,11 @@ export class OrdersService {
     });
   }
 
-  /** Closes the order and frees its table; closing a closed order changes nothing. */
-  async close(orderId: string): Promise<Order> {
+  /**
+   * Closes the order and frees its table; closing a closed order changes nothing. With something unpaid on it
+   * `pos.closeUnpaid` decides: refused, only with a reason, or as before (ADR 0111).
+   */
+  async close(orderId: string, body: CloseOrderRequest = {}): Promise<Order> {
     const { userId } = this.tenantContext.require();
     const order = await this.readableOrder(orderId);
     await this.access.assert('pos.orders.close', { locationId: order.locationId });
@@ -696,9 +705,25 @@ export class OrdersService {
           where: { id: orderId },
           select: ORDER_SELECT,
         });
+        const unpaid = unpaidGross(await this.load(tx, orderId));
+        const owes = new Decimal(unpaid).greaterThan(0);
+        if (owes) {
+          const mode = await this.settings.get(
+            'pos.closeUnpaid',
+            { locationId: order.locationId },
+            tx,
+          );
+          if (mode === 'block') throw posErrors.orderUnpaid(unpaid);
+          if (mode === 'warn' && !body.reason) throw posErrors.closeReasonRequired(unpaid);
+        }
         const after = await tx.posOrder.update({
           where: { id: orderId },
-          data: { status: 'closed', closedAt: new Date(), closedByUserId: userId },
+          data: {
+            status: 'closed',
+            closedAt: new Date(),
+            closedByUserId: userId,
+            closeReason: owes ? (body.reason ?? null) : null,
+          },
           select: ORDER_SELECT,
         });
         await this.audit.record(tx, {

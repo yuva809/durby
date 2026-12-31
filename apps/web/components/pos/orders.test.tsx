@@ -1723,6 +1723,67 @@ describe('OrderPage (till)', () => {
     const ticket = within(document.getElementById('print-root')!).getByTestId('kitchen-ticket');
     expect(within(ticket).getByText('CANCELLED')).toBeTruthy();
   });
+  describe('closing the order (ADR 0111)', () => {
+    const closeWith = (order: Order, extra: Record<string, unknown> = {}) =>
+      api({
+        ...withOrder(order),
+        [`GET /api/v1/pos/tables/${TABLE.id}/order`]: () =>
+          Response.json({ table: TABLE, order, processing: ON, ...extra }),
+        [`POST /api/v1/pos/orders/${ORDER.id}/close`]: () =>
+          Response.json({ ...order, status: 'closed' }, { status: 201 }),
+      });
+    const unpaid: Order = { ...ORDER, unbilled: '13.80', bills: [] };
+
+    it('shows what is unpaid and closes only with a reason', async () => {
+      signedInAs('waiter');
+      const writes = closeWith(unpaid);
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      await userEvent.click(await screen.findByTestId('close-order'));
+      expect((await screen.findByTestId('close-unpaid-amount')).textContent).toBe(
+        '€13.80 is not paid yet.',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Close without payment' }));
+      expect(screen.getByText('Choose a reason.')).toBeTruthy();
+      expect(writes).toEqual([]);
+      await userEvent.selectOptions(screen.getByTestId('close-reason'), 'Entered twice');
+      await userEvent.click(screen.getByTestId('form-save'));
+      await waitFor(() =>
+        expect(writes).toEqual([
+          {
+            method: 'POST',
+            path: `/api/v1/pos/orders/${ORDER.id}/close`,
+            body: { reason: 'Entered twice' },
+          },
+        ]),
+      );
+    });
+
+    it('offers no way to close where the restaurant blocks it, and does not ask where it allows it', async () => {
+      signedInAs('waiter');
+      closeWith(unpaid, { closeUnpaid: 'block' });
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      await userEvent.click(await screen.findByTestId('close-order'));
+      expect((await screen.findByRole('dialog')).textContent).toContain('Take the payment first.');
+      expect(screen.queryByTestId('form-save')).toBeNull();
+      cleanup();
+
+      const writes = closeWith(unpaid, { closeUnpaid: 'allow' });
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      await userEvent.click(await screen.findByTestId('close-order'));
+      const dialog = await screen.findByRole('alertdialog');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Close order' }));
+      await waitFor(() => expect(writes.map((w) => w.body)).toEqual([{}]));
+    });
+
+    it('does not ask when everything is paid', async () => {
+      signedInAs('waiter');
+      closeWith({ ...ORDER, unbilled: '0.00', bills: [] });
+      render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+      await userEvent.click(await screen.findByTestId('close-order'));
+      expect(await screen.findByRole('alertdialog')).toBeTruthy();
+    });
+  });
+
   // ADR 0026: what the kitchen marked ready shows on the till until a waiter serves it.
   it('shows ready tickets and lets a waiter mark one served', async () => {
     signedInAs('waiter');

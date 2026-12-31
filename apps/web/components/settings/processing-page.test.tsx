@@ -160,6 +160,21 @@ describe('Settings → Kitchen & bar (ADR 0031)', () => {
     ]);
   });
 
+  it('sets what closing an unpaid table does (ADR 0111)', async () => {
+    signedInAs('owner');
+    const writes = api({ '': { kitchen: true, bar: true, source: 'default' } });
+    render(<ProcessingPage />);
+    const mode = await screen.findByTestId<HTMLSelectElement>('close-unpaid-mode');
+    expect(mode.value).toBe('warn');
+    await userEvent.selectOptions(mode, 'block');
+    await waitFor(() =>
+      expect(writes).toEqual([
+        { method: 'PUT', url: '/api/v1/settings/pos.closeUnpaid', body: { value: 'block' } },
+      ]),
+    );
+    expect(screen.getByTestId('close-reasons').textContent).toContain('unpaid table');
+  });
+
   it('lets Manager read but not change it', async () => {
     signedInAs('manager');
     api({ '': { kitchen: true, bar: true, source: 'default' } });

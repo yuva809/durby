@@ -49,6 +49,7 @@ const PLACES: Readonly<Record<string, PlacesKind>> = {
   'report-reservations': 'reservations',
   'report-profit': 'profit',
   'report-tips': 'tips',
+  'report-corrections': 'corrections',
 };
 
 /** A report page: access, title, tabs, and the one row of filters its content follows. */

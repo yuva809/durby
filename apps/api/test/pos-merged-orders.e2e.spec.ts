@@ -281,7 +281,7 @@ describe('pos merged orders', () => {
     expect(await shown()).toBe(true);
     await merge(r.owner, a.order.id, b.order.id);
     expect(await shown()).toBe(true);
-    await post(r.owner, `/pos/orders/${b.order.id}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${b.order.id}/close`, { reason: 'Test' }).expect(201);
     expect(await shown()).toBe(false);
   });
 

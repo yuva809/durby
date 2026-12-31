@@ -536,6 +536,13 @@ export const PERMISSIONS = {
     matrix: { row: 'reports.tips', column: 'read' },
     needs: 'pos',
   },
+  // Cancelled items and bills, discounts, refunds, tables closed unpaid, and who did it (ADR 0111).
+  'reports.corrections.read': {
+    scope: 'location',
+    label: 'reports.permissions.correctionsRead',
+    matrix: { row: 'reports.corrections', column: 'read' },
+    needs: 'pos',
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -683,6 +690,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'grant',
     'reports.profit.read': 'grant',
     'reports.tips.read': 'grant',
+    'reports.corrections.read': 'grant',
   },
   manager: {
     'platform.org.read': 'grant',
@@ -778,6 +786,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'grant',
     'reports.profit.read': 'grant',
     'reports.tips.read': 'grant',
+    'reports.corrections.read': 'grant',
   },
   staff: {
     'platform.org.read': 'grant',
@@ -873,6 +882,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
   // Table service (ADR 0016): takes orders at the tables of their locations, and, like the cashier,
   // prints the bill and checks out. Corrects too: cancels items and bills, discounts, refunds, each with a reason the
@@ -972,6 +982,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
   // Table service (ADR 0016): the billing counter.
   cashier: {
@@ -1068,6 +1079,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
   // Reservations (docs/modules/reservations.md → Permissions): the door. Bookings, walk-ins and the
   // waitlist, and which tables exist; no orders, menu, setup or people.
@@ -1165,6 +1177,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
   // The kitchen screen: tickets without prices (ADR 0026).
   kitchen: {
@@ -1261,6 +1274,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
   // The bar screen (ADR 0026).
   bar: {
@@ -1357,6 +1371,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
   branch: {
     'platform.org.read': 'grant',
@@ -1452,6 +1467,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
   warehouse: {
     'platform.org.read': 'grant',
@@ -1547,6 +1563,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
   driver: {
     'platform.org.read': 'grant',
@@ -1642,6 +1659,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.reservations.read': 'deny',
     'reports.profit.read': 'deny',
     'reports.tips.read': 'deny',
+    'reports.corrections.read': 'deny',
   },
 };
 

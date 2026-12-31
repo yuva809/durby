@@ -43,6 +43,11 @@ const tips = (name: string, unit: MetricUnit): MetricDefinition => ({
   permission: 'reports.tips.read',
 });
 
+const corrections = (name: string): MetricDefinition => ({
+  ...sales(name, 'money'),
+  permission: 'reports.corrections.read',
+});
+
 export const METRICS = {
   'sales.gross': sales('salesGross', 'money'),
   'sales.items': sales('salesItems', 'count'),
@@ -64,6 +69,11 @@ export const METRICS = {
   'tips.cash': tips('tipsCash', 'money'),
   'tips.card': tips('tipsCard', 'money'),
   'tips.count': tips('tipsCount', 'count'),
+  'corrections.unpaid': corrections('correctionsUnpaid'),
+  'corrections.items': corrections('correctionsItems'),
+  'corrections.bills': corrections('correctionsBills'),
+  'corrections.discounts': corrections('correctionsDiscounts'),
+  'corrections.refunds': corrections('correctionsRefunds'),
 } as const satisfies Record<string, MetricDefinition>;
 
 export type MetricKey = keyof typeof METRICS;

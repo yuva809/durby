@@ -171,7 +171,7 @@ describe('pos move order', () => {
   it('refuses a closed order and writes nothing', async () => {
     const r = await setup();
     const a = await sent(r.owner, r.t1, r.soup);
-    await post(r.owner, `/pos/orders/${a.order.id}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${a.order.id}/close`, { reason: 'Test' }).expect(201);
     expect(codeOf(await move(r.owner, a.order.id, r.t2).expect(409))).toBe('pos.order_closed');
     const rows = await seed.as(r.org.id, (db) =>
       db.auditLog.findMany({ where: { action: 'pos.order.moved', entityId: a.order.id } }),

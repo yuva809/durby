@@ -1,4 +1,5 @@
 import {
+  type CloseOrderRequest,
   type PrepStation,
   type SettableTicketStatus,
   stationBoardResponseSchema,
@@ -177,8 +178,9 @@ export const closeOrder = (
   store: Api,
   action: ActionKey,
   orderId: string,
+  body: CloseOrderRequest = {},
 ): Promise<Result<Order | null>> =>
-  write(store, action, `/api/v1/pos/orders/${orderId}/close`, 'POST', undefined, orderSchema);
+  write(store, action, `/api/v1/pos/orders/${orderId}/close`, 'POST', body, orderSchema);
 
 /** The table is clean again (docs/modules/pos.md → Table states). */
 export const markTableCleaned = (

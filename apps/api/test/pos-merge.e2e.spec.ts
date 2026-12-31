@@ -174,7 +174,7 @@ describe('pos merge orders', () => {
     );
 
     // A closed target.
-    await post(r.owner, `/pos/orders/${b.order.id}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${b.order.id}/close`, { reason: 'Test' }).expect(201);
     const d = await sent(r.owner, r.t4, r.cola);
     expect(codeOf(await merge(r.owner, d.order.id, b.order.id).expect(409))).toBe(
       'pos.order_closed',

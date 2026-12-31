@@ -15,6 +15,7 @@ import { errorLabel } from '../../lib/auth/errors';
 import { deleteSetting, putSetting } from '../../lib/settings/api';
 import { useActionKey } from '../../lib/use-action-key';
 import { STANDARD_REASONS } from '../pos/discount-dialog';
+import { STANDARD_CLOSE_REASONS } from '../pos/close-order-dialog';
 import { STANDARD_CANCEL_REASONS } from '../pos/void-dialog';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -34,11 +35,17 @@ const LISTS = {
     title: 'pos.cancelReasons.title',
     description: 'pos.cancelReasons.description',
   },
+  close: {
+    key: 'pos.closeUnpaidReasons',
+    standard: STANDARD_CLOSE_REASONS,
+    title: 'pos.closeUnpaidReasons.title',
+    description: 'pos.closeUnpaidReasons.description',
+  },
 } as const;
 
 /**
- * The reasons the Discount dialog (docs/modules/pos.md → Step 4b, ADR 0036 §5) or the Cancel items dialog (ADR 0110)
- * offers, for all locations or one location's own. Starts with the reasons in use; an empty setting means the built-in ones.
+ * The reasons the Discount dialog (docs/modules/pos.md → Step 4b, ADR 0036 §5) the Cancel items dialog (ADR 0110)
+ * or the Close order dialog (ADR 0111) offers, for all locations or one location's own. Starts with the reasons in use; an empty setting means the built-in ones.
  */
 export function ReasonList({
   list,

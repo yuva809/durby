@@ -204,7 +204,7 @@ describe('pos bills and guest checks', () => {
     it('bills open orders only', async () => {
       const r = await restaurant();
       const o = await sent(r.owner, r.table, [{ productId: r.soup, quantity: 1 }]);
-      await post(r.owner, `/pos/orders/${o.id}/close`).expect(201);
+      await post(r.owner, `/pos/orders/${o.id}/close`, { reason: 'Test' }).expect(201);
       const res = await post(r.owner, '/pos/bills', { orderIds: [o.id] }).expect(409);
       expect(res.body).toMatchObject({ code: 'pos.order_closed' });
     });

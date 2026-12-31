@@ -1,9 +1,9 @@
 # Module: reports
 
 Feature `reports`; sales and tables also need `pos`, reservations need `reservations`, profit needs `inventory` (and
-the till's sales), tips need `pos`. Decisions: [ADR 0081](../adr/0081-reports-read-model.md), [ADR 0082](../adr/0082-owner-overview.md),
+the till's sales), tips and corrections need `pos`. Decisions: [ADR 0081](../adr/0081-reports-read-model.md), [ADR 0082](../adr/0082-owner-overview.md),
 [ADR 0083](../adr/0083-daily-sales-report-push.md), [ADR 0107](../adr/0107-profit-report.md),
-[ADR 0108](../adr/0108-tip-report.md). Read only: no route writes.
+[ADR 0108](../adr/0108-tip-report.md), [ADR 0111](../adr/0111-corrections-report-and-unpaid-closing.md). Read only: no route writes.
 
 ## Metrics (`packages/shared/src/metrics.ts`)
 
@@ -29,6 +29,11 @@ the till's sales), tips need `pos`. Decisions: [ADR 0081](../adr/0081-reports-re
 | `tips.cash`                | money   | Part of `tips.total` where the cash paid covers the tip                                     |
 | `tips.card`                | money   | The rest of `tips.total`                                                                    |
 | `tips.count`               | count   | Payments with a tip − cancelled ones                                                        |
+| `corrections.unpaid`       | money   | Σ still owed on orders closed in the period: items on no bill, checks without a payment     |
+| `corrections.items`        | money   | Σ price × portions cancelled, without items moved to another table                          |
+| `corrections.bills`        | money   | Σ checks of bills cancelled                                                                 |
+| `corrections.discounts`    | money   | Σ discounts given, without those removed again                                              |
+| `corrections.refunds`      | money   | Σ gross paid back by stornos and partial refunds, without tips and training                 |
 
 Net quantity = sent quantity plus its void lines (negative). A round = a distinct send of the order with a line left;
 transfers are not rounds. Reservation figures go by the booking's start.
@@ -102,6 +107,7 @@ booking). Derived, replaceable, tenant tables with RLS. No names, notes, guest d
 | `GET /reservations/places`                                                | `reports.reservations.read` | `reports`, `reservations` |
 | `GET /profit`, `/profit/places`                                           | `reports.profit.read`       | `reports`, `inventory`    |
 | `GET /tips`, `/tips/places`                                               | `reports.tips.read`         | `reports`, `pos`          |
+| `GET /corrections`, `/corrections/places`                                 | `reports.corrections.read`  | `reports`, `pos`          |
 
 `locationId` is optional; without it, all locations the caller holds the key at. A location the caller can't read
 answers 404 (`reports.location_not_found`), like an unknown one.
@@ -134,9 +140,20 @@ longer a member or without a name.
 `reports.tips.read`: location scope; admin and manager granted, the other roles denied. Roles change it; days follow
 `reports.dayStartsAt` and the location's time zone.
 
+## Corrections (ADR 0111)
+
+`GET /corrections`: what was cancelled, given away, paid back or left unpaid. `totals` and `people` (by name) have count
+and amount per kind (`unpaid`, `item`, `bill`, `discount`, `refund`); `entries` lists each one, newest first, with date
+and time on the location's clock, table, what (product, check, receipt or order number), amount, reason and person. Each
+counts when it was made, so a refund today for yesterday's receipt is today's. Read through pos's
+`PosCorrectionsReader` and fiscal's `RefundReader`, so past days show too, without a reason where none was asked.
+`unpaid` is as of now: a table paid later leaves the list. A check over several tables counts once.
+
+`reports.corrections.read`: location scope; admin and manager granted, the other roles denied.
+
 ## Web
 
-`/reports` (sales), `/reports/tables`, `/reports/reservations`, `/reports/profit`, `/reports/tips`: tabs, each shown with its key and
+`/reports` (sales), `/reports/tables`, `/reports/reservations`, `/reports/profit`, `/reports/tips`, `/reports/corrections`: tabs, each shown with its key and
 module(s); the profit tab needs `pos` and `inventory`. It marks dishes above the target in words ("Above target food
 cost", "No recorded cost") and can sort them by food cost. The period and
 location are in the address. Every table exports CSV, built in the browser. `/` is the overview.

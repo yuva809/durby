@@ -11,6 +11,7 @@ import { TicketPrintingController } from './ticket-printing.controller';
 import { TicketPrintingService } from './ticket-printing.service';
 import { BillsController } from './bills.controller';
 import { BillsService } from './bills.service';
+import { PosCorrectionsReader } from './corrections-reader';
 import { DiscountsController } from './discounts.controller';
 import { DiscountsService } from './discounts.service';
 import { FloorPlansController } from './floor-plans.controller';
@@ -69,12 +70,13 @@ import { TablesService } from './tables.service';
     PublicMenuService,
     PosFloorReader,
     PosSalesReader,
+    PosCorrectionsReader,
     PrinterCommandsService,
     PrintersService,
     PrintJobsService,
     PrintJobSweep,
     PosRealtimeHandler,
   ],
-  exports: [TablesService, AreasService, PosFloorReader, PosSalesReader],
+  exports: [TablesService, AreasService, PosFloorReader, PosSalesReader, PosCorrectionsReader],
 })
 export class PosModule {}

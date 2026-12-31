@@ -247,7 +247,7 @@ describe('realtime streams', () => {
     );
     await deliver(r.org.id, 'pos.order.opened', 'pos.publishOrderOpened');
     await deliver(r.org.id, 'pos.kitchen_ticket.created', 'pos.publishKitchenTicket');
-    await post(r.owner, `/pos/orders/${sent.order.id}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${sent.order.id}/close`, { reason: 'Test' }).expect(201);
     await deliver(r.org.id, 'pos.order.closed', 'pos.publishOrderClosed');
 
     await here.next(() => here.events('changed').length >= 3);
@@ -306,7 +306,7 @@ describe('realtime streams', () => {
     const elsewhere = await ready('reservations', other.owner, other.here);
     const sent = await sendOne(r);
     await setCovers(r.owner, sent.order.id, 2);
-    await post(r.owner, `/pos/orders/${sent.order.id}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${sent.order.id}/close`, { reason: 'Test' }).expect(201);
     await deliver(r.org.id, 'pos.order.opened', 'reservations.publishTillOpened');
     await deliver(r.org.id, 'pos.order.updated', 'reservations.publishTillUpdated');
     await deliver(r.org.id, 'pos.order.closed', 'reservations.publishTillClosed');

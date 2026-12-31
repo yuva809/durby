@@ -465,8 +465,8 @@ describe('pos orders', () => {
       }).expect(201);
       expect(await closedEvents(r.org.id)).toEqual([]);
 
-      await post(r.owner, `/pos/orders/${order.id}/close`).expect(201);
-      await post(r.owner, `/pos/orders/${order.id}/close`).expect(201);
+      await post(r.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
+      await post(r.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
       expect(await closedEvents(r.org.id)).toEqual([
         {
           version: 1,
@@ -475,7 +475,7 @@ describe('pos orders', () => {
       ]);
 
       const next = await sent(r.owner, r.table, [{ productId: r.cola, quantity: 1 }]);
-      await post(r.owner, `/pos/orders/${next.order.id}/close`).expect(201);
+      await post(r.owner, `/pos/orders/${next.order.id}/close`, { reason: 'Test' }).expect(201);
       expect((await closedEvents(r.org.id)).map((e) => e.payload)).toEqual([
         expect.objectContaining({ orderId: order.id }),
         expect.objectContaining({ orderId: next.order.id }),
@@ -487,7 +487,7 @@ describe('pos orders', () => {
       const { order } = await sent(r.owner, r.table, [{ productId: r.soup, quantity: 1 }]);
       // Staff hold no pos.orders.close: the guard refuses before the order is touched.
       const staff = await memberToken(r.org, 'staff');
-      await post(staff, `/pos/orders/${order.id}/close`).expect(403);
+      await post(staff, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(403);
       expect(await closedEvents(r.org.id)).toEqual([]);
     });
 
@@ -495,13 +495,13 @@ describe('pos orders', () => {
       const r = await restaurant();
       const { order } = await sent(r.owner, r.table, [{ productId: r.soup, quantity: 1 }]);
       const closed = orderSchema.parse(
-        (await post(r.owner, `/pos/orders/${order.id}/close`).expect(201)).body,
+        (await post(r.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201)).body,
       );
       expect(closed.status).toBe('closed');
       expect(closed.closedAt).not.toBeNull();
       // Closing again changes nothing.
       const again = orderSchema.parse(
-        (await post(r.owner, `/pos/orders/${order.id}/close`).expect(201)).body,
+        (await post(r.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201)).body,
       );
       expect(again.closedAt).toBe(closed.closedAt);
 
@@ -542,7 +542,7 @@ describe('pos orders', () => {
         ['T9', null],
       ]);
 
-      await post(r.owner, `/pos/orders/${order.id}/close`).expect(201);
+      await post(r.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
       const open = orderListResponseSchema.parse(
         (await get(r.owner, '/pos/orders?status=open').expect(200)).body,
       );
@@ -624,7 +624,7 @@ describe('pos orders', () => {
       }
       await patch(r.owner, `/pos/orders/${order.id}`, {}).expect(400);
       await send(r.owner, r.table, [{ productId: r.soup, quantity: 1 }], undefined, 0).expect(400);
-      await post(r.owner, `/pos/orders/${order.id}/close`).expect(201);
+      await post(r.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
       const closed = await patch(r.owner, `/pos/orders/${order.id}`, { covers: 2 }).expect(409);
       expect(closed.body).toMatchObject({ code: 'pos.order_closed' });
     });
@@ -665,7 +665,62 @@ describe('pos orders', () => {
 
       // Waiters correct their own orders (ADR 0110).
       await post(waiter, `/pos/orders/${order.id}/voids`, voids).expect(201);
-      await post(cashier, `/pos/orders/${order.id}/close`).expect(201);
+      await post(cashier, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
+    });
+
+    it('closes an unpaid table only with a reason, not at all, or as before, as the location says (ADR 0111)', async () => {
+      const r = await restaurant();
+      const waiter = await memberToken(r.org, 'waiter');
+      const setMode = (value: string) =>
+        withIdempotencyKey(request(server).put('/api/v1/settings/pos.closeUnpaid'))
+          .set('Authorization', `Bearer ${r.owner}`)
+          .send({ value })
+          .expect(200);
+      const open = async () =>
+        (await sent(waiter, r.table, [{ productId: r.soup, quantity: 1 }])).order.id;
+      const stored = (id: string) =>
+        seed.as(r.org.id, (db) =>
+          db.posOrder.findUniqueOrThrow({
+            where: { id },
+            select: { status: true, closeReason: true },
+          }),
+        );
+
+      const first = await open();
+      // Without a body too: an old till page sends none.
+      const refused = await withIdempotencyKey(
+        request(server).post(`/api/v1/pos/orders/${first}/close`).auth(waiter, { type: 'bearer' }),
+      ).expect(409);
+      expect(refused.body).toMatchObject({
+        code: 'pos.close_reason_required',
+        details: { unpaid: '6.90' },
+      });
+      // A bill nobody paid is still unpaid.
+      await post(waiter, '/pos/bills', { orderIds: [first] }).expect(201);
+      const billed = await post(waiter, `/pos/orders/${first}/close`).expect(409);
+      expect(billed.body).toMatchObject({ details: { unpaid: '6.90' } });
+      expect(await stored(first)).toEqual({ status: 'open', closeReason: null });
+      await post(waiter, `/pos/orders/${first}/close`, { reason: 'Guests left' }).expect(201);
+      expect(await stored(first)).toEqual({ status: 'closed', closeReason: 'Guests left' });
+
+      await setMode('block');
+      const second = await open();
+      const blocked = await post(waiter, `/pos/orders/${second}/close`, { reason: 'x' }).expect(
+        409,
+      );
+      expect(blocked.body).toMatchObject({ code: 'pos.order_unpaid' });
+      await setMode('allow');
+      await post(waiter, `/pos/orders/${second}/close`).expect(201);
+
+      // Everything cancelled: nothing is owed, so nothing is asked and no reason is kept.
+      await setMode('warn');
+      const { order } = await sent(waiter, r.table, [{ productId: r.soup, quantity: 1 }]);
+      await post(waiter, `/pos/orders/${order.id}/voids`, {
+        lines: [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }],
+        reason: 'Wrong item',
+      }).expect(201);
+      await post(waiter, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
+      expect(await stored(order.id)).toEqual({ status: 'closed', closeReason: null });
     });
 
     it('keeps the reason of a cancelled item and refuses one without, unless the location allows it', async () => {
@@ -714,7 +769,7 @@ describe('pos orders', () => {
       );
       expect(res.body).toMatchObject({ code: 'pos.table_not_found' });
       await get(waiter, `/pos/orders/${theirs.order.id}`).expect(404);
-      await post(waiter, `/pos/orders/${theirs.order.id}/close`).expect(404);
+      await post(waiter, `/pos/orders/${theirs.order.id}/close`, { reason: 'Test' }).expect(404);
       const list = orderListResponseSchema.parse(
         (await get(waiter, '/pos/orders').expect(200)).body,
       );
@@ -738,8 +793,8 @@ describe('pos orders', () => {
       reason: 'Wrong item',
       lines: [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }],
     }).expect(201);
-    await post(r.owner, `/pos/orders/${order.id}/close`).expect(201);
-    await post(r.owner, `/pos/orders/${order.id}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
+    await post(r.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(201);
     const rows = await seed.as(r.org.id, (db) =>
       db.auditLog.findMany({
         where: { entityType: { in: ['pos_order', 'kitchen_ticket'] } },
@@ -780,7 +835,7 @@ describe('pos orders', () => {
       reason: 'Wrong item',
       lines: [{ lineId, quantity: 1 }],
     }).expect(404);
-    await post(b.owner, `/pos/orders/${order.id}/close`).expect(404);
+    await post(b.owner, `/pos/orders/${order.id}/close`, { reason: 'Test' }).expect(404);
     const floor = floorResponseSchema.parse((await get(b.owner, '/pos/floor').expect(200)).body);
     expect(floor.data.map((t) => t.id)).not.toContain(a.table);
     const list = orderListResponseSchema.parse(

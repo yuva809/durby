@@ -157,6 +157,15 @@ export const posErrors = {
       'pos.cancel_reason_required',
       'Say why the items are cancelled.',
     ),
+  closeReasonRequired: (unpaid: string) =>
+    new ApiError(
+      HttpStatus.CONFLICT,
+      'pos.close_reason_required',
+      'The order is not paid. Say why it is closed.',
+      { unpaid },
+    ),
+  orderUnpaid: (unpaid: string) =>
+    new ApiError(HttpStatus.CONFLICT, 'pos.order_unpaid', 'The order is not paid.', { unpaid }),
   // Bills and guest checks (docs/modules/pos.md → Step 4, ADR 0036).
   billNotFound: () => new ApiError(HttpStatus.NOT_FOUND, 'pos.bill_not_found', 'Bill not found.'),
   checkNotFound: () =>

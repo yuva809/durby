@@ -1,4 +1,5 @@
 import {
+  correctionsReportResponseSchema,
   overviewResponseSchema,
   profitReportResponseSchema,
   reportPlacesResponseSchema,
@@ -28,7 +29,7 @@ export function reportQuery({ from, to, locationId }: ReportFilter): string {
   return `?${search.toString()}`;
 }
 
-export type PlacesKind = 'sales' | 'reservations' | 'profit' | 'tips';
+export type PlacesKind = 'sales' | 'reservations' | 'profit' | 'tips' | 'corrections';
 
 /** The locations a tab may show and their business day now: `sales` for sales and tables. */
 export const loadPlaces = (store: Api, kind: PlacesKind) =>
@@ -59,3 +60,6 @@ export const loadProfit = (store: Api, filter: ReportFilter) =>
 
 export const loadTips = (store: Api, filter: ReportFilter) =>
   read(store, `${BASE}/tips${reportQuery(filter)}`, tipsReportResponseSchema);
+
+export const loadCorrections = (store: Api, filter: ReportFilter) =>
+  read(store, `${BASE}/corrections${reportQuery(filter)}`, correctionsReportResponseSchema);
