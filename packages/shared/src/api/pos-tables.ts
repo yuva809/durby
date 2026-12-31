@@ -111,6 +111,8 @@ export const POS_ERROR_CODES = [
   'pos.line_not_found',
   'pos.void_exceeds',
   'pos.cancel_reason_required',
+  'pos.close_reason_required',
+  'pos.order_unpaid',
   'pos.area_not_found',
   'pos.area_name_taken',
   'pos.area_not_empty',

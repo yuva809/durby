@@ -245,7 +245,7 @@ describe('pos transfer items', () => {
     ).toBe('pos.line_billed');
 
     const b = await sentOrder(r.owner, r.t3, r.soup, r.cola);
-    await post(r.owner, `/pos/orders/${b.order.id}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${b.order.id}/close`, { reason: 'Test' }).expect(201);
     expect(
       codeOf(
         await transfer(r.owner, b.order.id, {

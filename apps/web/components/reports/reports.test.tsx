@@ -7,6 +7,7 @@ import { mockState, resetMocks } from '../../test/mocks';
 import { sessionFixture } from '../../test/session-fixture';
 import { ProfitReport } from './profit-report';
 import { ReservationsReport } from './reservations-report';
+import { CorrectionsReport } from './corrections-report';
 import { SalesReport } from './sales-report';
 import { TablesReport } from './tables-report';
 import { TipsReport } from './tips-report';
@@ -68,6 +69,47 @@ const PLACES = {
   ],
 };
 
+const CORRECTION_SUMS = {
+  unpaid: { count: 1, amount: '75.10' },
+  item: { count: 1, amount: '13.80' },
+  bill: { count: 0, amount: '0.00' },
+  discount: { count: 1, amount: '4.00' },
+  refund: { count: 0, amount: '0.00' },
+};
+const NO_CORRECTION = { count: 0, amount: '0.00' };
+const CORRECTIONS = {
+  currency: 'EUR',
+  totals: CORRECTION_SUMS,
+  people: [
+    { userId: id(70), name: 'Ana', ...CORRECTION_SUMS, discount: NO_CORRECTION },
+    {
+      userId: id(71),
+      name: null,
+      ...CORRECTION_SUMS,
+      unpaid: NO_CORRECTION,
+      item: NO_CORRECTION,
+    },
+  ],
+  entries: [
+    ['unpaid', 'T5', 'ORD-1', null, '75.10', 'Entered twice', 70],
+    ['item', 'T1', 'Soup', 2, '13.80', null, 70],
+    ['discount', 'T1', null, null, '4.00', 'Regular guest', 71],
+  ].map(([kind, table, subject, quantity, amount, reason, user], i) => ({
+    id: id(80 + i),
+    kind,
+    date: '2026-12-14',
+    time: `18:0${i}`,
+    locationId: HERE,
+    table,
+    subject,
+    quantity,
+    amount,
+    reason,
+    userId: id(Number(user)),
+    name: user === 70 ? 'Ana' : null,
+  })),
+};
+
 const RESPONSES: Record<string, unknown> = {
   '/api/v1/reports/sales/summary': SUMMARY,
   '/api/v1/reports/sales/hours': {
@@ -116,6 +158,8 @@ const RESPONSES: Record<string, unknown> = {
   '/api/v1/reports/reservations/places': PLACES,
   '/api/v1/reports/profit/places': PLACES,
   '/api/v1/reports/tips/places': PLACES,
+  '/api/v1/reports/corrections/places': PLACES,
+  '/api/v1/reports/corrections': CORRECTIONS,
   '/api/v1/reports/tips': {
     currency: 'EUR',
     totals: { total: '5.50', cash: '3.50', card: '2.00', count: 3 },
@@ -584,5 +628,53 @@ describe('tip report (ADR 0108)', () => {
     render(<SalesReport />);
     await screen.findByTestId('report-tables');
     expect(screen.queryByTestId('report-tips')).toBeNull();
+  });
+});
+
+describe('cancellations and discounts report (ADR 0111)', () => {
+  const rows = () =>
+    within(screen.getByTestId('table-reports.corrections.entries'))
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => r.textContent);
+  const open = () => {
+    mockState.pathname = '/reports/corrections';
+    render(<CorrectionsReport />);
+  };
+
+  it('shows the sums, each person, and every entry with its reason', async () => {
+    signedIn('manager');
+    open();
+    expect((await screen.findByTestId('figure-corrections.unpaid')).textContent).toContain(
+      '€75.10',
+    );
+    const people = within(screen.getByTestId('table-reports.corrections.people'));
+    expect(people.getAllByRole('row')).toHaveLength(3);
+    const [unpaid, item, discount] = rows();
+    expect(unpaid).toContain('Entered twice');
+    expect(unpaid).toContain('18:00');
+    expect(item).toContain('2 × Soup');
+    expect(item).toContain('No reason given');
+    expect(discount).toContain('Whole order');
+    expect(discount).toContain('Former or unnamed member');
+  });
+
+  it('narrows the list by kind and person', async () => {
+    signedIn();
+    open();
+    await userEvent.selectOptions(await screen.findByTestId('corrections-person'), 'Ana');
+    expect(rows()).toHaveLength(2);
+    await userEvent.selectOptions(screen.getByTestId('corrections-kind'), 'item');
+    expect(rows()).toHaveLength(1);
+    await userEvent.selectOptions(screen.getByTestId('corrections-kind'), 'refund');
+    expect(screen.getByTestId('table-reports.corrections.entries').textContent).toContain(
+      'Nothing in this period.',
+    );
+  });
+
+  it('is no tab for a waiter', () => {
+    signedIn('waiter');
+    open();
+    expect(screen.queryByTestId('report-corrections')).toBeNull();
   });
 });

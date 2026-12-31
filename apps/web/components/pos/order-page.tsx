@@ -64,7 +64,6 @@ import { floorHref } from '../../lib/pos/floor-area';
 import { stayWithin } from '../../lib/pos/stay';
 import { loadTillMenu, loadTillPrices } from '../../lib/pos/till-menu';
 import {
-  closeOrder,
   loadBillLayout,
   loadTableOrder,
   sendTicket,
@@ -106,7 +105,7 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../ui/sheet';
-import { ConfirmAction, Loaded, NoAccess } from '../users/common';
+import { Loaded, NoAccess } from '../users/common';
 import { KitchenTicketView, OrderSlip, PrintRoot } from './kitchen-ticket';
 import { MoneyProvider, useMoney } from './money';
 import { PrintWarnings } from './print-warnings';
@@ -119,6 +118,7 @@ import { CheckPayment } from './pay-check';
 import { qrDataUrl } from '../../lib/pos/qr';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { tableColors } from './table-icon';
+import { CloseOrderDialog } from './close-order-dialog';
 import { DiscountDialog, DiscountList } from './discount-dialog';
 import { MergeDialog, MoveDialog } from './move-dialog';
 import { TransferDialog } from './transfer-dialog';
@@ -250,6 +250,8 @@ async function tableOrder(
       discountReasons: [],
       cancelReasons: [],
       cancelReasonRequired: true,
+      closeUnpaid: 'warn',
+      closeUnpaidReasons: [],
       partial: known.order !== null || known.unknown === true,
     },
   };
@@ -272,7 +274,6 @@ function TableOrder({
   const { productName } = useBrand();
   const { store, session } = useAuth();
   const action = useActionKey();
-  const closeAction = useActionKey();
   const ownerKey = useOwnerKey();
   const offline = useOffline();
   const [view, reload] = useResource(tableId, () => tableOrder(store, ownerKey, tableId));
@@ -657,6 +658,8 @@ function TableOrder({
         discountReasons,
         cancelReasons,
         cancelReasonRequired,
+        closeUnpaid,
+        closeUnpaidReasons,
         partial,
       }) => {
         const bill = order ? billLines(order) : [];
@@ -910,14 +913,11 @@ function TableOrder({
                     {access.canTake && <MergeDialog order={order} />}
                     {access.canTake && <TransferDialog order={order} />}
                     {access.canClose && (
-                      <ConfirmAction
-                        testId="close-order"
-                        trigger={t('pos.order.close')}
-                        title={t('pos.order.closeTitle', { number: order.number })}
-                        description={t('pos.order.closeDescription')}
-                        confirm={t('pos.order.close')}
-                        run={() => closeOrder(store, closeAction, order.id)}
-                        onDone={reload}
+                      <CloseOrderDialog
+                        order={order}
+                        mode={closeUnpaid}
+                        reasons={closeUnpaidReasons}
+                        onClosed={reload}
                       />
                     )}
                   </>

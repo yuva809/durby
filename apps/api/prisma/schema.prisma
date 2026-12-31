@@ -1103,6 +1103,8 @@ model PosOrder {
   openedAt        DateTime           @default(now()) @map("opened_at") @db.Timestamptz(6)
   closedByUserId  String?            @map("closed_by_user_id") @db.Uuid
   closedAt        DateTime?          @map("closed_at") @db.Timestamptz(6)
+  /// Why it was closed with items not billed or not paid (ADR 0111); null otherwise.
+  closeReason     String?            @map("close_reason")
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   organization    Organization       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)

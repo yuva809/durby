@@ -357,7 +357,11 @@ All of these are append-only (no UPDATE/DELETE for `durby_app`, statement trigge
   (leftover cent on the largest rate). Only unbilled items take discounts; a discounted line is billed whole; a
   whole-order discount goes only onto a bill that takes everything unbilled (`409 pos.discount_needs_full_bill`).
   Removing one writes a counter-row.
-- **Closing** an order stays separate from billing (no payments yet).
+- **Closing** an order with something unpaid (ADR 0111): `pos.closeUnpaid` (`allow`, `warn`, `block`; organization or
+  location, default `warn`). Owed = items on no bill + unpaid checks of bills not cancelled. `warn` needs a reason, kept
+  in `pos_orders.close_reason` (`409 pos.close_reason_required`, `details.unpaid`); `block` refuses
+  (`409 pos.order_unpaid`). The till offers `pos.closeUnpaidReasons`, or the built-in ones (labels
+  `pos.closeUnpaid.reasons.*`). `POST /pos/orders/:id/close` takes `{ reason?: 1–40 }`, or no body.
 
 ### Permissions (location scope)
 

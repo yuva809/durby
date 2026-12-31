@@ -389,7 +389,10 @@ describe('GET /reservations/floor', () => {
     const order = (await get(r.owner, `/pos/tables/${r.t.T1}/order`)).body as {
       order: { id: string };
     };
-    expect((await send(r.owner, 'post', `/pos/orders/${order.order.id}/close`)).status).toBe(201);
+    expect(
+      (await send(r.owner, 'post', `/pos/orders/${order.order.id}/close`, { reason: 'Test' }))
+        .status,
+    ).toBe(201);
     const t1 = byName((await floorOf(r.owner, `locationId=${r.here}`)).data).T1!;
     expect(t1).toMatchObject({ state: 'free', occupied: false, current: null });
   });

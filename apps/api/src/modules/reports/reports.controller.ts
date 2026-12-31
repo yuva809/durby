@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import {
+  type CorrectionsReportResponse,
   type OverviewResponse,
   type ProfitReportResponse,
   type ReportPlacesResponse,
@@ -79,6 +80,24 @@ export class ReportsController {
   @Get('tips')
   tips(@Query(new ZodQuery(reportQuerySchema)) query: ReportQuery): Promise<TipsReportResponse> {
     return this.reports.tips(query);
+  }
+
+  /** The locations and business days of the corrections tab (ADR 0111). */
+  @RequireFeature('pos')
+  @RequirePermission('reports.corrections.read')
+  @Get('corrections/places')
+  correctionPlaces(): Promise<ReportPlacesResponse> {
+    return this.reports.placesFor('reports.corrections.read');
+  }
+
+  /** Cancelled items and bills, discounts, refunds and tables closed unpaid, and who did it (ADR 0111). */
+  @RequireFeature('pos')
+  @RequirePermission('reports.corrections.read')
+  @Get('corrections')
+  corrections(
+    @Query(new ZodQuery(reportQuerySchema)) query: ReportQuery,
+  ): Promise<CorrectionsReportResponse> {
+    return this.reports.corrections(query);
   }
 
   @RequireFeature('pos')

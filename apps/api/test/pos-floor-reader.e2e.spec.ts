@@ -175,7 +175,7 @@ describe('PosFloorReader', () => {
       expect(o.openedAt).toBeInstanceOf(Date);
       expect(o.openedAt.getTime()).toBeGreaterThanOrEqual(before - 5_000);
     }
-    await post(r.owner, `/pos/orders/${o1.id}/close`, {}).expect(201);
+    await post(r.owner, `/pos/orders/${o1.id}/close`, { reason: 'Test' }).expect(201);
     expect((await as(r.org, () => reader.openOrders(r.here))).map((o) => o.tableId)).toEqual([
       r.t2.id,
     ]);

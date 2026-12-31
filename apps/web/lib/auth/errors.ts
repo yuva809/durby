@@ -217,6 +217,8 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.line_not_found': 'pos.errors.lineNotFound',
   'pos.void_exceeds': 'pos.errors.voidExceeds',
   'pos.cancel_reason_required': 'pos.errors.cancelReasonRequired',
+  'pos.close_reason_required': 'pos.errors.closeReasonRequired',
+  'pos.order_unpaid': 'pos.errors.orderUnpaid',
   'pos.area_not_found': 'pos.errors.areaNotFound',
   'pos.area_name_taken': 'pos.errors.areaNameTaken',
   'pos.area_not_empty': 'pos.errors.areaNotEmpty',

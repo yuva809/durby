@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { PREP_STATIONS } from './catalog';
 import { DISCOUNT_REASON_MAX_LENGTH, discountSchema } from './pos-discounts';
@@ -90,6 +91,18 @@ export const voidLinesRequestSchema = z.strictObject({
   /** Why (ADR 0110); missing is refused while `pos.cancelReasonRequired` is on. */
   reason: z.string().trim().min(1).max(DISCOUNT_REASON_MAX_LENGTH).optional(),
 });
+
+/** `pos.closeUnpaid` (ADR 0111): what closing an order with something unpaid does. */
+export const CLOSE_UNPAID_MODES = ['allow', 'warn', 'block'] as const;
+export type CloseUnpaidMode = (typeof CLOSE_UNPAID_MODES)[number];
+
+/** The body may be missing: nothing to say when everything is paid. */
+export const closeOrderRequestSchema = z
+  .strictObject({
+    /** Why it is closed unpaid; ignored when all is paid, missing is refused while `pos.closeUnpaid` is `warn`. */
+    reason: z.string().trim().min(1).max(DISCOUNT_REASON_MAX_LENGTH).optional(),
+  })
+  .default({});
 
 export const orderLineSchema = z.object({
   id: z.uuid(),
@@ -247,6 +260,10 @@ export const tableOrderResponseSchema = z.object({
   cancelReasons: z.array(z.string()).default([]),
   /** `pos.cancelReasonRequired` there. */
   cancelReasonRequired: z.boolean().default(true),
+  /** `pos.closeUnpaid` there. */
+  closeUnpaid: z.enum(CLOSE_UNPAID_MODES).default('warn'),
+  /** `pos.closeUnpaidReasons` there; empty: the built-in reasons. */
+  closeUnpaidReasons: z.array(z.string()).default([]),
 });
 
 export const floorQuerySchema = z.object({ locationId: z.uuid().optional() });
@@ -289,6 +306,7 @@ export const transferOrderResponseSchema = z.object({
 export type TransferOrderRequest = z.infer<typeof transferOrderRequestSchema>;
 export type TransferOrderResponse = z.infer<typeof transferOrderResponseSchema>;
 export type SendTicketRequest = z.infer<typeof sendTicketRequestSchema>;
+export type CloseOrderRequest = z.infer<typeof closeOrderRequestSchema>;
 export type VoidLinesRequest = z.infer<typeof voidLinesRequestSchema>;
 export type UpdateOrderRequest = z.infer<typeof updateOrderRequestSchema>;
 export type OrderLine = z.infer<typeof orderLineSchema>;
@@ -306,3 +324,13 @@ export type TableOrderResponse = z.infer<typeof tableOrderResponseSchema>;
 export type FloorQuery = z.infer<typeof floorQuerySchema>;
 export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
 export type OrderListResponse = z.infer<typeof orderListResponseSchema>;
+
+/** What an order still owes: items on no bill, and checks of its bills that are not paid (ADR 0111). */
+export function unpaidGross(order: Pick<Order, 'unbilled' | 'bills'>): string {
+  return order.bills
+    .filter((bill) => !bill.cancelled)
+    .flatMap((bill) => bill.checks)
+    .filter((check) => !check.receiptId)
+    .reduce((sum, check) => sum.plus(check.gross), new Decimal(order.unbilled))
+    .toFixed(2);
+}

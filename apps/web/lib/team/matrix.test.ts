@@ -85,11 +85,16 @@ describe('permissionMatrix (ADR 0050)', () => {
         .sections.filter((s) => s.module === 'reports')
         .flatMap((s) => s.rows.map((r) => r.row));
     expect(rows(['reports', 'inventory', 'orders'])).toEqual([]);
-    expect(rows(['reports', 'pos'])).toEqual(['reports.sales', 'reports.tips']);
+    expect(rows(['reports', 'pos'])).toEqual([
+      'reports.sales',
+      'reports.tips',
+      'reports.corrections',
+    ]);
     expect(rows(['reports', 'pos', 'reservations'])).toEqual([
       'reports.sales',
       'reports.reservations',
       'reports.tips',
+      'reports.corrections',
     ]);
   });
 

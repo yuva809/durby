@@ -165,6 +165,8 @@ describe('/api/v1/settings', () => {
           ['pos.discountReasons', { reasons: [] }],
           ['pos.cancelReasons', { reasons: [] }],
           ['pos.cancelReasonRequired', true],
+          ['pos.closeUnpaid', 'warn'],
+          ['pos.closeUnpaidReasons', { reasons: [] }],
         ].map(([key, value]) => ({ key, value, source: 'default', dataBound: false })),
         {
           key: 'inventory.valuationMethod',

@@ -1,6 +1,7 @@
 import { LOCALES } from '@durby/i18n';
 import { z } from 'zod';
 import { discountReasonsSchema } from './api/pos-discounts';
+import { CLOSE_UNPAID_MODES } from './api/pos-orders';
 import { CURRENCY_CODES } from './currencies';
 import {
   DEFAULT_TURN_TIMES,
@@ -496,6 +497,24 @@ export const SETTINGS = {
     description: 'platform.settings.posCancelReasonRequired.description',
     schema: z.boolean(),
     default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // Closing an order with items not billed or not paid (ADR 0111): warn asks for a reason, block refuses.
+  'pos.closeUnpaid': define({
+    label: 'platform.settings.posCloseUnpaid.name',
+    description: 'platform.settings.posCloseUnpaid.description',
+    schema: z.enum(CLOSE_UNPAID_MODES),
+    default: 'warn',
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // The reasons offered then; empty: the built-in ones.
+  'pos.closeUnpaidReasons': define({
+    label: 'platform.settings.posCloseUnpaidReasons.name',
+    description: 'platform.settings.posCloseUnpaidReasons.description',
+    schema: discountReasonsSchema,
+    default: { reasons: [] },
     scopes: ALL_SCOPES,
     dataBound: false,
   }),

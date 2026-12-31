@@ -79,6 +79,7 @@ A key that is useless without another module's feature names it (`needs`): Manag
 | `reservations.setup.manage`                             | location     | reservable tables, combinations, booking page                                        |
 | `reports.sales.read`                                    | location     | overview, sales and table reports ([reports](../modules/reports.md)); needs `pos`    |
 | `reports.reservations.read`                             | location     | reservation reports; needs `reservations`                                            |
+| `reports.corrections.read`                              | location     | cancellations, discounts, refunds, tables closed unpaid (ADR 0111); needs `pos`      |
 
 - **organization** scope: only memberships with `all_locations = true` can hold it.
 - **location** scope (later module keys, e.g. inventory): held per location. A location-limited membership holds only

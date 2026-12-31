@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import type { MetricKey, SalesFigures } from '@durby/shared';
+import type { CorrectionKind, MetricKey, SalesFigures } from '@durby/shared';
 
 /** What the fact tables answer for a span, before any metric is worked out. */
 export interface SalesSums {
@@ -45,7 +45,11 @@ export interface TipSums {
   count: number;
 }
 
+/** Cancelled, discounted, refunded and unpaid amounts, and how many of each (ADR 0111). */
+export type CorrectionSums = Record<CorrectionKind, { count: number; amount: Decimal }>;
+
 export interface MetricSums {
+  corrections: CorrectionSums;
   tips: TipSums;
   profit: ProfitSums;
   sales: SalesSums;
@@ -115,6 +119,16 @@ export const METRIC = {
   'tips.cash': ({ tips }: Pick<MetricSums, 'tips'>) => tips.cash.toFixed(2),
   'tips.card': ({ tips }: Pick<MetricSums, 'tips'>) => tips.card.toFixed(2),
   'tips.count': ({ tips }: Pick<MetricSums, 'tips'>) => tips.count,
+  'corrections.unpaid': ({ corrections: c }: Pick<MetricSums, 'corrections'>) =>
+    c.unpaid.amount.toFixed(2),
+  'corrections.items': ({ corrections: c }: Pick<MetricSums, 'corrections'>) =>
+    c.item.amount.toFixed(2),
+  'corrections.bills': ({ corrections: c }: Pick<MetricSums, 'corrections'>) =>
+    c.bill.amount.toFixed(2),
+  'corrections.discounts': ({ corrections: c }: Pick<MetricSums, 'corrections'>) =>
+    c.discount.amount.toFixed(2),
+  'corrections.refunds': ({ corrections: c }: Pick<MetricSums, 'corrections'>) =>
+    c.refund.amount.toFixed(2),
 } as const satisfies Record<MetricKey, (sums: MetricSums) => string | number | null>;
 
 export function salesFigures(sales: SalesSums): SalesFigures {

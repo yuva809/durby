@@ -248,6 +248,48 @@ export const tipsReportResponseSchema = z.object({
   days: z.array(tipFiguresSchema.extend({ day: z.iso.date() })),
 });
 
+/** `item` a cancelled item, `bill` a cancelled bill, `unpaid` a table closed without payment (ADR 0111). */
+export const CORRECTION_KINDS = ['unpaid', 'item', 'bill', 'discount', 'refund'] as const;
+export type CorrectionKind = (typeof CORRECTION_KINDS)[number];
+
+const correctionSumSchema = z.object({ count: z.int(), amount: money });
+const correctionSumsSchema = z.object({
+  unpaid: correctionSumSchema,
+  item: correctionSumSchema,
+  bill: correctionSumSchema,
+  discount: correctionSumSchema,
+  refund: correctionSumSchema,
+});
+
+export const correctionsReportResponseSchema = z.object({
+  currency: z.string(),
+  totals: correctionSumsSchema,
+  /** Who did it, by name. `name` null: no longer a member, or a member without a name. */
+  people: z.array(
+    correctionSumsSchema.extend({ userId: z.uuid().nullable(), name: z.string().nullable() }),
+  ),
+  /** Every correction, newest first. */
+  entries: z.array(
+    z.object({
+      id: z.uuid(),
+      kind: z.enum(CORRECTION_KINDS),
+      /** Date and time on the location's clock. */
+      date: z.iso.date(),
+      time: z.string(),
+      locationId: z.uuid(),
+      table: z.string().nullable(),
+      /** The product, the check, receipt or order number; null for a discount on a whole order. */
+      subject: z.string().nullable(),
+      /** Portions, for cancelled items only. */
+      quantity: z.int().nullable(),
+      amount: money,
+      reason: z.string().nullable(),
+      userId: z.uuid().nullable(),
+      name: z.string().nullable(),
+    }),
+  ),
+});
+
 /** The locations a report tab may show, each with its business day now, and how to format (docs/modules/reports.md). */
 export const reportPlacesResponseSchema = z.object({
   locale: z.string(),
@@ -268,6 +310,8 @@ export type SalesCategoriesResponse = z.infer<typeof salesCategoriesResponseSche
 export type TablesReportResponse = z.infer<typeof tablesReportResponseSchema>;
 export type ReservationsReportResponse = z.infer<typeof reservationsReportResponseSchema>;
 export type ProfitReportResponse = z.infer<typeof profitReportResponseSchema>;
+export type CorrectionSums = z.infer<typeof correctionSumsSchema>;
+export type CorrectionsReportResponse = z.infer<typeof correctionsReportResponseSchema>;
 export type TipsReportResponse = z.infer<typeof tipsReportResponseSchema>;
 
 export const REPORTS_ERROR_CODES = ['reports.location_not_found'] as const;

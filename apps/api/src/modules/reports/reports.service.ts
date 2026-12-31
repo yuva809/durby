@@ -2,6 +2,9 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import {
   businessDay,
+  CORRECTION_KINDS,
+  type CorrectionKind,
+  type CorrectionsReportResponse,
   type OverviewResponse,
   type ReportPlacesResponse,
   type PermissionKey,
@@ -16,6 +19,7 @@ import {
   type TablesReportResponse,
   type TipsReportResponse,
   TURN_TIME_BANDS,
+  zonedParts,
 } from '@durby/shared';
 import { Clock } from '../../platform/auth';
 import { SettingsService } from '../../platform/config/settings';
@@ -28,14 +32,15 @@ import {
   type TenantTransactionClient,
 } from '../../platform/tenancy';
 import { CatalogLookup } from '../catalog';
-import { type ReceiptTip, TipReader } from '../fiscal';
+import { type ReceiptTip, RefundReader, TipReader } from '../fiscal';
 import { ConsumptionCostReader } from '../inventory';
-import { PosFloorReader } from '../pos';
+import { PosCorrectionsReader, PosFloorReader } from '../pos';
 import { DayFigures } from './day-figures';
 import { FactsReader, spansOf } from './facts-reader';
 import {
   addSales,
   changePercent,
+  type CorrectionSums,
   METRIC,
   NO_SALES,
   percent,
@@ -69,6 +74,8 @@ export class ReportsService {
     private readonly costs: ConsumptionCostReader,
     private readonly tipReader: TipReader,
     private readonly members: MemberNames,
+    private readonly tillCorrections: PosCorrectionsReader,
+    private readonly refundReader: RefundReader,
   ) {}
 
   /** The home page (ADR 0082): active locations now, and yesterday against their normal day. */
@@ -138,7 +145,8 @@ export class ReportsService {
       | 'reports.sales.read'
       | 'reports.reservations.read'
       | 'reports.profit.read'
-      | 'reports.tips.read',
+      | 'reports.tips.read'
+      | 'reports.corrections.read',
   ): Promise<ReportPlacesResponse> {
     const now = this.clock.now();
     return this.read(
@@ -457,6 +465,57 @@ export class ReportsService {
     });
   }
 
+  /** Everything taken back, given away or left unpaid, with who did it and why (ADR 0111). */
+  corrections(query: ReportQuery): Promise<CorrectionsReportResponse> {
+    return this.read('reports.corrections.read', query, async (places, tx) => {
+      const db = asTenantDb(tx);
+      const spans = spansOf(places, periodOf(query));
+      const refunds = await this.refundReader.refunds(spans, db);
+      const tables = await this.tillCorrections.checkTables(
+        refunds.flatMap((r) => r.guestCheckId ?? []),
+        db,
+      );
+      const rows = [
+        ...(await this.tillCorrections.corrections(spans, db)),
+        ...refunds.map(({ number, guestCheckId, ...refund }) => ({
+          ...refund,
+          kind: 'refund' as const,
+          tableName: tables.get(guestCheckId ?? '') ?? null,
+          subject: number,
+          quantity: null,
+        })),
+      ].sort((a, b) => b.at.getTime() - a.at.getTime() || a.id.localeCompare(b.id));
+      const names = await this.members.forUsers(db, [
+        ...new Set(rows.flatMap((r) => r.userId ?? [])),
+      ]);
+      const nameOf = (userId: string | null) => (userId && names.get(userId)) || null;
+      const zones = new Map(places.map((p) => [p.locationId, p.clock.timeZone]));
+      const totals = new CorrectionSum();
+      const people = new Map<string | null, CorrectionSum>();
+      for (const row of rows) {
+        totals.add(row.kind, row.amount);
+        if (!people.has(row.userId)) people.set(row.userId, new CorrectionSum());
+        people.get(row.userId)!.add(row.kind, row.amount);
+      }
+      return {
+        currency: await this.settings.get('currency', {}, tx),
+        totals: totals.figures(),
+        people: [...people]
+          .map(([userId, sum]) => ({ userId, name: nameOf(userId), ...sum.figures() }))
+          .sort(
+            (a, b) =>
+              Number(a.name === null) - Number(b.name === null) ||
+              (a.name ?? '').localeCompare(b.name ?? '') ||
+              (a.userId ?? '').localeCompare(b.userId ?? ''),
+          ),
+        entries: rows.map(({ at, tableName, ...row }) => {
+          const { date, time } = zonedParts(at, zones.get(row.locationId)!);
+          return { ...row, date, time, table: tableName, name: nameOf(row.userId) };
+        }),
+      };
+    });
+  }
+
   /** Sums over all places, each over its own span. */
   private async total(places: Place[], span: (place: Place) => Span, tx: TenantTransactionClient) {
     return addSales((await this.facts.sales(spansOf(places, span), tx)).values());
@@ -535,6 +594,31 @@ class TipSum implements TipSums {
       cash: METRIC['tips.cash'](sums),
       card: METRIC['tips.card'](sums),
       count: METRIC['tips.count'](sums),
+    };
+  }
+}
+
+/** Corrections by kind: how many, and how much. */
+class CorrectionSum {
+  private readonly sums = Object.fromEntries(
+    CORRECTION_KINDS.map((kind) => [kind, { count: 0, amount: new Decimal(0) }]),
+  ) as CorrectionSums;
+
+  add(kind: CorrectionKind, amount: string): void {
+    const sum = this.sums[kind];
+    sum.count += 1;
+    sum.amount = sum.amount.plus(amount);
+  }
+
+  figures() {
+    const sums = { corrections: this.sums };
+    const { unpaid, item, bill, discount, refund } = this.sums;
+    return {
+      unpaid: { count: unpaid.count, amount: METRIC['corrections.unpaid'](sums) },
+      item: { count: item.count, amount: METRIC['corrections.items'](sums) },
+      bill: { count: bill.count, amount: METRIC['corrections.bills'](sums) },
+      discount: { count: discount.count, amount: METRIC['corrections.discounts'](sums) },
+      refund: { count: refund.count, amount: METRIC['corrections.refunds'](sums) },
     };
   }
 }

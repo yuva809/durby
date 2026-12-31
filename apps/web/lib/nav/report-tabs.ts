@@ -30,4 +30,11 @@ export const REPORT_TABS: readonly NavItem[] = [
     alsoFeatures: ['inventory'],
   },
   tab('report-tips', '/reports/tips', 'reports.tabs.tips', 'reports.tips.read', 'pos'),
+  tab(
+    'report-corrections',
+    '/reports/corrections',
+    'reports.tabs.corrections',
+    'reports.corrections.read',
+    'pos',
+  ),
 ];

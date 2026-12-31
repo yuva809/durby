@@ -124,7 +124,7 @@ describe('reservations: pos order events', () => {
       ).body,
     ).order.id;
   const closeOrder = (r: Restaurant, orderId: string) =>
-    post(r.owner, `/pos/orders/${orderId}/close`).expect(201);
+    post(r.owner, `/pos/orders/${orderId}/close`, { reason: 'Test' }).expect(201);
   const detail = async (r: Restaurant, id: string) =>
     reservationDetailSchema.parse((await get(r.owner, `/reservations/${id}`).expect(200)).body);
 

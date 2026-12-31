@@ -116,7 +116,7 @@ describe('pos table states', () => {
     const r = await restaurant();
     const order = await openOrder(r);
     expect((await tile(r)).needsCleaningSince).toBeNull();
-    await post(r.owner, `/pos/orders/${order}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${order}/close`, { reason: 'Test' }).expect(201);
 
     const after = await tile(r);
     expect(after.order).toBeNull();
@@ -139,10 +139,12 @@ describe('pos table states', () => {
 
     // Closed again, then the next guests order without anyone tapping Cleaned.
     const next = await openOrder(r);
-    await post(r.owner, `/pos/orders/${next}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${next}/close`, { reason: 'Test' }).expect(201);
     expect((await tile(r)).needsCleaningSince).not.toBeNull();
     await openOrder(r);
-    await post(r.owner, `/pos/orders/${(await tile(r)).order!.id}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${(await tile(r)).order!.id}/close`, {
+      reason: 'Test',
+    }).expect(201);
     await openOrder(r);
     const busy = await tile(r);
     expect(busy.needsCleaningSince).toBeNull();
@@ -158,7 +160,7 @@ describe('pos table states', () => {
       value: false,
     }).expect(200);
     const order = await openOrder(r);
-    await post(r.owner, `/pos/orders/${order}/close`).expect(201);
+    await post(r.owner, `/pos/orders/${order}/close`, { reason: 'Test' }).expect(201);
     expect((await tile(r)).needsCleaningSince).toBeNull();
   });
 
