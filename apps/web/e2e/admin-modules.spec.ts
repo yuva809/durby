@@ -96,7 +96,7 @@ test('a customer gets exactly the modules staff pick, and later changes reach th
   for (const id of ['catalog', 'service', 'kitchen', 'bar', 'tables']) {
     await expect(nav.getByTestId(`nav-${id}`)).toBeVisible();
   }
-  for (const id of ['inventory', 'host', 'reservations']) {
+  for (const id of ['inventory', 'reservations']) {
     await expect(nav.getByTestId(`nav-${id}`)).toHaveCount(0);
   }
 
@@ -112,7 +112,7 @@ test('a customer gets exactly the modules staff pick, and later changes reach th
   await saveChanges(page, 'Back to the plan');
   await expect(page.getByTestId('module-reset-reservations')).toHaveCount(0);
   await owner.reload();
-  await expect(nav.getByTestId('nav-host')).toBeVisible();
+  // One item for Host, Bookings and Customers (lib/nav/reservation-tabs.ts).
   await expect(nav.getByTestId('nav-reservations')).toBeVisible();
   await owner.context().close();
 });
