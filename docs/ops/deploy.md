@@ -6,7 +6,7 @@ Production is at **https://app.durby.tech** since [ADR 0039](../adr/0039-app-dom
 Moving an existing server to the new domain: [production.md](production.md) → Moving production to app.durby.tech.
 
 ```
-GitHub: push to main / development ─► Deploy (no CI gate, ADR 0034)
+GitHub: push to main / development ─► CI ─► Deploy, only when CI passes (ADR 0034)
                                      └─ SSH as deploy ─► /opt/durby[-dev]/bin/release.sh
                                                          ├─ git fetch + docker build 3 images (tag = commit SHA)
                                                          └─ bin/deploy.sh <sha>
@@ -23,7 +23,7 @@ Server /opt/durby (project "durby"):
 | Images          | built on the server: `<IMAGE_PREFIX>-{api,api-migrate,web}:<sha>`                                     |
 | Server config   | `infra/server/` in the repo, copied on every deploy                                                   |
 | Secrets         | `/opt/durby/.env` on the server only (mode 600)                                                       |
-| Deploy workflow | `.github/workflows/deploy.yml`                                                                        |
+| Deploy workflow | `.github/workflows/deploy.yml`, called by `ci.yml`                                                    |
 | Backups         | `/opt/durby/backups` (7 days) + Hetzner Storage Box (7 days, monthly archive 11 years), age-encrypted |
 
 Server layout:
@@ -216,7 +216,7 @@ No registry secret is needed: the server builds the images itself (`bin/release.
 
 ### 8. First deploy
 
-Merge to `main` (or push). After CI passes, **Deploy** builds the images and deploys. On the very first
+Merge to `main` (or push). After CI passes, its **Deploy** job builds the images on the server and deploys. On the very first
 start Postgres initializes its volume and `postgres-init/01-roles.sh` creates `durby_migrator` and `durby_app` with
 the passwords from `.env`. Then:
 
@@ -327,18 +327,19 @@ error type only (`invitation mail failed`); check `bin/dc logs api` and the prov
 
 ## Deploying
 
-Every push to `main` or `development` deploys that branch's stack (`.github/workflows/deploy.yml`, ADR 0034). There
-is no CI gate: run `pnpm lint && pnpm typecheck && pnpm test` and `pnpm format:check` before you push. The workflow:
+Every push to `main` or `development` runs CI (`.github/workflows/ci.yml`) and, when every check passes, deploys that
+branch's stack (`.github/workflows/deploy.yml`, ADR 0034). If a check fails, nothing is deployed and the running release
+stays. The deploy:
 
 1. **Connect:** SSH as `deploy` with the `staging` environment secrets (`STAGING_SSH_*`).
 2. **Scripts:** uploads `infra/server/bin` from the pushed commit into the stack (`/opt/durby` for `main`,
    `/opt/durby-dev` for `development`); the stack's `.env` must already exist.
-3. **Release:** runs `bin/release.sh` there, which builds the branch head on the server and runs `bin/deploy.sh <sha>`
+3. **Release:** runs `bin/release.sh` there, which builds the commit CI checked on the server (`--commit <sha>`) and runs `bin/deploy.sh <sha>`
    ([Deploying from the server](#deploying-from-the-server-binreleasesh)).
 4. **Check:** `GET <site>/api/v1/health` must return `status: ok`.
 
-Redeploy by hand from GitHub: Actions → **Deploy** → _Run workflow_ on the branch. Without Actions, run
-`bin/release.sh` on the server.
+Redeploy by hand from GitHub: Actions → **Deploy** → _Run workflow_ on the branch. This does not wait for CI. Without
+Actions, run `bin/release.sh` on the server.
 
 `bin/deploy.sh <sha>` on the server:
 
@@ -382,6 +383,7 @@ takes a few minutes.
 ssh deploy@<server>                # or ssh <you>@<server>, then: sudo -iu deploy
 cd /opt/durby
 bin/release.sh                     # build and deploy the head of DEPLOY_BRANCH
+bin/release.sh --commit <sha>      # ... or one commit of it (skipped if a newer one is deployed)
 bin/dc ps                          # api, web, worker healthy
 curl -fsS https://<domain>/api/v1/health
 ```

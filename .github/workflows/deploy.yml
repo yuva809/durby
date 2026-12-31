@@ -1,13 +1,12 @@
 name: Deploy
 
-# Every push to main or development deploys that branch's stack (ADR 0034): main → production in /opt/durby on the
-# production server (STAGING_SSH_* secrets), development → dev in /opt/durby-dev on its own server (DEV_SSH_*
-# secrets, since 2026-12-01). No CI gate: run `pnpm lint && pnpm typecheck && pnpm test`
-# before merging. The server builds the images itself (bin/release.sh), so this job only connects over SSH.
+# Deploys one branch's stack (ADR 0034): main → production in /opt/durby on the production server (STAGING_SSH_*
+# secrets), development → dev in /opt/durby-dev on its own server (DEV_SSH_* secrets, since 2026-12-01). Called by
+# ci.yml after every check passed on a push to one of them. The server builds the images itself (bin/release.sh), so
+# this job only connects over SSH.
 on:
-  push:
-    branches: [main, development]
-  # Redeploy the branch head by hand (e.g. after changing .env on the server).
+  workflow_call:
+  # Deploy the branch head by hand (e.g. after changing .env on the server). Does NOT wait for CI.
   workflow_dispatch:
 
 # One deploy per branch at a time; a queued deploy waits instead of cancelling the running one.
@@ -59,8 +58,9 @@ jobs:
             { echo "::error::$DEPLOY_DIR/.env is missing (docs/ops/deploy.md → Environments and branches)"; exit 1; }
           tar -C infra/server -cz bin | ssh durby "tar -C '$DEPLOY_DIR' -xz"
 
+      # Exactly the commit CI checked, never a newer branch head it hasn't seen.
       - name: Build and deploy on the server
-        run: ssh durby "'$DEPLOY_DIR/bin/release.sh'"
+        run: ssh durby "'$DEPLOY_DIR/bin/release.sh' --commit '$GITHUB_SHA'"
 
       # Readiness through Caddy: DB + Redis up and the api answering.
       - name: Check /api/v1/health
