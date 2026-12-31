@@ -106,6 +106,7 @@ describe('roles API', () => {
       'pos.orders.discount',
       'pos.bills.print',
       'pos.bills.cancel',
+      'pos.receipts.refund',
       'pos.kitchen.use',
       'pos.bar.use',
       'reservations.bookings.read',

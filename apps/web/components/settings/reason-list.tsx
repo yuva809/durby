@@ -15,33 +15,51 @@ import { errorLabel } from '../../lib/auth/errors';
 import { deleteSetting, putSetting } from '../../lib/settings/api';
 import { useActionKey } from '../../lib/use-action-key';
 import { STANDARD_REASONS } from '../pos/discount-dialog';
+import { STANDARD_CANCEL_REASONS } from '../pos/void-dialog';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 
-const KEY = 'pos.discountReasons';
+/** Each list: its setting, its built-in reasons and the prefix of its title and description. */
+const LISTS = {
+  discount: {
+    key: 'pos.discountReasons',
+    standard: STANDARD_REASONS,
+    title: 'pos.discountReasons.title',
+    description: 'pos.discountReasons.description',
+  },
+  cancel: {
+    key: 'pos.cancelReasons',
+    standard: STANDARD_CANCEL_REASONS,
+    title: 'pos.cancelReasons.title',
+    description: 'pos.cancelReasons.description',
+  },
+} as const;
 
 /**
- * The reasons the Discount dialog offers (docs/modules/pos.md → Step 4b, ADR 0036 §5), for all locations or one
- * location's own. Starts with the reasons in use; an empty setting means the built-in ones.
+ * The reasons the Discount dialog (docs/modules/pos.md → Step 4b, ADR 0036 §5) or the Cancel items dialog (ADR 0110)
+ * offers, for all locations or one location's own. Starts with the reasons in use; an empty setting means the built-in ones.
  */
-export function DiscountReasons({
+export function ReasonList({
+  list,
   locationId,
   setting,
   onChanged,
 }: {
+  list: keyof typeof LISTS;
   locationId: string | null;
   setting: ResolvedSetting | undefined;
   onChanged: () => void;
 }) {
   const t = useT();
+  const { key: KEY, standard, title, description } = LISTS[list];
   const { store, session } = useAuth();
   const save = useActionKey();
   const reset = useActionKey();
   const canManage = session?.activePermissions.includes('platform.settings.manage') ?? false;
   const stored = discountReasonsSchema.safeParse(setting?.value);
   const own = stored.success ? stored.data.reasons : [];
-  const start = own.length > 0 ? own : STANDARD_REASONS.map((label) => t(label));
+  const start = own.length > 0 ? own : standard.map((label) => t(label));
   const [rows, setRows] = useState(() => start.map((text, key) => ({ key, text })));
   const [nextKey, setNextKey] = useState(start.length);
   const [busy, setBusy] = useState(false);
@@ -81,10 +99,10 @@ export function DiscountReasons({
   }
 
   return (
-    <Card className="flex max-w-2xl flex-col gap-4 p-4" data-testid="discount-reasons">
+    <Card className="flex max-w-2xl flex-col gap-4 p-4" data-testid={`${list}-reasons`}>
       <div className="flex flex-col gap-1">
-        <h2 className="font-semibold">{t('pos.discountReasons.title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('pos.discountReasons.description')}</p>
+        <h2 className="font-semibold">{t(title)}</h2>
+        <p className="text-sm text-muted-foreground">{t(description)}</p>
       </div>
       <ol className="flex flex-col gap-2">
         {rows.map((row, i) => (
@@ -98,7 +116,7 @@ export function DiscountReasons({
               onChange={(e) =>
                 edit(rows.map((r) => (r.key === row.key ? { ...r, text: e.target.value } : r)))
               }
-              data-testid="discount-reason-input"
+              data-testid={`${list}-reason-input`}
             />
             {canManage && (
               <>
@@ -148,7 +166,7 @@ export function DiscountReasons({
               edit([...rows, { key: nextKey, text: '' }]);
               setNextKey(nextKey + 1);
             }}
-            data-testid="discount-reason-add"
+            data-testid={`${list}-reason-add`}
           >
             <Plus aria-hidden />
             {t('pos.discountReasons.add')}
@@ -157,7 +175,7 @@ export function DiscountReasons({
             type="button"
             disabled={busy || !changed}
             onClick={submit}
-            data-testid="discount-reasons-save"
+            data-testid={`${list}-reasons-save`}
           >
             {t('platform.common.save')}
           </Button>
@@ -169,7 +187,7 @@ export function DiscountReasons({
               onClick={() =>
                 void write(() => deleteSetting(store, reset, KEY, locationId ?? undefined))
               }
-              data-testid="discount-reasons-reset"
+              data-testid={`${list}-reasons-reset`}
             >
               {t(
                 locationId === null

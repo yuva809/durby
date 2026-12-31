@@ -135,6 +135,7 @@ describe('pos seat numbers', () => {
     );
     const line = sent.order.tickets[0]!.lines[0]!;
     await post(r.owner, `/pos/orders/${sent.order.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId: line.id, quantity: 1 }],
     }).expect(201);
     const voided = orderSchema.parse(

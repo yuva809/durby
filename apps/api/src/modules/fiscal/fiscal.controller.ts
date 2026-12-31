@@ -113,7 +113,7 @@ export class FiscalController {
   }
 
   /** Storno of a whole receipt (ADR 0091). */
-  @RequirePermission('pos.bills.cancel')
+  @RequirePermission('pos.receipts.refund')
   @Idempotent()
   @Post('receipts/:id/cancel')
   cancel(
@@ -124,7 +124,7 @@ export class FiscalController {
   }
 
   /** Partial refund of a sale (ADR 0093). */
-  @RequirePermission('pos.bills.cancel')
+  @RequirePermission('pos.receipts.refund')
   @Idempotent()
   @Post('receipts/:id/refund')
   refund(

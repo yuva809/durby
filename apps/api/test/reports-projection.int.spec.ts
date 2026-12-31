@@ -211,6 +211,7 @@ describe('reports projection', () => {
 
     // Voiding the whole second round takes it back.
     await post(s.owner, `/pos/orders/${order.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId: colaLine, quantity: 1 }],
     }).expect(201);
     await post(s.owner, `/pos/orders/${order.id}/close`).expect(201);
@@ -226,6 +227,7 @@ describe('reports projection', () => {
     const s = await setup();
     const order = await send(s.owner, s.t1, [[s.soup, 1]]);
     await post(s.owner, `/pos/orders/${order.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }],
     }).expect(201);
     await deliver(s.org);
@@ -292,6 +294,7 @@ describe('reports projection', () => {
       .flatMap((t) => t.lines)
       .find((l) => l.productName === 'Soup')!.id;
     await post(s.owner, `/pos/orders/${b.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId: soupLine, quantity: 1 }],
     }).expect(201);
     await deliver(s.org);
@@ -316,6 +319,7 @@ describe('reports projection', () => {
     await post(s.owner, `/pos/orders/${a.id}/merge`, { orderId: b.id }).expect(201);
     await post(s.owner, `/pos/orders/${b.id}/merge`, { orderId: c.id }).expect(201);
     await post(s.owner, `/pos/orders/${c.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId: a.tickets[0]!.lines[0]!.id, quantity: 1 }],
     }).expect(201);
     await deliver(s.org);

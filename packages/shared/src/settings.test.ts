@@ -69,6 +69,8 @@ describe('settings registry', () => {
       'pos.tableCleaning',
       'pos.menuShowPictures',
       'pos.discountReasons',
+      'pos.cancelReasons',
+      'pos.cancelReasonRequired',
       'inventory.valuationMethod',
       'inventory.targetFoodCostPercent',
       'inventory.allowNegativeStock',

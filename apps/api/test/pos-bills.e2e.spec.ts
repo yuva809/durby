@@ -279,6 +279,7 @@ describe('pos bills and guest checks', () => {
       const bill = await billed(r.owner, { orderIds: [o.id] });
 
       const blocked = await post(manager, `/pos/orders/${o.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId, quantity: 1 }],
       }).expect(409);
       expect(blocked.body).toMatchObject({ code: 'pos.line_billed' });
@@ -298,6 +299,7 @@ describe('pos bills and guest checks', () => {
       });
 
       await post(manager, `/pos/orders/${o.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId, quantity: 1 }],
       }).expect(201);
       const rebilled = await billed(r.owner, { orderIds: [o.id] });
@@ -305,17 +307,16 @@ describe('pos bills and guest checks', () => {
       expect(rebilled.checks[0]!.number).toBe(`CHK-${year}-000002`);
     });
 
-    it('needs a reason; cashiers and waiters may not cancel', async () => {
+    it('needs a reason; waiters may cancel, cashiers may not (ADR 0110)', async () => {
       const r = await restaurant();
       const cashier = await memberToken(r.org, 'cashier');
       const waiter = await memberToken(r.org, 'waiter');
       const o = await sent(r.owner, r.table, [{ productId: r.soup, quantity: 1 }]);
       const bill = await billed(cashier, { orderIds: [o.id] });
       await post(r.owner, `/pos/bills/${bill.id}/cancel`, { reason: '  ' }).expect(400);
-      for (const token of [cashier, waiter]) {
-        const res = await post(token, `/pos/bills/${bill.id}/cancel`, { reason: 'x' }).expect(403);
-        expect(res.body).toMatchObject({ details: { permission: 'pos.bills.cancel' } });
-      }
+      const res = await post(cashier, `/pos/bills/${bill.id}/cancel`, { reason: 'x' }).expect(403);
+      expect(res.body).toMatchObject({ details: { permission: 'pos.bills.cancel' } });
+      await post(waiter, `/pos/bills/${bill.id}/cancel`, { reason: 'x' }).expect(201);
     });
   });
 

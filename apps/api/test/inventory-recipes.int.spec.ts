@@ -417,6 +417,7 @@ describe('inventory recipes and sales consumption', () => {
       await withRecipes(r);
       const { order } = await sendItems(r, [{ productId: r.soup, quantity: 2 }]);
       await send('post', r.owner, `/pos/orders/${order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }],
       }).expect(201);
       expect(await deliver(r.org.id)).toEqual(['applied', 'applied']);
@@ -442,6 +443,7 @@ describe('inventory recipes and sales consumption', () => {
       ]);
       const soupLine = order.tickets.flatMap((t) => t.lines).find((l) => l.productId === r.soup)!;
       await send('post', r.owner, `/pos/orders/${order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId: soupLine.id, quantity: 1 }],
       }).expect(201);
       await deliver(r.org.id);

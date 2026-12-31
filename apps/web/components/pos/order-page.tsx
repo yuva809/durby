@@ -248,6 +248,8 @@ async function tableOrder(
       processing: { kitchen: true, bar: true },
       payAtTable: false,
       discountReasons: [],
+      cancelReasons: [],
+      cancelReasonRequired: true,
       partial: known.order !== null || known.unknown === true,
     },
   };
@@ -647,7 +649,16 @@ function TableOrder({
 
   return (
     <Loaded resource={view} reload={reload}>
-      {({ table, order, processing, payAtTable, discountReasons, partial }) => {
+      {({
+        table,
+        order,
+        processing,
+        payAtTable,
+        discountReasons,
+        cancelReasons,
+        cancelReasonRequired,
+        partial,
+      }) => {
         const bill = order ? billLines(order) : [];
         const labels = sendLabels(cart, processing);
         const sendAction =
@@ -773,7 +784,12 @@ function TableOrder({
                   !offline &&
                   access.canVoid &&
                   order.totals.itemCount > 0 ? (
-                    <VoidDialog order={order} onVoided={afterWrite} />
+                    <VoidDialog
+                      order={order}
+                      reasons={cancelReasons}
+                      reasonRequired={cancelReasonRequired}
+                      onVoided={afterWrite}
+                    />
                   ) : null
                 }
               />

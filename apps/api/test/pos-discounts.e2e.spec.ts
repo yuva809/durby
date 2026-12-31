@@ -209,6 +209,7 @@ describe('pos discounts', () => {
       reason: 'Comp',
     }).expect(201);
     const voided = await post(r.owner, `/pos/orders/${o.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId: line, quantity: 1 }],
     }).expect(409);
     expect(voided.body).toMatchObject({ code: 'pos.discount_active' });
@@ -224,17 +225,19 @@ describe('pos discounts', () => {
     expect(late.body).toMatchObject({ code: 'pos.discount_invalid' });
   });
 
-  it('lets managers give discounts; waiters and cashiers may not', async () => {
+  it('lets managers and waiters give discounts; cashiers may not (ADR 0110)', async () => {
     const r = await restaurant();
     const manager = await memberToken(r.org, 'manager');
     const waiter = await memberToken(r.org, 'waiter');
     const cashier = await memberToken(r.org, 'cashier');
     const o = await sent(waiter, r.table, [{ productId: r.soup, quantity: 1 }]);
     const body = { kind: 'percent', value: '10', reason: 'Comp' };
-    for (const token of [waiter, cashier]) {
-      const res = await post(token, `/pos/orders/${o.id}/discounts`, body).expect(403);
-      expect(res.body).toMatchObject({ details: { permission: 'pos.orders.discount' } });
-    }
+    const res = await post(cashier, `/pos/orders/${o.id}/discounts`, body).expect(403);
+    expect(res.body).toMatchObject({ details: { permission: 'pos.orders.discount' } });
+    const given = discountSchema.parse(
+      (await post(waiter, `/pos/orders/${o.id}/discounts`, body).expect(201)).body,
+    );
+    await post(waiter, `/pos/orders/${o.id}/discounts/${given.id}/void`).expect(201);
     await post(manager, `/pos/orders/${o.id}/discounts`, body).expect(201);
   });
 

@@ -53,7 +53,7 @@ export class RefundService {
       },
     });
     if (!sale) throw checkoutErrors.receiptNotFound();
-    await this.access.assert('pos.bills.cancel', { locationId: sale.locationId });
+    await this.access.assert('pos.receipts.refund', { locationId: sale.locationId });
     if (sale.kind !== 'sale' || sale.training) throw checkoutErrors.cannotRefund();
     if (sale.cancelledBy) throw checkoutErrors.receiptCancelled();
 

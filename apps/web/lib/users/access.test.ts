@@ -204,6 +204,7 @@ describe('custom-role editor', () => {
       'pos.tables',
       'pos.orders',
       'pos.bills',
+      'pos.receipts',
       'pos.kitchen',
       'pos.bar',
       'reservations.bookings',

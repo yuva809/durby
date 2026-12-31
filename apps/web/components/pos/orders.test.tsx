@@ -1029,8 +1029,8 @@ describe('OrderPage (till)', () => {
     expect(lines.map((l) => l.textContent)).toEqual(['3×Soup€20.70']);
     expect(screen.getByTestId('order-total').textContent).toBe('€20.70');
     expect(screen.getByText('VAT 7 % (net + VAT)')).toBeTruthy();
-    // A waiter can't void.
-    expect(screen.queryByTestId('void-items')).toBeNull();
+    // Waiters cancel items too (ADR 0110).
+    expect(screen.getByTestId('void-items')).toBeTruthy();
 
     expect(screen.queryByTestId('print-bill')).toBeNull();
     await userEvent.click(screen.getByTestId('print-order'));
@@ -1203,7 +1203,7 @@ describe('OrderPage (till)', () => {
     expect(within(printed).getByTestId('bill-number').textContent).toBe('Bill no. CHK-2026-000001');
   });
 
-  it('cancels an unpaid bill at the table, so its items can be changed; not a paid one, not as a waiter', async () => {
+  it('cancels an unpaid bill at the table, so its items can be changed; not a paid one, not as a cashier', async () => {
     const bill = (receiptId?: string): Order => ({
       ...ORDER,
       unbilled: '0.00',
@@ -1262,7 +1262,7 @@ describe('OrderPage (till)', () => {
     expect(screen.queryByTestId('cancel-bill-at-table')).toBeNull();
     cleanup();
 
-    signedInAs('waiter');
+    signedInAs('cashier');
     api(withOrder(bill()));
     render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
     await screen.findByTestId('order-check');
@@ -1706,13 +1706,18 @@ describe('OrderPage (till)', () => {
     await userEvent.click(within(dialog).getByTestId('form-save'));
     expect(within(dialog).getByText('Choose at least one item.')).toBeTruthy();
     await userEvent.type(within(dialog).getByLabelText('Cancel how many Soup'), '1');
+    // Nothing is sent without a reason (ADR 0110).
+    await userEvent.click(within(dialog).getByTestId('form-save'));
+    expect(within(dialog).getByText('Choose a reason.')).toBeTruthy();
+    expect(writes).toEqual([]);
+    await userEvent.selectOptions(within(dialog).getByTestId('void-reason'), 'Wrong item');
     await userEvent.click(within(dialog).getByTestId('form-save'));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(writes).toEqual([
       {
         method: 'POST',
         path: `/api/v1/pos/orders/${ORDER.id}/voids`,
-        body: { lines: [{ lineId: id(31), quantity: 1 }] },
+        body: { lines: [{ lineId: id(31), quantity: 1 }], reason: 'Wrong item' },
       },
     ]);
     const ticket = within(document.getElementById('print-root')!).getByTestId('kitchen-ticket');

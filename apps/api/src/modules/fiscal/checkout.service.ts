@@ -262,7 +262,7 @@ export class CheckoutService {
       },
     });
     if (!original) throw checkoutErrors.receiptNotFound();
-    await this.access.assert('pos.bills.cancel', { locationId: original.locationId });
+    await this.access.assert('pos.receipts.refund', { locationId: original.locationId });
     if (original.kind !== 'sale' && original.kind !== 'voucher_sale')
       throw checkoutErrors.cannotCancel();
     if (original.cancelledBy) throw checkoutErrors.receiptCancelled();

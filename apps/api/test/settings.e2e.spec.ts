@@ -163,6 +163,8 @@ describe('/api/v1/settings', () => {
           ['pos.tableCleaning', true],
           ['pos.menuShowPictures', true],
           ['pos.discountReasons', { reasons: [] }],
+          ['pos.cancelReasons', { reasons: [] }],
+          ['pos.cancelReasonRequired', true],
         ].map(([key, value]) => ({ key, value, source: 'default', dataBound: false })),
         {
           key: 'inventory.valuationMethod',

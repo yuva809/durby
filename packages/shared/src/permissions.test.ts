@@ -142,6 +142,7 @@ describe('system roles', () => {
       'pos.orders.read',
       'pos.orders.take',
       'pos.orders.void',
+      'pos.receipts.refund',
       'pos.tables.create',
       'pos.tables.delete',
       'pos.tables.edit',
@@ -223,17 +224,21 @@ describe('system roles', () => {
   });
 
   // docs/modules/pos.md → Step 3: voids are for managers; the counter reads and closes.
-  it('lets waiters take orders and, like cashiers, print bills and close them', () => {
+  it('lets waiters take and correct orders and, like cashiers, print bills and close them', () => {
     expect([...systemRolePermissions('waiter')].sort()).toEqual([
       'catalog.availability.edit',
       'catalog.products.read',
       'platform.feedback.send',
       'platform.org.read',
       'platform.settings.read',
+      'pos.bills.cancel',
       'pos.bills.print',
       'pos.orders.close',
+      'pos.orders.discount',
       'pos.orders.read',
       'pos.orders.take',
+      'pos.orders.void',
+      'pos.receipts.refund',
       'pos.tables.read',
       'reservations.bookings.create',
       'reservations.bookings.delete',
