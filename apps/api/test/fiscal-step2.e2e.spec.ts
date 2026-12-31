@@ -243,7 +243,9 @@ describe('fiscal: storno, cash in/out, training, outages', () => {
       receipt: {
         receipt_type: 'TRANSFER',
         amounts_per_vat_rate: [{ vat_rate: 'NULL', amount: '-50.00' }],
-        amounts_per_payment_type: [{ payment_type: 'CASH', amount: '-50.00', currency_code: 'EUR' }],
+        amounts_per_payment_type: [
+          { payment_type: 'CASH', amount: '-50.00', currency_code: 'EUR' },
+        ],
       },
     });
     await expect(seed.as(r.org.id, (db) => db.posCashMovement.deleteMany())).rejects.toThrow();

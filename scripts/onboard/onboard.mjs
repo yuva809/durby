@@ -101,7 +101,9 @@ if (login.json.activeOrganizationId !== config.organizationId) {
   if (!switched.ok) fail(`Cannot switch to that organization: ${switched.code}`);
   token = switched.json.accessToken;
 }
-console.log(`Signed in. ${dryRun ? 'DRY RUN: nothing is written.' : 'Writing to the live organization.'}`);
+console.log(
+  `Signed in. ${dryRun ? 'DRY RUN: nothing is written.' : 'Writing to the live organization.'}`,
+);
 
 // 2. Branches (locations): create the ones that are missing.
 const existingLocations = (await call('GET', '/locations?includeArchived=true', { token })).json

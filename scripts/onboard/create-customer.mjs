@@ -30,13 +30,16 @@ const fail = (message) => {
   process.exit(1);
 };
 
-if (!values.name || !values.owner) fail('Usage: --name <organization name> --owner <owner email> [--partner <name>]');
-if (!API || !STAFF_EMAIL || !STAFF_PASSWORD) fail('Set PLATFORM_API, STAFF_EMAIL and STAFF_PASSWORD (nothing is stored).');
+if (!values.name || !values.owner)
+  fail('Usage: --name <organization name> --owner <owner email> [--partner <name>]');
+if (!API || !STAFF_EMAIL || !STAFF_PASSWORD)
+  fail('Set PLATFORM_API, STAFF_EMAIL and STAFF_PASSWORD (nothing is stored).');
 
 async function call(method, path, { token, body } = {}) {
   const headers = { 'content-type': 'application/json' };
   if (token) headers.authorization = `Bearer ${token}`;
-  if (method === 'POST' && path === '/platform/customers') headers['idempotency-key'] = crypto.randomUUID();
+  if (method === 'POST' && path === '/platform/customers')
+    headers['idempotency-key'] = crypto.randomUUID();
   let res;
   try {
     res = await fetch(`${API}${path}`, {
@@ -53,7 +56,9 @@ async function call(method, path, { token, body } = {}) {
 }
 
 // 1. Sign in as platform staff.
-const login = await call('POST', '/auth/login', { body: { email: STAFF_EMAIL, password: STAFF_PASSWORD } });
+const login = await call('POST', '/auth/login', {
+  body: { email: STAFF_EMAIL, password: STAFF_PASSWORD },
+});
 if (!login.ok) fail(`Admin sign-in failed: ${login.code}`);
 const token = login.json.accessToken;
 
@@ -64,7 +69,10 @@ let partnerId;
 if (values.partner) {
   const partners = options.json.partners ?? [];
   const match = partners.find((p) => p.name.toLowerCase() === values.partner.toLowerCase());
-  if (!match) fail(`No partner named "${values.partner}". Partners: ${partners.map((p) => p.name).join(', ')}`);
+  if (!match)
+    fail(
+      `No partner named "${values.partner}". Partners: ${partners.map((p) => p.name).join(', ')}`,
+    );
   partnerId = match.id;
 }
 

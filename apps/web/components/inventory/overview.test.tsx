@@ -318,8 +318,7 @@ describe('AsiaMight inventory overview (ADR 0048)', () => {
     const stockLoads = () =>
       mockState.store.apiFetch.mock.calls.filter(
         ([input, init]) =>
-          String(input).startsWith('/api/v1/inventory/stock') &&
-          ((init)?.method ?? 'GET') === 'GET',
+          String(input).startsWith('/api/v1/inventory/stock') && (init?.method ?? 'GET') === 'GET',
       ).length;
     const before = stockLoads();
     await userEvent.click(screen.getByTestId('item-create'));

@@ -1,8 +1,6 @@
 {
   "organizationId": "00000000-0000-0000-0000-000000000000",
-  "branches": [
-    { "name": "Spandau", "address": "Wilhelmstraße 2, 13595 Berlin-Spandau" }
-  ],
+  "branches": [{ "name": "Spandau", "address": "Wilhelmstraße 2, 13595 Berlin-Spandau" }],
   "people": [
     {
       "name": "Example Branch Manager",
