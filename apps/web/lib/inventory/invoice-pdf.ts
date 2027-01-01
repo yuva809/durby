@@ -1,3 +1,12 @@
+import {
+  headsDateColumn,
+  type PrintedLot,
+  readDate,
+  readLots,
+  stripDates,
+  takeBareDate,
+} from './invoice-dates';
+
 /**
  * Vendor invoices from their PDF (docs/modules/inventory.md → Vendor invoices, ADR 0049, 0058): the browser reads the
  * PDF's text, groups it into rows and picks out the item table. Three layouts: "Product ID · Description · Qty · Unit
@@ -23,6 +32,15 @@ export interface InvoiceLine {
    * packs); `pieces` and `piecePrice` the same goods counted by the piece. Absent for other lines.
    */
   pack?: { count: string; per: string; unit: string | null; pieces: string; piecePrice: string };
+  /** Its batches as printed (ADR 0110), earliest best-before first; absent when the invoice prints none. */
+  lots?: InvoiceLot[];
+  /** A best-before date is printed but can't be one (misread): the person looks it up. */
+  dateUnclear?: true;
+}
+
+/** `quantity`: in the line's `quantity`'s unit; null when several batches share the line and it doesn't say. */
+export interface InvoiceLot extends PrintedLot {
+  quantity: string | null;
 }
 
 export interface ParsedInvoice {
@@ -370,8 +388,30 @@ export function parseInvoice(rows: readonly string[]): ParsedInvoice {
   const charges: InvoiceLine[] = [];
   let lastLine = -1;
   let previous: InvoiceLine | null = null;
+  // Best-before dates (ADR 0110): on the line's own row, or on rows below it until the next line, page breaks included.
+  let dateColumn = false;
   rows.forEach((row, index) => {
-    const line = parseInvoiceRow(row);
+    const { lots, unclear } = readLots(row);
+    let line = parseInvoiceRow(stripDates(row));
+    if (dateColumn && lots.length === 0) {
+      const bare = takeBareDate(row);
+      const without = bare && parseInvoiceRow(bare.row);
+      if (without) {
+        line = without;
+        addLots(
+          line,
+          [readDate(bare.text)].flatMap((d) => (d ? [{ lotNumber: null, expiresOn: d }] : [])),
+        );
+        if (!line.lots) line.dateUnclear = true;
+      }
+    }
+    dateColumn ||= headsDateColumn(row);
+    const owner = line ?? previous;
+    if (owner && (lots.length > 0 || unclear)) {
+      addLots(owner, lots);
+      if (unclear) owner.dateUnclear = true;
+      if (!line) return;
+    }
     if (!line) {
       // A description wrapped onto the next row ("… 8 x" then "1 kg"): joined back.
       const rest = row.replace(/\s+/g, ' ').trim();
@@ -427,6 +467,47 @@ export function parseInvoice(rows: readonly string[]): ParsedInvoice {
   return { supplier, number, date, lines, total, skipped };
 }
 
+/** More batches for a line, each once, earliest first; a line's only batch is all of it. */
+function addLots(line: InvoiceLine, lots: readonly PrintedLot[]): void {
+  const all: PrintedLot[] = [...(line.lots ?? [])];
+  for (const lot of lots) {
+    if (!all.some((l) => l.lotNumber === lot.lotNumber && l.expiresOn === lot.expiresOn)) {
+      all.push(lot);
+    }
+  }
+  if (all.length === 0) return;
+  line.lots = all
+    .map(({ lotNumber, expiresOn }) => ({
+      lotNumber,
+      expiresOn,
+      quantity: all.length === 1 ? line.quantity : null,
+    }))
+    .sort((a, b) => (a.expiresOn < b.expiresOn ? -1 : a.expiresOn > b.expiresOn ? 1 : 0));
+}
+
+/** The batches of two lines of one product: the same one adds up, others stay apart with their quantities. */
+function mergeLots(a: InvoiceLine, b: InvoiceLine): Pick<InvoiceLine, 'lots' | 'dateUnclear'> {
+  const lots: InvoiceLot[] = [];
+  for (const lot of [...(a.lots ?? []), ...(b.lots ?? [])]) {
+    const at = lots.findIndex(
+      (l) => l.lotNumber === lot.lotNumber && l.expiresOn === lot.expiresOn,
+    );
+    if (at < 0) lots.push(lot);
+    else {
+      const known = lots[at]!.quantity;
+      lots[at] = {
+        ...lot,
+        quantity: known !== null && lot.quantity !== null ? add(known, lot.quantity) : null,
+      };
+    }
+  }
+  lots.sort((x, y) => (x.expiresOn < y.expiresOn ? -1 : x.expiresOn > y.expiresOn ? 1 : 0));
+  return {
+    ...(lots.length > 0 ? { lots } : {}),
+    ...(a.dateUnclear || b.dateUnclear ? { dateUnclear: true as const } : {}),
+  };
+}
+
 /**
  * Lines of one product (same code and description) as one (ADR 0058): wholesalers print free goods as a second line at
  * 0.00. Quantities and totals are added; the price is the total over the quantity (4 decimals).
@@ -459,6 +540,7 @@ export function mergeRepeated(lines: readonly InvoiceLine[]): InvoiceLine[] {
       unitPrice: trimPrice(per(total, quantity)),
       total,
       checks: first.checks && line.checks,
+      ...mergeLots(first, line),
       ...(pack ? { pack: { ...pack, piecePrice: trimPrice(per(total, pack.pieces)) } } : {}),
     };
   }
