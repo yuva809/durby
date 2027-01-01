@@ -588,7 +588,7 @@
   "inventory.errors.expiryRequired": "Artikel mit Chargen brauchen auf jeder Wareneingangszeile ein Mindesthaltbarkeitsdatum.",
   "inventory.errors.itemHasStock": "Dieser Artikel hat noch Bestand in Chargen. Buchen Sie ihn zuerst aus.",
   "inventory.lots.tracks": "Chargen und Mindesthaltbarkeit führen",
-  "inventory.lots.tracksHint": "Jede Lieferung wird eine Charge; was zuerst abläuft, geht zuerst raus.",
+  "inventory.lots.tracksHint": "Ein: Jede Lieferung wird mit eigenem Datum geführt, und was zuerst abläuft, geht zuerst raus. Aus: Nur das früheste Datum ist bekannt.",
   "inventory.lots.lotNumber": "Charge",
   "inventory.lots.title": "Mindesthaltbarkeit",
   "inventory.lots.description": "Was abgelaufen ist oder bald abläuft, und Bestand, dem das Datum noch fehlt.",

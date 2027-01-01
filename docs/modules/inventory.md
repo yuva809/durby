@@ -345,7 +345,7 @@ hold stock, or chosen categories with their sub-categories): each line freezes t
 - **Page** (`/inventory/lots`, `inventory.stock.read`, also in the operations menu's More): what expires within 7, 14, 30 or
   the organization's own number of days, or all; items without lots with their warehouse's earliest date; each date can be
   corrected (`inventory.stock.adjust`). **Without a date**: stock to date, all or (with lots) part of it.
-- **Track lots for many items**: on or off for a category or all (`inventory.items.edit`); off keeps items whose lots hold
+- **Track batches for many items**: on or off for a category or all (`inventory.items.edit`); off keeps items whose lots hold
   stock.
 - **Item dialog**: best before and lot number for opening stock and received goods; required when the item tracks lots.
 - **Vendor invoices**: the reader fills in labelled dates and batch numbers (`lib/inventory/invoice-dates.ts`). A line has
