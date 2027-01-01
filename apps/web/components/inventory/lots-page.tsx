@@ -152,29 +152,32 @@ function Dated({
         rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('inventory.lots.none')}</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-sm" data-testid="lots-table">
-              <thead className="bg-muted text-left">
+          // A list on phones, a table from md up: the date and its button stay on the screen.
+          <Card className="overflow-x-auto p-0">
+            <table className="block w-full text-sm md:table" data-testid="lots-table">
+              <thead className="hidden bg-muted text-left text-muted-foreground md:table-header-group">
                 <tr>
-                  <th className="px-3 py-2 font-medium">{t('inventory.lots.item')}</th>
-                  <th className="px-3 py-2 font-medium">{t('inventory.lots.bestBefore')}</th>
-                  <th className="px-3 py-2 text-right font-medium">
+                  <th className="px-4 py-2 font-medium">{t('inventory.lots.item')}</th>
+                  <th className="px-4 py-2 font-medium">{t('inventory.lots.bestBefore')}</th>
+                  <th className="px-4 py-2 text-right font-medium">
                     {t('inventory.lots.quantity')}
                   </th>
-                  <th className="px-3 py-2 font-medium">{t('inventory.lots.lotNumber')}</th>
-                  <th className="px-3 py-2 font-medium">{t('inventory.lots.warehouse')}</th>
-                  {edits && <th className="px-3 py-2" />}
+                  <th className="px-4 py-2 font-medium">{t('inventory.lots.lotNumber')}</th>
+                  <th className="px-4 py-2 font-medium">{t('inventory.lots.warehouse')}</th>
+                  {edits && <th className="px-4 py-2" />}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="block divide-y md:table-row-group">
                 {rows.map((l) => (
                   <tr
                     key={`${l.warehouseId}:${l.id}`}
-                    className="border-t border-border"
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 md:table-row md:p-0"
                     data-testid="lots-row"
                   >
-                    <td className="px-3 py-2 font-medium">{l.itemName}</td>
-                    <td className="px-3 py-2">
+                    <td className="w-full font-medium break-words md:w-auto md:px-4 md:py-2">
+                      {l.itemName}
+                    </td>
+                    <td className="whitespace-nowrap md:px-4 md:py-2">
                       {l.expiresOn === null ? (
                         <span className="text-muted-foreground">{t('inventory.lots.noDate')}</span>
                       ) : (
@@ -195,13 +198,13 @@ function Dated({
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
+                    <td className="tabular-nums md:px-4 md:py-2 md:text-right">
                       {shortQuantity(l.quantity)} {t(`inventory.units.${l.unit}`)}
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground">{l.lotNumber ?? '–'}</td>
-                    <td className="px-3 py-2">{l.warehouseName}</td>
+                    <td className="text-muted-foreground md:px-4 md:py-2">{l.lotNumber ?? '–'}</td>
+                    <td className="text-muted-foreground md:px-4 md:py-2">{l.warehouseName}</td>
                     {edits && (
-                      <td className="px-3 py-2 text-right">
+                      <td className="ml-auto md:px-4 md:py-2 md:text-right">
                         <ChangeDate lot={l} onDone={reload} />
                       </td>
                     )}
@@ -209,7 +212,7 @@ function Dated({
                 ))}
               </tbody>
             </table>
-          </div>
+          </Card>
         )
       }
     </Loaded>
@@ -392,7 +395,8 @@ function Undated({ organizationId, edits }: { organizationId: string | null; edi
               )}
               <Notice text={error} tone="error" />
               {edits && (
-                <div className="sticky bottom-0 border-t bg-background py-3">
+                // Above the phone's bottom bar.
+                <div className="sticky bottom-20 z-20 rounded-xl border bg-card p-3 shadow-lg sm:bottom-3">
                   <Button
                     className="w-full sm:w-auto"
                     disabled={busy || blocked || filled.length === 0}
@@ -453,16 +457,6 @@ function UndatedRow({
         {row.tracksLots && draft.expiresOn && (
           <>
             <Input
-              value={draft.lotNumber}
-              maxLength={64}
-              disabled={disabled}
-              placeholder={t('inventory.expiry.lotNumber')}
-              onChange={(e) => onChange({ lotNumber: e.target.value })}
-              aria-label={t('inventory.expiry.lotFor', { name })}
-              className="w-36"
-              data-testid="undated-lot"
-            />
-            <Input
               inputMode="decimal"
               value={draft.quantity}
               disabled={disabled}
@@ -472,6 +466,16 @@ function UndatedRow({
               aria-invalid={bad || undefined}
               className="w-20 text-right"
               data-testid="undated-quantity"
+            />
+            <Input
+              value={draft.lotNumber}
+              maxLength={64}
+              disabled={disabled}
+              placeholder={t('inventory.expiry.lotNumber')}
+              onChange={(e) => onChange({ lotNumber: e.target.value })}
+              aria-label={t('inventory.expiry.lotFor', { name })}
+              className="w-36"
+              data-testid="undated-lot"
             />
           </>
         )}

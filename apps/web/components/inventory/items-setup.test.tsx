@@ -482,7 +482,7 @@ describe('Lots (ADR 0089)', () => {
     expect(within(tomatoes!).queryByTestId('undated-lot')).toBeNull();
     await userEvent.type(within(oil!).getByTestId('undated-date'), '2099-02-01');
     await userEvent.type(within(oil!).getByTestId('undated-quantity'), '9');
-    expect((screen.getByTestId('undated-save') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>('undated-save').disabled).toBe(true);
     await userEvent.clear(within(oil!).getByTestId('undated-quantity'));
     await userEvent.type(within(oil!).getByTestId('undated-quantity'), '2');
     // Filled lines outside the search are saved too.

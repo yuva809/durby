@@ -401,7 +401,7 @@ describe('/inventory/invoice (ADR 0049, 0054)', () => {
     await userEvent.upload(await screen.findByTestId('invoice-file'), pdfFile());
     const [morn, vinegar] = await screen.findAllByTestId('invoice-line');
     const date = (line: HTMLElement) =>
-      within(line).getByTestId('invoice-line-expiry') as HTMLInputElement;
+      within(line).getByTestId<HTMLInputElement>('invoice-line-expiry');
     expect(date(morn!).value).toBe('2099-02-23');
     expect(within(morn!).getByTestId('invoice-line-split')).toBeTruthy();
     await userEvent.type(within(morn!).getByTestId('invoice-line-lot-quantity'), '3');
