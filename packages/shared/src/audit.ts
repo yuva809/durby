@@ -52,6 +52,7 @@ export const AUDIT_ENTITY_TYPES = [
   'stock_request',
   'vendor_invoice',
   'stock_count',
+  'stock_expiry',
   'fiscal_unit',
   'pos_receipt',
   'pos_cash_movement',
@@ -481,6 +482,11 @@ export const AUDIT_ACTIONS = {
   'fiscal.unit.enabled': {
     entityType: 'fiscal_unit',
     label: 'platform.audit.actions.fiscalUnitEnabled',
+  },
+  /** A best-before date set on goods already in stock (ADR 0110); the entity is the stock item. */
+  'inventory.stock_expiry.set': {
+    entityType: 'stock_expiry',
+    label: 'inventory.audit.actions.stockExpirySet',
   },
   'inventory.stock_count.started': {
     entityType: 'stock_count',
@@ -994,6 +1000,8 @@ export const AUDIT_SNAPSHOT_FIELDS = {
     'total',
     'documentId',
   ],
+  /** `quantity`: how much got the date, decimal string. */
+  stock_expiry: ['itemId', 'warehouseId', 'lotNumber', 'expiresOn', 'quantity'],
   stock_count: ['id', 'number', 'status', 'warehouseId', 'lineCount', 'documentId'],
   fiscal_unit: ['id', 'locationId', 'state'],
   pos_receipt: [

@@ -385,4 +385,42 @@ describe('/inventory/invoice (ADR 0049, 0054)', () => {
       ],
     });
   });
+
+  it('fills in printed best-before dates, asks for a split and leads to lines without one', async () => {
+    const writes = api();
+    pdf.rows = [
+      'INVOICE',
+      '10163527',
+      '10434 GOLDEN MORN 12x300GR NG CAR 4 12,000 0,000 48,000 2,51 120,48 41%',
+      'Cod.Int.: 185643 L/Data: 20.03.2099 Cod.Int.: - 196126 L/Data: 23.02.2099',
+      '8744 CIDER VINEGAR 12X473ML GB CAR 1 12,000 0,000 12,000 5,73 68,76 41%',
+      'mail@wholesaler.example',
+    ];
+    signedIn();
+    render(<InvoiceImportPage />);
+    await userEvent.upload(await screen.findByTestId('invoice-file'), pdfFile());
+    const [morn, vinegar] = await screen.findAllByTestId('invoice-line');
+    const date = (line: HTMLElement) =>
+      within(line).getByTestId<HTMLInputElement>('invoice-line-expiry');
+    expect(date(morn!).value).toBe('2099-02-23');
+    expect(within(morn!).getByTestId('invoice-line-split')).toBeTruthy();
+    await userEvent.type(within(morn!).getByTestId('invoice-line-lot-quantity'), '3');
+    expect(within(morn!).queryByTestId('invoice-line-split')).toBeNull();
+    expect(date(vinegar!).value).toBe('');
+    await userEvent.click(screen.getByTestId('invoice-next-undated'));
+    expect(document.activeElement).toBe(date(vinegar!));
+    fireEvent.change(date(vinegar!), { target: { value: '2099-09-01' } });
+    expect(screen.queryByTestId('invoice-next-undated')).toBeNull();
+    await userEvent.click(screen.getByTestId('invoice-submit'));
+    await waitFor(() => expect(writes.length).toBeGreaterThan(0));
+    const { lines } = writes.at(-1)!.body as { lines: object[] };
+    expect(lines[0]).toMatchObject({
+      quantity: '4',
+      lots: [
+        { lotNumber: '196126', expiresOn: '2099-02-23', quantity: '1' },
+        { lotNumber: '185643', expiresOn: '2099-03-20', quantity: '3' },
+      ],
+    });
+    expect(lines[1]).toMatchObject({ expiresOn: '2099-09-01' });
+  });
 });

@@ -21,6 +21,7 @@ import {
   unitChangeAllowed,
 } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
+import { SettingsService } from '../../platform/config/settings';
 import { IdempotencyService } from '../../platform/idempotency';
 import { createWarehouseSite, renameWarehouseSite } from '../../platform/organization';
 import { AccessService } from '../../platform/rbac';
@@ -108,6 +109,7 @@ export class InventorySetupService {
     private readonly audit: AuditService,
     private readonly idempotency: IdempotencyService,
     private readonly catalog: CatalogService,
+    private readonly settings: SettingsService,
   ) {}
 
   async listWarehouses(query: ListWarehousesQuery): Promise<Warehouse[]> {
@@ -421,38 +423,61 @@ export class InventorySetupService {
     if (held) throw inventoryErrors.itemHasStock();
   }
 
+  /**
+   * Lots in stock, and for items without lots what each warehouse holds with its earliest date (ADR 0110), earliest
+   * best-before first; what has no date comes last (lots only).
+   */
   async listLots(query: ListLotsQuery): Promise<StockLot[]> {
     const locations = await this.access.locationIdsFor('inventory.stock.read');
     if (locations !== 'all' && locations.length === 0) return [];
     const own = await this.access.warehouseIds();
     const until =
       query.expiringWithinDays === undefined
-        ? undefined
+        ? null
         : new Date(Date.now() + query.expiringWithinDays * 86_400_000);
-    const rows = await this.db.stockLot.findMany({
-      where: {
-        quantity: { gt: 0 },
-        item: { archivedAt: null, tracksLots: true },
-        ...(query.itemId ? { itemId: query.itemId } : {}),
-        ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
-        ...(own ? { warehouseId: { in: [...own] } } : {}),
-        ...(locations === 'all' ? {} : { warehouse: { locationId: { in: locations } } }),
-        ...(until ? { expiresOn: { not: null, lte: until } } : {}),
-      },
-      select: {
-        id: true,
-        warehouseId: true,
-        itemId: true,
-        lotNumber: true,
-        expiresOn: true,
-        quantity: true,
-        warehouse: { select: { name: true } },
-        item: { select: { name: true, unit: true } },
-      },
-      orderBy: [{ expiresOn: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
-      take: STOCK_LOT_LIST_LIMIT,
-    });
-    return rows.map((r) => ({
+    const where = {
+      quantity: { gt: 0 },
+      ...(query.itemId ? { itemId: query.itemId } : {}),
+      ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
+      ...(own
+        ? {
+            AND: [{ warehouseId: { in: [...own] } }],
+          }
+        : {}),
+      ...(locations === 'all' ? {} : { warehouse: { locationId: { in: locations } } }),
+    };
+    const select = {
+      warehouseId: true,
+      itemId: true,
+      expiresOn: true,
+      quantity: true,
+      warehouse: { select: { name: true } },
+      item: { select: { name: true, unit: true } },
+    } as const;
+    const dated = { not: null, ...(until ? { lte: until } : {}) };
+    const [lots, levels] = await Promise.all([
+      this.db.stockLot.findMany({
+        where: {
+          ...where,
+          item: { archivedAt: null, tracksLots: true },
+          ...(until ? { expiresOn: dated } : {}),
+        },
+        select: { ...select, id: true, lotNumber: true },
+        orderBy: [{ expiresOn: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
+        take: STOCK_LOT_LIST_LIMIT,
+      }),
+      this.db.stockLevel.findMany({
+        where: { ...where, item: { archivedAt: null, tracksLots: false }, expiresOn: dated },
+        select,
+        orderBy: [{ expiresOn: 'asc' }, { itemId: 'asc' }],
+        take: STOCK_LOT_LIST_LIMIT,
+      }),
+    ]);
+    const rows = [
+      ...lots.map((r) => ({ ...r, tracksLots: true })),
+      // A level has no id of its own: the item's, unique within its warehouse.
+      ...levels.map((r) => ({ ...r, id: r.itemId, lotNumber: null, tracksLots: false })),
+    ].map((r) => ({
       id: r.id,
       warehouseId: r.warehouseId,
       warehouseName: r.warehouse.name,
@@ -462,7 +487,12 @@ export class InventorySetupService {
       lotNumber: r.lotNumber,
       expiresOn: r.expiresOn ? r.expiresOn.toISOString().slice(0, 10) : null,
       quantity: r.quantity.toFixed(3),
+      tracksLots: r.tracksLots,
     }));
+    const key = (r: StockLot) => r.expiresOn ?? '9999';
+    return rows
+      .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+      .slice(0, STOCK_LOT_LIST_LIMIT);
   }
 
   async lookupBarcode(code: string): Promise<BarcodeLookup> {
@@ -495,7 +525,8 @@ export class InventorySetupService {
             packCount: body.packCount ?? null,
             packSize: body.packSize ?? null,
             packUnit: body.packUnit ?? null,
-            tracksLots: body.tracksLots ?? false,
+            tracksLots:
+              body.tracksLots ?? (await this.settings.get('inventory.trackLotsByDefault', {}, tx)),
           },
           select: ITEM_SELECT,
         });

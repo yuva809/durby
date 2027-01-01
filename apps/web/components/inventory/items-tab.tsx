@@ -31,6 +31,7 @@ import {
   updateStockItem,
 } from '../../lib/inventory/api';
 import { isQuantity, shortQuantity } from '../../lib/inventory/format';
+import { loadExpiryOptions } from '../../lib/inventory/lots-api';
 import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
 import { Field, FormDialog } from '../form-dialog';
@@ -43,6 +44,7 @@ import { Label } from '../ui/label';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import { BarcodeScanButton } from './barcode-scanner';
+import { ExpiryFields } from './expiry-fields';
 import { LocationFilter, stockQueryOf } from './location-filter';
 import type { InventoryData } from './inventory-page';
 
@@ -332,6 +334,10 @@ export function ItemDialog({
   const [codes, setCodes] = useState('');
   const [caseCodes, setCaseCodes] = useState('');
   const [lots, setLots] = useState(false);
+  // Best before and batch number of what comes in (ADR 0110).
+  const [lotsKnown, setLotsKnown] = useState(false);
+  const [expiresOn, setExpiresOn] = useState('');
+  const [lotNumber, setLotNumber] = useState('');
   const [pack, setPack] = useState<PackSize>(EMPTY_PACK);
   const [warehouseId, setWarehouseId] = useState('');
   const [opening, setOpening] = useState('');
@@ -373,6 +379,15 @@ export function ItemDialog({
     changing &&
     reason === 'purchase' &&
     !unitCostSchema.safeParse(unitCost.trim().replace(',', '.')).success;
+  // Received goods of an item with lots need their date (ADR 0089); the api refuses them without one.
+  const receiving = item
+    ? changing && up && reason === 'purchase'
+    : isCount(opening) && /[1-9]/.test(opening);
+  const expiryMissing = receiving && lots && expiresOn === '';
+  const received = {
+    ...(expiresOn ? { expiresOn } : {}),
+    ...(lots && lotNumber.trim() ? { lotNumber: lotNumber.trim().slice(0, 64) } : {}),
+  };
   const activeWarehouses = (warehouses ?? []).filter((w) => w.archivedAt === null);
   const openingInvalid = checked && opening.trim() !== '' && !isCount(opening.trim());
   // Adjust stock with nothing changed: say so rather than closing.
@@ -423,6 +438,17 @@ export function ItemDialog({
         setCategoryId(item ? (item.categoryId ?? '') : (defaultCategoryId ?? ''));
         setBrand(item?.brand ?? '');
         setLots(item?.tracksLots ?? false);
+        setLotsKnown(false);
+        setExpiresOn('');
+        setLotNumber('');
+        // A new item starts with the organization's setting; older apis don't have it.
+        if (!item) {
+          void loadExpiryOptions(store).then((result) => {
+            if (!result.ok) return;
+            setLotsKnown(true);
+            if (result.data.trackLotsByDefault) setLots(true);
+          });
+        }
         setCodes(
           (item?.barcodes ?? [])
             .filter((b) => !b.case)
@@ -470,6 +496,7 @@ export function ItemDialog({
         if (stockOnly && (!changing || reasons.length === 0 || warehouseId === '')) return null;
         if (name.trim() === '' || (min.trim() !== '' && !isQuantity(min))) return null;
         if (!stockOnly && packProblems(pack).length > 0) return null;
+        if (expiryMissing) return null;
         const packed = packFields(pack);
         const barcodes = barcodeList(codes, caseCodes);
         if (barcodes === null) return null;
@@ -519,6 +546,7 @@ export function ItemDialog({
                         itemId: item.id,
                         quantity: change,
                         unitCost: unitCost.trim().replace(',', '.'),
+                        ...received,
                       },
                     ],
                   })
@@ -544,7 +572,8 @@ export function ItemDialog({
             ...(brand.trim() ? { brand: brand.trim().slice(0, 100) } : {}),
             ...packed,
             ...(barcodes.length > 0 ? { barcodes } : {}),
-            ...(lots ? { tracksLots: true } : {}),
+            // Said either way: the organization's default may be on.
+            ...(lots || lotsKnown ? { tracksLots: lots } : {}),
           });
           // Opening stock goes into the chosen warehouse only, as a receipt.
           if (!created.ok || !created.data || openingQty === '' || Number(openingQty) <= 0) {
@@ -553,7 +582,12 @@ export function ItemDialog({
           const receipt = await postReceipt(store, receiptAction, {
             warehouseId,
             lines: [
-              { itemId: created.data.id, quantity: openingQty, unitCost: unitCost.trim() || '0' },
+              {
+                itemId: created.data.id,
+                quantity: openingQty.replace(',', '.'),
+                unitCost: unitCost.trim().replace(',', '.') || '0',
+                ...received,
+              },
             ],
           });
           return receipt.ok ? created : receipt;
@@ -790,6 +824,14 @@ export function ItemDialog({
               data-testid="item-unit-cost"
             />
           </Field>
+          <ExpiryFields
+            id={id}
+            expiresOn={expiresOn}
+            onExpiresOn={setExpiresOn}
+            lotNumber={lots ? lotNumber : null}
+            onLotNumber={setLotNumber}
+            missing={checked && expiryMissing}
+          />
         </>
       )}
       {item && activeWarehouses.length > 0 && (receives || adjusts) && (
@@ -872,24 +914,34 @@ export function ItemDialog({
                 </Select>
               </Field>
               {reason === 'purchase' ? (
-                <Field
-                  id={`${id}-add-cost`}
-                  label={t('inventory.fields.unitCost')}
-                  problem={costInvalid ? t('inventory.addStock.costInvalid') : null}
-                >
-                  <Input
+                <>
+                  <Field
                     id={`${id}-add-cost`}
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    value={unitCost}
-                    aria-invalid={costInvalid || undefined}
-                    onChange={(e) => setUnitCost(e.target.value)}
-                    data-testid="item-add-cost"
+                    label={t('inventory.fields.unitCost')}
+                    problem={costInvalid ? t('inventory.addStock.costInvalid') : null}
+                  >
+                    <Input
+                      id={`${id}-add-cost`}
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      value={unitCost}
+                      aria-invalid={costInvalid || undefined}
+                      onChange={(e) => setUnitCost(e.target.value)}
+                      data-testid="item-add-cost"
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      {t('inventory.addStock.costHint')}
+                    </span>
+                  </Field>
+                  <ExpiryFields
+                    id={id}
+                    expiresOn={expiresOn}
+                    onExpiresOn={setExpiresOn}
+                    lotNumber={lots ? lotNumber : null}
+                    onLotNumber={setLotNumber}
+                    missing={checked && expiryMissing}
                   />
-                  <span className="text-xs text-muted-foreground">
-                    {t('inventory.addStock.costHint')}
-                  </span>
-                </Field>
+                </>
               ) : (
                 <p className="text-xs text-muted-foreground" data-testid="item-add-average">
                   {t(up ? 'inventory.addStock.averageHint' : 'inventory.addStock.outHint')}

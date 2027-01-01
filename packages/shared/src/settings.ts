@@ -506,6 +506,33 @@ export const SETTINGS = {
     scopes: ALL_SCOPES,
     dataBound: false,
   }),
+  // Best-before dates (ADR 0110): how long before its date stock counts as expiring soon.
+  'inventory.expiryAlertDays': define({
+    label: 'platform.settings.inventoryExpiryAlertDays.name',
+    description: 'platform.settings.inventoryExpiryAlertDays.description',
+    schema: z.int().min(1).max(365),
+    default: 14,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // When each warehouse's stock readers hear what has expired or expires soon.
+  'inventory.expiryAlertAt': define({
+    label: 'platform.settings.inventoryExpiryAlertAt.name',
+    description: 'platform.settings.inventoryExpiryAlertAt.description',
+    schema: z.enum(REPORT_SEND_TIMES),
+    default: '08:00',
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // On: a new stock item tracks lots with best-before dates unless its dialog says otherwise.
+  'inventory.trackLotsByDefault': define({
+    label: 'platform.settings.inventoryTrackLotsByDefault.name',
+    description: 'platform.settings.inventoryTrackLotsByDefault.description',
+    schema: z.boolean(),
+    default: false,
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
   // On: a password an owner or admin sets for staff is final; staff never choose or reset their own (ADR 0052).
   'team.adminsManageSignIn': define({
     label: 'platform.settings.teamAdminsManageSignIn.name',

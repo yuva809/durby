@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { INVENTORY_NAME_MAX_LENGTH, STOCK_DOCUMENT_MAX_LINES, STOCK_UNITS } from './inventory';
+import {
+  INVENTORY_NAME_MAX_LENGTH,
+  invoiceLineLotsSchema,
+  lotsFillLine,
+  STOCK_DOCUMENT_MAX_LINES,
+  STOCK_UNITS,
+} from './inventory';
 
 /**
  * Vendor invoices waiting for approval (docs/modules/inventory.md → Vendor invoices, ADR 0054). Read from the
@@ -70,7 +76,10 @@ export const vendorInvoiceLineInputSchema = z
     unitCost,
     /** Best before, as printed (ADR 0062): goes with the goods into stock on approval. */
     expiresOn: z.iso.date().nullable().optional(),
+    /** Its batches with their dates (ADR 0110); `expiresOn` is then their earliest. */
+    lots: invoiceLineLotsSchema.nullable().optional(),
   })
+  .refine(lotsFillLine, { message: 'The batches must add up to the line', path: ['lots'] })
   .refine((l) => (l.itemId ? 1 : 0) + (l.newItem ? 1 : 0) === 1, {
     message: 'A line is an existing item or a new one',
   })
@@ -156,6 +165,17 @@ export const vendorInvoiceLineSchema = z.object({
   value: z.string(),
   /** Best before (ADR 0062); default for older apis. */
   expiresOn: z.string().nullable().default(null),
+  /** Its batches (ADR 0110), earliest first; null when none were given. */
+  lots: z
+    .array(
+      z.object({
+        lotNumber: z.string().nullable(),
+        expiresOn: z.string().nullable(),
+        quantity: z.string(),
+      }),
+    )
+    .nullable()
+    .default(null),
 });
 
 export const vendorInvoiceSummarySchema = z.object({

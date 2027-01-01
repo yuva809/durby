@@ -54,6 +54,14 @@ import {
   type ListLotsQuery,
   listLotsQuerySchema,
   type StockLot,
+  type ExpiryOptions,
+  type SetStockExpiryRequest,
+  setStockExpiryRequestSchema,
+  type SetStockExpiryResponse,
+  type TrackLotsRequest,
+  trackLotsRequestSchema,
+  type TrackLotsResponse,
+  type UndatedStock,
 } from '@durby/shared';
 import { CatalogService } from '../catalog';
 import { RequireFeature } from '../../platform/config/entitlements';
@@ -61,6 +69,7 @@ import { ZodBody, ZodQuery } from '../../platform/http';
 import { Idempotent } from '../../platform/idempotency';
 import { RequirePermission } from '../../platform/rbac';
 import { inventoryErrors } from './inventory-errors';
+import { ExpiryService } from './expiry.service';
 import { RecipesService } from './recipes.service';
 import { InventorySetupService } from './setup.service';
 import { ItemImportService } from './item-import.service';
@@ -82,6 +91,7 @@ export class InventoryController {
     private readonly recipes: RecipesService,
     private readonly itemImport: ItemImportService,
     private readonly catalog: CatalogService,
+    private readonly expiry: ExpiryService,
   ) {}
 
   /**
@@ -130,6 +140,42 @@ export class InventoryController {
     @Query(new ZodQuery(listLotsQuerySchema)) query: ListLotsQuery,
   ): Promise<{ data: StockLot[] }> {
     return { data: await this.setup.listLots(query) };
+  }
+
+  /** The organization's best-before settings the pages start with (ADR 0110). */
+  @RequirePermission('inventory.stock.read')
+  @Get('expiry-options')
+  expiryOptions(): Promise<ExpiryOptions> {
+    return this.expiry.options();
+  }
+
+  /** What is in stock without a best-before date (ADR 0110). */
+  @RequirePermission('inventory.stock.read')
+  @Get('stock/undated')
+  async undatedStock(): Promise<{ data: UndatedStock[] }> {
+    return { data: await this.expiry.undated() };
+  }
+
+  /** Best-before dates for goods already in stock (ADR 0110). Splits lots, so the key goes with the transaction. */
+  @RequirePermission('inventory.stock.adjust')
+  @Idempotent({ completion: 'transaction' })
+  @Post('stock/expiry')
+  @HttpCode(HttpStatus.OK)
+  setStockExpiry(
+    @Body(new ZodBody(setStockExpiryRequestSchema)) body: SetStockExpiryRequest,
+  ): Promise<SetStockExpiryResponse> {
+    return this.expiry.setExpiry(body);
+  }
+
+  /** Lot tracking on or off for many items (ADR 0110). */
+  @RequirePermission('inventory.items.edit')
+  @Idempotent({ completion: 'transaction' })
+  @Post('items/track-lots')
+  @HttpCode(HttpStatus.OK)
+  trackLots(
+    @Body(new ZodBody(trackLotsRequestSchema)) body: TrackLotsRequest,
+  ): Promise<TrackLotsResponse> {
+    return this.expiry.trackLots(body);
   }
 
   /** What a scanned barcode is (ADR 0088): an active item, and whether it was its case's code. */

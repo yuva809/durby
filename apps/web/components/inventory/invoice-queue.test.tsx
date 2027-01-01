@@ -77,6 +77,7 @@ function invoice(status: VendorInvoice['status'] = 'pending'): VendorInvoice {
         unitCost: '11.0000',
         value: '550.00',
         expiresOn: null,
+        lots: null,
       },
       {
         id: id(12),
@@ -102,6 +103,7 @@ function invoice(status: VendorInvoice['status'] = 'pending'): VendorInvoice {
         unitCost: '41.5000',
         value: '1245.00',
         expiresOn: null,
+        lots: null,
       },
     ],
   };

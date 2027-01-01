@@ -35,8 +35,9 @@ await this.notifications.notify(tx, {
   its name `platform.notifications.kindNames.<camelKind>`, where it leads in `notificationPath`, and the trigger in the
   owning module. Default email is off unless it belongs in `NOTIFICATION_EMAIL_BY_DEFAULT`.
 
-The kinds and who hears them are listed in ADR 0047 §2; `daily_sales` (the owners, every morning) in ADR 0083. Its push
-is on by default (`NOTIFICATION_PUSH_BY_DEFAULT`). `notificationText` in `packages/shared` words every kind for bell,
+The kinds and who hears them are listed in ADR 0047 §2; `daily_sales` (the owners, every morning) in ADR 0083;
+`out_of_stock` and `expiring_stock` (those who read the warehouse's stock) in ADR 0110. Push is on by default for these three
+(`NOTIFICATION_PUSH_BY_DEFAULT`). `notificationText` in `packages/shared` words every kind for bell,
 email and push.
 
 ## Delivery
