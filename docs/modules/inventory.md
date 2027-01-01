@@ -336,7 +336,35 @@ hold stock, or chosen categories with their sub-categories): each line freezes t
 - Everything that goes out (sales, waste, transfers, issues, production, count losses) takes the earliest
   best-before first; transfers arrive in the same lots. The level's date is the earliest lot's. Shortfalls are booked
   without a lot. Vendor-invoice receipts without a date make a dateless lot (it leaves last).
-- **Expiring soon** (`/inventory/lots`, `inventory.stock.read`): lots by date within 7/14/30 days or all, past
-  dates marked. API `GET /inventory/lots?warehouseId&itemId&expiringWithinDays`.
+- API `GET /inventory/lots?warehouseId&itemId&expiringWithinDays`; its page: Best-before dates, below.
 - Turning lots on makes one lot of what each warehouse holds; off only when no lot holds stock (409
   `inventory.item_has_stock`). Tables `stock_lots`, `stock_lot_movements` (RLS).
+
+## Best-before dates (ADR 0110)
+
+- **Page** (`/inventory/lots`, `inventory.stock.read`, also in the operations menu's More): what expires within 7, 14, 30 or
+  the organization's own number of days, or all; items without lots with their warehouse's earliest date; each date can be
+  corrected (`inventory.stock.adjust`). **Without a date**: stock to date, all or (with lots) part of it.
+- **Track lots for many items**: on or off for a category or all (`inventory.items.edit`); off keeps items whose lots hold
+  stock.
+- **Item dialog**: best before and lot number for opening stock and received goods; required when the item tracks lots.
+- **Vendor invoices**: the reader fills in labelled dates and batch numbers (`lib/inventory/invoice-dates.ts`). A line has
+  one or more batches (`lots`, at most 20, adding up to it); approval books them as lots.
+- **Alerts**: `out_of_stock` when a level runs out, `expiring_stock` once a day per warehouse (`ExpiryAlert`, in the
+  worker), to those with `inventory.stock.read` there.
+
+| Route                              | Key                      | Does                                                       |
+| ---------------------------------- | ------------------------ | ---------------------------------------------------------- |
+| `GET /inventory/expiry-options`    | `inventory.stock.read`   | `{ trackLotsByDefault, alertDays }`                        |
+| `GET /inventory/stock/undated`     | `inventory.stock.read`   | stock without a date, per warehouse and item               |
+| `POST /inventory/stock/expiry`     | `inventory.stock.adjust` | dates for stock of a warehouse; 409 above what has no date |
+| `POST /inventory/items/track-lots` | `inventory.items.edit`   | `{ changed, kept }`                                        |
+
+What can the user configure:
+
+| Setting                        | Default | Where                                            |
+| ------------------------------ | ------- | ------------------------------------------------ |
+| `inventory.expiryAlertDays`    | 14      | Settings → General (organization), or a location |
+| `inventory.expiryAlertAt`      | 08:00   | Settings → General                               |
+| `inventory.trackLotsByDefault` | off     | Settings → General; per item in its dialog       |
+| email and push per alert       | push    | each person, Account → Notifications             |

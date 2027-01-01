@@ -12,6 +12,8 @@ export interface BookedMovement {
   quantity: Decimal;
   expiresOn?: string | null;
   lotNumber?: string | null;
+  /** Goods coming in as several batches (ADR 0110), adding up to the quantity. */
+  lots?: readonly { lotNumber: string | null; expiresOn: string | null; quantity: Decimal }[];
 }
 
 const dateText = (value: Date | null) => (value ? value.toISOString().slice(0, 10) : null);
@@ -115,7 +117,8 @@ export async function applyLots(
     }
   }
   for (const m of mine.filter((x) => x.quantity.isPositive())) {
-    const carried = kind === 'transfer' ? (leaving.get(m.itemId) ?? []) : [];
+    // A transfer's goods in the lots they left; a delivery's in the batches it came in.
+    const carried = kind === 'transfer' ? (leaving.get(m.itemId) ?? []) : (m.lots ?? []);
     let rest = m.quantity;
     for (const piece of carried) {
       into(m, piece.lotNumber, piece.expiresOn, piece.quantity);

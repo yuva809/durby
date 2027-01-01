@@ -422,6 +422,99 @@ describe('Lots (ADR 0089)', () => {
     );
   });
 
+  it('asks the date of a new item’s opening stock when it tracks lots, as the setting says', async () => {
+    signedInAs('owner');
+    const writes = api({
+      'GET /api/v1/inventory/expiry-options': () =>
+        Response.json({ trackLotsByDefault: true, alertDays: 21 }),
+      'POST /api/v1/inventory/items': () => Response.json(OIL, { status: 201 }),
+      'POST /api/v1/inventory/receipts': () =>
+        Response.json(document('GR-2026-000001', 'receipt'), { status: 201 }),
+    });
+    render(<InventoryPage tab="items" />);
+    await userEvent.click(await screen.findByTestId('item-create'));
+    await waitFor(() =>
+      expect(screen.getByTestId('item-tracks-lots').getAttribute('data-state')).toBe('checked'),
+    );
+    const dialog = screen.getByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'Oil');
+    await userEvent.type(screen.getByTestId('item-opening'), '5');
+    await userEvent.click(screen.getByTestId('form-save'));
+    expect(writes).toHaveLength(0);
+    expect(within(dialog).getByRole('alert').textContent).toContain('best-before date');
+    await userEvent.type(screen.getByTestId('expiry-date'), '2099-04-30');
+    await userEvent.type(screen.getByTestId('expiry-lot'), 'L-1');
+    await userEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[0]!.body).toMatchObject({ name: 'Oil', tracksLots: true });
+    expect(writes[1]!.body).toMatchObject({
+      lines: [{ itemId: OIL.id, quantity: '5', expiresOn: '2099-04-30', lotNumber: 'L-1' }],
+    });
+  });
+
+  it('dates stock that has none, part of it for items with lots', async () => {
+    signedInAs('owner');
+    const undated = (i: { id: string; name: string; unit: string }, tracksLots: boolean) => ({
+      warehouseId: STORE.id,
+      warehouseName: 'Main store',
+      itemId: i.id,
+      itemName: i.name,
+      sku: null,
+      categoryId: null,
+      unit: i.unit,
+      tracksLots,
+      quantity: '5.000',
+    });
+    const writes = api({
+      'GET /api/v1/inventory/expiry-options': () =>
+        Response.json({ trackLotsByDefault: false, alertDays: 21 }),
+      'GET /api/v1/inventory/lots': () => Response.json({ data: [] }),
+      'GET /api/v1/inventory/stock/undated': () =>
+        Response.json({ data: [undated(OIL, true), undated(TOMATOES, false)] }),
+      'POST /api/v1/inventory/stock/expiry': () => Response.json({ updated: 2 }),
+    });
+    render(<LotsPage />);
+    // The organization's own number of days, chosen.
+    expect((await screen.findByTestId('lots-window-21')).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(screen.getByTestId('lots-window-undated'));
+    const [oil, tomatoes] = await screen.findAllByTestId('undated-row');
+    await userEvent.type(within(tomatoes!).getByTestId('undated-date'), '2099-01-01');
+    expect(within(tomatoes!).queryByTestId('undated-lot')).toBeNull();
+    await userEvent.type(within(oil!).getByTestId('undated-date'), '2099-02-01');
+    await userEvent.type(within(oil!).getByTestId('undated-quantity'), '9');
+    expect(screen.getByTestId<HTMLButtonElement>('undated-save').disabled).toBe(true);
+    await userEvent.clear(within(oil!).getByTestId('undated-quantity'));
+    await userEvent.type(within(oil!).getByTestId('undated-quantity'), '2');
+    // Filled lines outside the search are saved too.
+    await userEvent.type(screen.getByTestId('undated-search'), 'tomato');
+    await userEvent.click(screen.getByTestId('undated-save'));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toEqual({
+      warehouseId: STORE.id,
+      lines: [
+        { itemId: OIL.id, expiresOn: '2099-02-01', quantity: '2' },
+        { itemId: TOMATOES.id, expiresOn: '2099-01-01' },
+      ],
+    });
+  });
+
+  it('turns lots on for the items that don’t track them', async () => {
+    signedInAs('owner');
+    const writes = api({
+      'GET /api/v1/inventory/lots': () => Response.json({ data: [] }),
+      'POST /api/v1/inventory/items/track-lots': () => Response.json({ changed: 1, kept: 0 }),
+    });
+    render(<LotsPage />);
+    await userEvent.click(await screen.findByTestId('track-many'));
+    await waitFor(() => expect(screen.getByTestId('track-count').textContent).toMatch(/[1-9]/));
+    await userEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const body = writes[0]!.body as { itemIds: string[]; tracksLots: boolean };
+    expect(body.tracksLots).toBe(true);
+    expect(body.itemIds).toContain(TOMATOES.id);
+    expect(body.itemIds).not.toContain(OIL.id);
+  });
+
   it('lists lots expiring soon, past ones marked', async () => {
     signedInAs('owner');
     const lot = (id: number, expiresOn: string | null, lotNumber: string | null) => ({

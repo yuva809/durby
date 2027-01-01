@@ -79,6 +79,21 @@ export function notificationText<K extends string>(
     t(`platform.notifications.${key}` as K, params && { ...params });
   if (n.kind === ('daily_sales' satisfies NotificationKind))
     return dailySales(label, n.params, locale);
+  if (n.kind === ('expiring_stock' satisfies NotificationKind)) {
+    const { warehouse = '', expired = '0', soon = '0', days = '' } = n.params;
+    return {
+      title: label('kinds.expiringStock', { warehouse }),
+      body: [
+        expired === '0' ? null : label('expiringStock.expired', { count: expired }),
+        soon === '0' ? null : label('expiringStock.soon', { count: soon, days }),
+      ]
+        .filter((part) => part !== null)
+        .join(' '),
+    };
+  }
+  // One document that empties several items says so in one message (ADR 0110).
+  if (n.kind === ('out_of_stock' satisfies NotificationKind) && n.params.more !== undefined)
+    return { title: label('kinds.outOfStockMore', n.params), body: null };
   const params = { ...n.params };
   if (params.status) params.status = label(`feedbackStatus.${params.status}`);
   return { title: label(`kinds.${camel(n.kind)}`, params), body: null };

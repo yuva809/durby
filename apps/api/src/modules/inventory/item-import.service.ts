@@ -15,6 +15,7 @@ import {
 } from '@durby/shared';
 import { CatalogService } from '../catalog';
 import { auditActor, AuditService } from '../../platform/audit';
+import { SettingsService } from '../../platform/config/settings';
 import { IdempotencyService } from '../../platform/idempotency';
 import { LabelService } from '../../platform/labels';
 import { AccessService } from '../../platform/rbac';
@@ -37,6 +38,7 @@ export class ItemImportService {
     private readonly idempotency: IdempotencyService,
     private readonly labels: LabelService,
     private readonly catalog: CatalogService,
+    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -79,6 +81,7 @@ export class ItemImportService {
         const byName = new Map(items.map((i) => [i.name.toLowerCase(), i]));
         const result: DataImportResult = { created: 0, updated: 0, unchanged: 0, documents: [] };
         const unitLocked: number[] = [];
+        const tracksLots = await this.settings.get('inventory.trackLotsByDefault', {}, tx);
 
         for (const [index, row] of body.rows.entries()) {
           const sku = row.sku?.trim() || null;
@@ -109,6 +112,7 @@ export class ItemImportService {
                 packCount: pack?.packCount ?? null,
                 packSize: pack?.packSize ? new Decimal(pack.packSize).toFixed(3) : null,
                 packUnit: pack?.packUnit ?? null,
+                tracksLots,
               },
               select: ITEM_SELECT,
             });

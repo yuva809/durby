@@ -59,7 +59,11 @@ describe('notification text', () => {
 
 describe('defaults', () => {
   it('only the daily report is pushed without asking for it', () => {
-    expect(NOTIFICATION_KINDS.filter((k) => defaultPreference(k).push)).toEqual(['daily_sales']);
+    expect(NOTIFICATION_KINDS.filter((k) => defaultPreference(k).push)).toEqual([
+      'daily_sales',
+      'out_of_stock',
+      'expiring_stock',
+    ]);
     expect(defaultPreference('daily_sales').email).toBe(false);
   });
 

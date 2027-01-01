@@ -136,7 +136,7 @@ describe('reservations: bookings', () => {
         guestNote: 'Window, please',
         staffNote: null,
       });
-      expect(res.number).toMatch(/^RES-2026-\d{6}$/);
+      expect(res.number).toMatch(/^RES-\d{4}-\d{6}$/);
       // The next party of 2 at 19:00 gets the next table (T4), then T6 needs 1+.
       expect((await created(r.owner, booking(r))).tableIds).toEqual([r.t4]);
     });

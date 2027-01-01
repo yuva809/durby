@@ -286,6 +286,7 @@ describe('AsiaMight inventory overview (ADR 0048)', () => {
     await userEvent.click(screen.getByTestId('inventory-more'));
     expect(await screen.findByTestId('inventory-more-receive')).toBeTruthy();
     expect(screen.getByTestId('inventory-more-inventory-units')).toBeTruthy();
+    expect(screen.getByTestId('inventory-more-inventory-lots')).toBeTruthy();
     await userEvent.click(screen.getByTestId('inventory-more-items'));
     expect(await screen.findByTestId('inventory-back')).toBeTruthy();
     await userEvent.click(screen.getByTestId('inventory-back'));
@@ -318,8 +319,7 @@ describe('AsiaMight inventory overview (ADR 0048)', () => {
     const stockLoads = () =>
       mockState.store.apiFetch.mock.calls.filter(
         ([input, init]) =>
-          String(input).startsWith('/api/v1/inventory/stock') &&
-          ((init)?.method ?? 'GET') === 'GET',
+          String(input).startsWith('/api/v1/inventory/stock') && (init?.method ?? 'GET') === 'GET',
       ).length;
     const before = stockLoads();
     await userEvent.click(screen.getByTestId('item-create'));

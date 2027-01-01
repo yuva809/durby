@@ -11,7 +11,7 @@ import {
   type Warehouse,
   withoutPackSize,
 } from '@durby/shared';
-import { ChevronDown, Plus, TriangleAlert } from 'lucide-react';
+import { CalendarX, ChevronDown, Plus, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
@@ -19,10 +19,12 @@ import { createCategory } from '../../lib/catalog/api';
 import { createUnit } from '../../lib/inventory/api';
 import { differsByRounding, lineValue, sumValues } from '../../lib/inventory/format';
 import {
+  firstLotQuantity,
   type InvoiceRow,
   missingCategory,
   nameTakenBy,
   NEW_ITEM,
+  openLots,
   retarget,
   type RowProblem,
   setMissingCategory,
@@ -138,6 +140,24 @@ export function InvoiceEditor({
   const leftOut = rows.length - included.length;
   const supplierMissing = !readOnly && header.supplier.trim() === '';
   const withoutCategory = missingCategory(rows);
+  const undated = included.filter((r) => r.expiresOn === '').length;
+  const table = useRef<HTMLTableElement>(null);
+  /** The next line without a date after the field in focus, round to the first one. */
+  function nextUndated() {
+    const open = [
+      ...(table.current?.querySelectorAll<HTMLInputElement>('input[data-undated]') ?? []),
+    ];
+    const now = document.activeElement;
+    const after = open.find(
+      (input) =>
+        now &&
+        now.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING &&
+        input !== now,
+    );
+    const next = after ?? open[0];
+    next?.scrollIntoView?.({ block: 'center', inline: 'center' });
+    next?.focus({ preventScroll: true });
+  }
   const costsShown = showCosts || problems.some((p) => p.includes('unitCost'));
   const total = rowsTotal(rows);
   const check = printedTotal ? totalCheck(rows, printedTotal) : null;
@@ -259,7 +279,20 @@ export function InvoiceEditor({
       </Card>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span />
+        {!readOnly && undated > 0 ? (
+          <Button
+            variant="outline"
+            // Keeps the field in focus, so the next one is found from there.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={nextUndated}
+            data-testid="invoice-next-undated"
+          >
+            <CalendarX aria-hidden />
+            {t('inventory.invoice.undated', { count: String(undated) })}
+          </Button>
+        ) : (
+          <span />
+        )}
         {!readOnly && categories && withoutCategory > 0 && (
           <div className="flex flex-wrap items-center gap-2" data-testid="invoice-bulk-category">
             <Select
@@ -294,7 +327,7 @@ export function InvoiceEditor({
       </div>
 
       <Card className="overflow-x-auto p-0">
-        <table className="w-full min-w-[86rem] text-sm" data-testid="invoice-lines">
+        <table ref={table} className="w-full min-w-[92rem] text-sm" data-testid="invoice-lines">
           <thead className="bg-muted text-left text-xs tracking-wide text-muted-foreground uppercase">
             <tr>
               <th className="w-10 px-3 py-2">
@@ -309,7 +342,7 @@ export function InvoiceEditor({
               <th className="w-24 px-3 py-2 text-right font-medium">
                 {t('inventory.fields.quantity')}
               </th>
-              <th className="w-40 px-3 py-2 font-medium">{t('inventory.fields.expiresOn')}</th>
+              <th className="w-64 px-3 py-2 font-medium">{t('inventory.fields.expiresOn')}</th>
               {costsShown && (
                 <th className="w-28 px-3 py-2 text-right font-medium">
                   {t('inventory.invoice.unitCost')}
@@ -627,19 +660,12 @@ export function InvoiceEditor({
                     />
                   </td>
                   <td className="px-3 py-2">
-                    {readOnly ? (
-                      <ExpiryDate value={row.expiresOn || null} />
-                    ) : (
-                      <Input
-                        type="date"
-                        value={row.expiresOn}
-                        onChange={(e) => update(index, { expiresOn: e.target.value })}
-                        aria-label={t('inventory.invoice.expiryFor', {
-                          name: row.line.description,
-                        })}
-                        data-testid="invoice-line-expiry"
-                      />
-                    )}
+                    <LotsCell
+                      row={row}
+                      readOnly={readOnly}
+                      invalid={own.includes('lots')}
+                      onChange={(patch) => update(index, patch)}
+                    />
                   </td>
                   {costsShown && (
                     <td className="px-3 py-2">
@@ -762,6 +788,147 @@ function NameTaken({
           {t('inventory.invoice.useExisting')}
         </Button>
       )}
+    </div>
+  );
+}
+
+/**
+ * A line's best-before dates (ADR 0110): the first batch's date and number, then any further batches with how much of
+ * the line each is. An invoice often prints two dates for one line but not the split: the earliest is filled in for all
+ * of it, and the others ask for their quantity.
+ */
+function LotsCell({
+  row,
+  readOnly,
+  invalid,
+  onChange,
+}: {
+  row: InvoiceRow;
+  readOnly: boolean;
+  invalid: boolean;
+  onChange: (patch: Partial<InvoiceRow>) => void;
+}) {
+  const t = useT();
+  const name = row.line.description;
+  const first = firstLotQuantity(row);
+  if (readOnly) {
+    const all = [{ ...row, quantity: first ?? row.quantity }, ...row.moreLots];
+    return (
+      <ul className="flex flex-col gap-1">
+        {all.map((lot, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-x-2">
+            <ExpiryDate value={lot.expiresOn || null} />
+            {lot.lotNumber && (
+              <span className="text-xs text-muted-foreground">{lot.lotNumber}</span>
+            )}
+            {all.length > 1 && (
+              <span className="text-xs tabular-nums text-muted-foreground">× {lot.quantity}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  const more = (index: number, patch: Partial<InvoiceRow['moreLots'][number]>) =>
+    onChange({ moreLots: row.moreLots.map((l, i) => (i === index ? { ...l, ...patch } : l)) });
+  const open = openLots(row);
+  const undated = row.include && row.expiresOn === '';
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="invoice-line-lots">
+      <Input
+        type="date"
+        value={row.expiresOn}
+        onChange={(e) => onChange({ expiresOn: e.target.value })}
+        aria-label={t('inventory.invoice.expiryFor', { name })}
+        data-undated={undated || undefined}
+        data-testid="invoice-line-expiry"
+      />
+      <Input
+        value={row.lotNumber}
+        maxLength={64}
+        placeholder={t('inventory.expiry.lotNumber')}
+        aria-label={t('inventory.invoice.lotFor', { name })}
+        onChange={(e) => onChange({ lotNumber: e.target.value })}
+        data-testid="invoice-line-lot"
+      />
+      {row.line.dateUnclear && undated && (
+        <p className="text-xs text-destructive" data-testid="invoice-line-unclear">
+          {t('inventory.invoice.dateUnclear')}
+        </p>
+      )}
+      {row.moreLots.map((lot, i) => (
+        <div
+          key={i}
+          className="flex flex-col gap-1.5 border-t pt-1.5"
+          data-testid="invoice-line-more-lot"
+        >
+          <Input
+            type="date"
+            value={lot.expiresOn}
+            onChange={(e) => more(i, { expiresOn: e.target.value })}
+            aria-label={t('inventory.invoice.expiryFor', { name })}
+          />
+          <div className="flex items-center gap-1">
+            <Input
+              value={lot.lotNumber}
+              maxLength={64}
+              placeholder={t('inventory.expiry.lotNumber')}
+              aria-label={t('inventory.invoice.lotFor', { name })}
+              onChange={(e) => more(i, { lotNumber: e.target.value })}
+              className="min-w-0 flex-1"
+            />
+            <Input
+              inputMode="decimal"
+              value={lot.quantity}
+              placeholder={t('inventory.fields.quantity')}
+              aria-label={t('inventory.invoice.lotQuantityFor', { name })}
+              aria-invalid={invalid || undefined}
+              onChange={(e) => more(i, { quantity: e.target.value })}
+              className="w-20 text-right"
+              data-testid="invoice-line-lot-quantity"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('inventory.invoice.removeLot')}
+              onClick={() => onChange({ moreLots: row.moreLots.filter((_, j) => j !== i) })}
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+        </div>
+      ))}
+      {invalid ? (
+        <p className="text-xs text-destructive" data-testid="invoice-line-problem">
+          {t('inventory.invoice.rowProblems.lots')}
+        </p>
+      ) : open > 0 ? (
+        <p className="text-xs text-destructive" data-testid="invoice-line-split">
+          {t('inventory.invoice.splitLots', { count: String(row.moreLots.length + 1) })}
+        </p>
+      ) : (
+        row.moreLots.length > 0 &&
+        first && (
+          <p className="text-xs text-muted-foreground" data-testid="invoice-line-first-lot">
+            {t('inventory.invoice.firstLot', { quantity: first })}
+          </p>
+        )
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-8 justify-start px-2 text-xs"
+        onClick={() =>
+          onChange({
+            moreLots: [...row.moreLots, { lotNumber: '', expiresOn: '', quantity: '' }],
+          })
+        }
+        data-testid="invoice-line-add-lot"
+      >
+        <Plus aria-hidden />
+        {t('inventory.invoice.addLot')}
+      </Button>
     </div>
   );
 }
