@@ -44,6 +44,7 @@
   "inventory.errors.invoiceLineInUnit": "Eine Zeile in einer anderen Maßeinheit kann noch nicht korrigiert werden.",
   "inventory.errors.invoiceLineWithoutItem": "Eine Zeile mit einem neuen Artikel kann noch nicht korrigiert werden; nur Zeilen mit bestehendem Artikel.",
   "inventory.audit.actions.vendorInvoiceLineCorrected": "Rechnungszeile korrigiert",
+  "inventory.audit.actions.stockExpirySet": "MHD gesetzt",
   "inventory.errors.itemInUse": "Dieser Artikel hat Lagerbewegungen, daher kann er nur archiviert werden.",
   "inventory.errors.valuationUnsupported": "FIFO-Bewertung gibt es noch nicht. Bitte in den Einstellungen gewichteten Durchschnitt wählen.",
   "inventory.errors.sameWarehouse": "Bitte zwei verschiedene Lager wählen.",

@@ -44,6 +44,7 @@
   "inventory.errors.invoiceLineInUnit": "A line invoiced in another unit of measure can’t be corrected yet.",
   "inventory.errors.invoiceLineWithoutItem": "A line of a new item can’t be corrected yet; only lines with an existing item can.",
   "inventory.audit.actions.vendorInvoiceLineCorrected": "Invoice line corrected",
+  "inventory.audit.actions.stockExpirySet": "Best-before date set",
   "inventory.errors.itemInUse": "This item has stock history, so it can only be archived.",
   "inventory.errors.valuationUnsupported": "FIFO valuation isn't available yet. Use weighted average in Settings.",
   "inventory.errors.sameWarehouse": "Choose two different warehouses.",

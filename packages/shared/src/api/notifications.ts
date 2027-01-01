@@ -22,6 +22,8 @@ export const NOTIFICATION_KINDS = [
   'invoice_approved',
   'invoice_rejected',
   'daily_sales',
+  'out_of_stock',
+  'expiring_stock',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -32,6 +34,7 @@ export const NOTIFICATION_ENTITY_TYPES = [
   'feedback',
   'vendor_invoice',
   'daily_report',
+  'stock_expiry',
 ] as const;
 export type NotificationEntityType = (typeof NOTIFICATION_ENTITY_TYPES)[number];
 
@@ -45,8 +48,12 @@ export const NOTIFICATION_EMAIL_BY_DEFAULT: readonly NotificationKind[] = [
   'invoice_submitted',
 ];
 
-/** Kinds pushed unless the person turns it off (ADR 0083); a device must be turned on all the same. */
-export const NOTIFICATION_PUSH_BY_DEFAULT: readonly NotificationKind[] = ['daily_sales'];
+/** Kinds pushed unless the person turns it off (ADR 0083, 0110); a device must be turned on all the same. */
+export const NOTIFICATION_PUSH_BY_DEFAULT: readonly NotificationKind[] = [
+  'daily_sales',
+  'out_of_stock',
+  'expiring_stock',
+];
 
 export const NOTIFICATION_LIST_LIMIT = 30;
 
@@ -136,6 +143,8 @@ export function notificationPath(
       return null;
     case 'daily_report':
       return '/';
+    case 'stock_expiry':
+      return '/inventory/lots';
     case 'vendor_invoice':
       return `/inventory/invoices?open=${n.entityId}`;
   }

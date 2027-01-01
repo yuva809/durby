@@ -10,6 +10,8 @@ import {
   type SubmitVendorInvoiceRequest,
   type UpdateVendorInvoiceRequest,
   VENDOR_INVOICE_LIST_LIMIT,
+  type InvoiceLineLot,
+  lotsFillLine,
   type VendorInvoice,
   type VendorInvoiceStatus,
   type VendorInvoiceSummary,
@@ -113,6 +115,7 @@ const SELECT = {
       quantity: true,
       unitCost: true,
       expiresOn: true,
+      lots: true,
       item: { select: { name: true } },
       unit: { select: { symbol: true } },
     },
@@ -160,6 +163,8 @@ interface Row {
     quantity: Dec;
     unitCost: Dec;
     expiresOn: Date | null;
+    /** jsonb: `storedLots` reads it. */
+    lots?: unknown;
     item: { name: string } | null;
     unit: { symbol: string } | null;
   }[];
@@ -385,22 +390,40 @@ export class VendorInvoicesService {
     const note = `Correction of ${row.number}, line ${line.position + 1}`;
     const quantity = new Decimal(body.quantity).toFixed(3);
     const unitCost = new Decimal(body.unitCost).toFixed(4);
-    const reversal = await this.stock.adjust({
-      warehouseId: row.warehouseId,
-      reason: 'correction',
-      note,
-      lines: [
-        {
-          itemId: line.itemId,
-          quantity: new Decimal(line.quantity.toFixed(3)).negated().toFixed(3),
-        },
-      ],
-    });
-    const receipt = await this.stock.receive({
-      warehouseId: row.warehouseId,
-      note,
-      lines: [{ itemId: line.itemId, quantity, unitCost }],
-    });
+    const expiresOn = line.expiresOn?.toISOString().slice(0, 10);
+    const lots = storedLots(line.lots);
+    const lotNumber = lots?.length === 1 ? lots[0]!.lotNumber : null;
+    const reversal = await this.stock.adjust(
+      {
+        warehouseId: row.warehouseId,
+        reason: 'correction',
+        note,
+        lines: [
+          {
+            itemId: line.itemId,
+            quantity: new Decimal(line.quantity.toFixed(3)).negated().toFixed(3),
+          },
+        ],
+      },
+      { quiet: true },
+    );
+    // Back in with its best-before date, or without one when the invoice had none (ADR 0110).
+    const receipt = await this.stock.receive(
+      {
+        warehouseId: row.warehouseId,
+        note,
+        lines: [
+          {
+            itemId: line.itemId,
+            quantity,
+            unitCost,
+            ...(expiresOn ? { expiresOn } : {}),
+            ...(lotNumber ? { lotNumber } : {}),
+          },
+        ],
+      },
+      { undated: true },
+    );
 
     return this.db.$transaction(async (tx) => {
       const before = await this.read(tx, invoiceId);
@@ -541,7 +564,7 @@ export class VendorInvoicesService {
         unitId: l.unitId ?? null,
         quantity: new Decimal(l.quantity).toFixed(3),
         unitCost: new Decimal(l.unitCost).toFixed(4),
-        expiresOn: l.expiresOn ? new Date(`${l.expiresOn}T00:00:00.000Z`) : null,
+        ...expiryOf(l),
       })),
     });
   }
@@ -606,6 +629,28 @@ export class VendorInvoicesService {
   }
 }
 
+/** A line's batches as stored, earliest best-before first and dateless last, and the earliest date of all (ADR 0110). */
+function expiryOf(line: SubmitVendorInvoiceRequest['lines'][number]) {
+  const lots = line.lots
+    ?.map((l) => ({
+      lotNumber: l.lotNumber ?? null,
+      expiresOn: l.expiresOn ?? null,
+      quantity: new Decimal(l.quantity).toFixed(3),
+    }))
+    .sort((a, b) => ((a.expiresOn ?? '9999') < (b.expiresOn ?? '9999') ? -1 : 1));
+  const date = lots?.[0]?.expiresOn ?? line.expiresOn;
+  return {
+    expiresOn: date ? new Date(`${date}T00:00:00.000Z`) : null,
+    ...(lots ? { lots } : {}),
+  };
+}
+
+type StoredLot = { lotNumber: string | null; expiresOn: string | null; quantity: string };
+
+/** The jsonb column as `expiryOf` wrote it. */
+const storedLots = (value: unknown): StoredLot[] | null =>
+  Array.isArray(value) ? (value as StoredLot[]) : null;
+
 function header(body: SubmitVendorInvoiceRequest) {
   return {
     warehouseId: body.warehouseId,
@@ -634,6 +679,7 @@ function receiptOf(row: Row): ImportReceiptRequest {
         unitCost: l.unitCost.toFixed(4),
         ...(l.unitId ? { unitId: l.unitId } : {}),
         ...(l.expiresOn ? { expiresOn: l.expiresOn.toISOString().slice(0, 10) } : {}),
+        ...lotsOf(l),
       };
       if (l.itemId) {
         const details = detailsOf(l);
@@ -671,6 +717,11 @@ function receiptOf(row: Row): ImportReceiptRequest {
     }),
   };
 }
+
+const lotsOf = (l: Row['lines'][number]): { lots?: InvoiceLineLot[] } => {
+  const lots = storedLots(l.lots);
+  return lots ? { lots } : {};
+};
 
 /** What an existing item's line sets on it (ADR 0055), or null when nothing. */
 function detailsOf(l: Row['lines'][number]) {
@@ -745,6 +796,10 @@ function invoiceOf(row: Row, names: ReadonlyMap<string, string>): VendorInvoice 
       unitCost: l.unitCost.toFixed(4),
       value: value(l).toFixed(2),
       expiresOn: l.expiresOn ? l.expiresOn.toISOString().slice(0, 10) : null,
+      // A corrected line's batches no longer add up to it: its earliest date stays.
+      lots: lotsFillLine({ quantity: l.quantity.toFixed(3), lots: storedLots(l.lots) })
+        ? storedLots(l.lots)
+        : null,
     })),
   };
 }

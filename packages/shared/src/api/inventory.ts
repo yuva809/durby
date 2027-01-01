@@ -239,6 +239,42 @@ const lines = <T extends z.ZodType<{ itemId: string }>>(line: T) =>
 /** A best-before date, "2027-03-31" (ADR 0062). */
 export const expiryDateSchema = z.iso.date();
 
+/** "12.5" in thousandths, exact; quantities have at most 3 decimals. */
+const thousandths = (value: string): bigint => {
+  const [whole = '0', fraction = ''] = value.split('.');
+  return BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, '0').slice(0, 3));
+};
+
+export const INVOICE_LINE_MAX_LOTS = 20;
+
+/**
+ * The batches of an invoice line (ADR 0110): number, best-before date and how much of the line, in the line's unit. An
+ * item that tracks lots gets each as its lot; for others the warehouse keeps the earliest date.
+ */
+export const invoiceLineLotsSchema = z
+  .array(
+    z.strictObject({
+      lotNumber: z.string().trim().min(1).max(64).nullable().optional(),
+      expiresOn: expiryDateSchema.nullable().optional(),
+      quantity: z.string().regex(/^\d{1,10}(\.\d{1,3})?$/, 'Invalid quantity'),
+    }),
+  )
+  .min(1)
+  .max(INVOICE_LINE_MAX_LOTS)
+  .refine((lots) => lots.every((l) => thousandths(l.quantity) > 0n), {
+    message: 'A batch needs a quantity',
+  });
+export type InvoiceLineLot = z.infer<typeof invoiceLineLotsSchema>[number];
+
+/** The batches add up to the line. */
+export const lotsFillLine = (line: {
+  quantity: string;
+  lots?: readonly { quantity: string }[] | null;
+}): boolean =>
+  !line.lots ||
+  line.lots.reduce((sum, l) => sum + thousandths(l.quantity), 0n) === thousandths(line.quantity);
+const LOTS_FILL_LINE = { message: 'The batches must add up to the line', path: ['lots'] };
+
 export const receiptRequestSchema = z.strictObject({
   warehouseId: z.uuid(),
   supplier: z.string().trim().min(1).max(INVENTORY_NAME_MAX_LENGTH).optional(),
@@ -301,30 +337,37 @@ const newInvoiceItemSchema = z
 
 /** `unitId`: the unit the supplier invoices in (ADR 0055); quantity and cost are in it, converted to the item's. */
 export const importReceiptLineSchema = z.union([
-  z.strictObject({
-    itemId: z.uuid(),
-    quantity: stockQuantitySchema,
-    unitCost: unitCostSchema,
-    unitId: z.uuid().optional(),
-    /** Best before (ADR 0062). */
-    expiresOn: expiryDateSchema.optional(),
-    /** Set on the item as it is received (ADR 0055): category (null clears), brand, pack size. */
-    itemDetails: z
-      .strictObject({
-        categoryId: z.uuid().nullable().optional(),
-        ...packFields,
-      })
-      .refine(packTogether, PACK_TOGETHER)
-      .optional(),
-  }),
-  z.strictObject({
-    newItem: newInvoiceItemSchema,
-    quantity: stockQuantitySchema,
-    unitCost: unitCostSchema,
-    unitId: z.uuid().optional(),
-    /** Best before (ADR 0062). */
-    expiresOn: expiryDateSchema.optional(),
-  }),
+  z
+    .strictObject({
+      itemId: z.uuid(),
+      quantity: stockQuantitySchema,
+      unitCost: unitCostSchema,
+      unitId: z.uuid().optional(),
+      /** Best before (ADR 0062). */
+      expiresOn: expiryDateSchema.optional(),
+      /** Its batches (ADR 0110); their earliest date goes before `expiresOn`. */
+      lots: invoiceLineLotsSchema.optional(),
+      /** Set on the item as it is received (ADR 0055): category (null clears), brand, pack size. */
+      itemDetails: z
+        .strictObject({
+          categoryId: z.uuid().nullable().optional(),
+          ...packFields,
+        })
+        .refine(packTogether, PACK_TOGETHER)
+        .optional(),
+    })
+    .refine(lotsFillLine, LOTS_FILL_LINE),
+  z
+    .strictObject({
+      newItem: newInvoiceItemSchema,
+      quantity: stockQuantitySchema,
+      unitCost: unitCostSchema,
+      unitId: z.uuid().optional(),
+      /** Best before (ADR 0062). */
+      expiresOn: expiryDateSchema.optional(),
+      lots: invoiceLineLotsSchema.optional(),
+    })
+    .refine(lotsFillLine, LOTS_FILL_LINE),
 ]);
 
 export const importReceiptRequestSchema = z
@@ -783,8 +826,73 @@ export const stockLotSchema = z.object({
   lotNumber: z.string().nullable(),
   expiresOn: z.string().nullable(),
   quantity: z.string(),
+  /** False: an item without lots, with the earliest date of all it holds (ADR 0110); default for older apis. */
+  tracksLots: z.boolean().default(true),
 });
 export const stockLotListResponseSchema = z.object({ data: z.array(stockLotSchema) });
+
+/** What the item dialog and the best-before page start with (ADR 0110), from the organization's settings. */
+export const expiryOptionsSchema = z.object({
+  trackLotsByDefault: z.boolean(),
+  alertDays: z.int().min(1),
+});
+export type ExpiryOptions = z.infer<typeof expiryOptionsSchema>;
+
+/** Stock without a best-before date (ADR 0110), per warehouse and item. */
+export const undatedStockSchema = z.object({
+  warehouseId: z.uuid(),
+  warehouseName: z.string(),
+  itemId: z.uuid(),
+  itemName: z.string(),
+  sku: z.string().nullable(),
+  categoryId: z.uuid().nullable(),
+  unit: z.enum(STOCK_UNITS),
+  tracksLots: z.boolean(),
+  /** What has no date: all of it, or for an item with lots what is in lots without one. */
+  quantity: z.string(),
+});
+export const undatedStockListResponseSchema = z.object({ data: z.array(undatedStockSchema) });
+export type UndatedStock = z.infer<typeof undatedStockSchema>;
+
+export const SET_EXPIRY_MAX_LINES = 100;
+
+/**
+ * Dates for goods already in stock (ADR 0110). Without `lotId`: what has no date yet; with it: that lot, to correct it.
+ * `quantity`: only so much of it (items that track lots), the rest stays as it is.
+ */
+export const setStockExpiryRequestSchema = z.strictObject({
+  warehouseId: z.uuid(),
+  lines: z
+    .array(
+      z.strictObject({
+        itemId: z.uuid(),
+        lotId: z.uuid().optional(),
+        expiresOn: expiryDateSchema,
+        lotNumber: z.string().trim().min(1).max(64).optional(),
+        quantity: stockQuantitySchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(SET_EXPIRY_MAX_LINES)
+    .refine((list) => new Set(list.map((l) => l.lotId ?? l.itemId)).size === list.length, {
+      message: 'An item or lot only once',
+    }),
+});
+export type SetStockExpiryRequest = z.infer<typeof setStockExpiryRequestSchema>;
+export const setStockExpiryResponseSchema = z.object({ updated: z.int() });
+export type SetStockExpiryResponse = z.infer<typeof setStockExpiryResponseSchema>;
+
+export const TRACK_LOTS_MAX_ITEMS = 100;
+
+/** Turns lot tracking on or off for many items (ADR 0110). */
+export const trackLotsRequestSchema = z.strictObject({
+  itemIds: z.array(z.uuid()).min(1).max(TRACK_LOTS_MAX_ITEMS),
+  tracksLots: z.boolean(),
+});
+export type TrackLotsRequest = z.infer<typeof trackLotsRequestSchema>;
+/** `kept`: items that stay on because their lots still hold stock. */
+export const trackLotsResponseSchema = z.object({ changed: z.int(), kept: z.int() });
+export type TrackLotsResponse = z.infer<typeof trackLotsResponseSchema>;
 export const STOCK_LOT_LIST_LIMIT = 500;
 
 export type ListLotsQuery = z.infer<typeof listLotsQuerySchema>;

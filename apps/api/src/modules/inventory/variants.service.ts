@@ -180,6 +180,8 @@ export class VariantsService {
               variantValues: values,
               // In its parent's category (ADR 0048), so the category's tile lists it.
               categoryId: parent.categoryId,
+              // It sells the same goods: kept in lots like its parent (ADR 0110).
+              tracksLots: parent.tracksLots,
             },
             select: ITEM_SELECT,
           });

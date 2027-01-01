@@ -4,6 +4,9 @@ import { BomsService } from './boms.service';
 import { ConsumptionHandler } from './consumption.handler';
 import { StockCountsController } from './counts.controller';
 import { StockCountsService } from './counts.service';
+import { ExpiryAlertScheduler } from './expiry-alert.scheduler';
+import { ExpiryAlert } from './expiry-alert.service';
+import { ExpiryService } from './expiry.service';
 import { InventoryController } from './inventory.controller';
 import { ConsumptionCostReader } from './consumption-cost-reader';
 import { InventoryLookup } from './inventory-lookup.service';
@@ -43,8 +46,17 @@ import { InventoryWarehouseDirectoryModule } from './warehouse-directory';
     InventoryLookup,
     VendorInvoicesService,
     StockCountsService,
+    ExpiryService,
+    ExpiryAlert,
+    ExpiryAlertScheduler,
   ],
   // Sales orders book their goods out and back in through it (orders module, ADR 0044).
-  exports: [StockService, InventoryLookup, ConsumptionCostReader],
+  exports: [
+    StockService,
+    InventoryLookup,
+    ConsumptionCostReader,
+    ExpiryAlert,
+    ExpiryAlertScheduler,
+  ],
 })
 export class InventoryModule {}

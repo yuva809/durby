@@ -183,6 +183,9 @@ describe('/api/v1/settings', () => {
           dataBound: false,
         },
         // Passwords set by owners and admins are final (ADR 0052); off by default.
+        { key: 'inventory.expiryAlertDays', value: 14, source: 'default', dataBound: false },
+        { key: 'inventory.expiryAlertAt', value: '08:00', source: 'default', dataBound: false },
+        { key: 'inventory.trackLotsByDefault', value: false, source: 'default', dataBound: false },
         { key: 'team.adminsManageSignIn', value: false, source: 'default', dataBound: false },
         { key: 'orders.requestsNeedApproval', value: true, source: 'default', dataBound: false },
         { key: 'orders.branchStores', value: true, source: 'default', dataBound: false },

@@ -21,6 +21,7 @@ import type {
   StockQuery,
   StockUnit,
   TransferRequest,
+  InvoiceLineLot,
 } from '@durby/shared';
 import { checkOpeningStockRows, countPackSize, ITEM_MOVEMENTS_LIMIT } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
@@ -120,10 +121,37 @@ interface PlannedMovement {
   expiresOn?: string | null;
   /** The supplier's lot number, for an item that tracks lots (ADR 0089). */
   lotNumber?: string | null;
+  /** The batches it came in (ADR 0110), adding up to the quantity. */
+  lots?: { lotNumber: string | null; expiresOn: string | null; quantity: Decimal }[];
 }
 
 /** A date column as "2027-03-31" (Prisma reads DATE as UTC midnight). */
 const dateText = (value: Date | null) => (value ? value.toISOString().slice(0, 10) : null);
+
+/** An invoice line's batches in the item's unit: shares of the booked quantity, the last taking what rounding leaves. */
+function lotsIn(
+  lots: readonly InvoiceLineLot[],
+  invoiced: string,
+  booked: Decimal,
+): NonNullable<PlannedMovement['lots']> {
+  let rest = booked;
+  return lots
+    .map((lot, index) => {
+      const quantity =
+        index === lots.length - 1
+          ? rest
+          : booked.times(lot.quantity).dividedBy(invoiced).toDecimalPlaces(3, Decimal.ROUND_DOWN);
+      rest = rest.minus(quantity);
+      return { lotNumber: lot.lotNumber ?? null, expiresOn: lot.expiresOn ?? null, quantity };
+    })
+    .filter((lot) => lot.quantity.greaterThan(0));
+}
+
+const earliestDate = (lots: readonly { expiresOn: string | null }[]): string | null =>
+  lots
+    .flatMap((l) => (l.expiresOn ? [l.expiresOn] : []))
+    .sort()
+    .at(0) ?? null;
 
 interface WarehouseRef {
   id: string;
@@ -155,7 +183,11 @@ export class StockService {
    * A delivery. Lines with a unit of measurement are converted to the item's unit first (ADR 0038): the unit's base
    * unit must be the item's unit.
    */
-  receive(body: ReceiptRequest): Promise<StockDocument> {
+  receive(
+    body: ReceiptRequest,
+    /** `undated`: lot items may come without a date (an invoice line corrected that had none). */
+    options: { undated?: boolean } = {},
+  ): Promise<StockDocument> {
     // Best before per line, as given (ADR 0062).
     const expiry = body.lines.map((l) => l.expiresOn ?? null);
     const lotNumbers = body.lines.map((l) => l.lotNumber ?? null);
@@ -172,7 +204,7 @@ export class StockService {
       prepare: async (tx) => {
         // Lots need a best-before date on every line (ADR 0089).
         const undated = body.lines.filter((l) => !l.expiresOn).map((l) => l.itemId);
-        if (undated.length > 0) {
+        if (undated.length > 0 && !options.undated) {
           const lotItems = await tx.stockItem.findMany({
             where: { id: { in: undated }, tracksLots: true },
             select: { id: true },
@@ -302,6 +334,7 @@ export class StockService {
         });
         if (taken) throw inventoryErrors.itemNameTaken();
         const created: string[] = [];
+        const tracksLots = await this.settings.get('inventory.trackLotsByDefault', {}, tx);
         for (const [index, line] of body.lines.entries()) {
           if (!('newItem' in line)) continue;
           const row = await tx.stockItem.create({
@@ -315,6 +348,7 @@ export class StockService {
               packCount: line.newItem.packCount ?? null,
               packSize: line.newItem.packSize ?? null,
               packUnit: line.newItem.packUnit ?? null,
+              tracksLots,
             },
             select: ITEM_SELECT,
           });
@@ -335,11 +369,12 @@ export class StockService {
         body.lines.map((line, index) => {
           const itemId = lineItems[index]!;
           const { quantity, unitCost } = converted[index]!;
+          const lots = line.lots && lotsIn(line.lots, line.quantity, quantity);
           const booked = bookIn(
             levels.get(body.warehouseId, itemId),
             quantity,
             unitCost,
-            line.expiresOn ?? null,
+            (lots && earliestDate(lots)) ?? line.expiresOn ?? null,
           );
           levels.set(body.warehouseId, itemId, booked.level);
           return {
@@ -348,6 +383,7 @@ export class StockService {
             quantity,
             unitCost: booked.unitCost,
             expiresOn: booked.expiresOn,
+            ...(lots ? { lots } : {}),
           };
         }),
     });
@@ -460,9 +496,12 @@ export class StockService {
     body: AdjustmentRequest,
     options: {
       complete?: (tx: TenantTransactionClient, document: StockDocument) => Promise<unknown>;
+      /** No stock alerts: the first half of a correction, whose goods come right back. */
+      quiet?: boolean;
     } = {},
   ): Promise<StockDocument> {
     return this.post({
+      quiet: options.quiet,
       complete: options.complete,
       kind: 'adjustment',
       key: 'inventory.stock.adjust',
@@ -836,6 +875,7 @@ export class StockService {
   }
 
   private async post(input: {
+    quiet?: boolean;
     kind: StockDocumentKind;
     key: PermissionKey;
     warehouseId: string;
@@ -909,6 +949,7 @@ export class StockService {
         actor: auditActor.user(userId),
         movements,
         levels,
+        quiet: input.quiet,
       });
       const stored = input.complete ? await input.complete(tx, response) : response;
       await this.idempotency.completeInTransaction(tx, stored);
@@ -1340,6 +1381,7 @@ export class StockService {
       actor: AuditActor;
       movements: PlannedMovement[];
       levels: Levels;
+      quiet?: boolean;
     },
   ): Promise<StockDocument> {
     const { tenantId } = this.tenantContext.require();
@@ -1405,7 +1447,7 @@ export class StockService {
         ${changed.map(([, , l]) => l.expiresOn ?? '')}::text[]
       ) AS n (warehouse_id, item_id, quantity, average_cost, expires_on)
       WHERE s.warehouse_id = n.warehouse_id AND s.item_id = n.item_id`;
-    await this.notifyLowStock(tx, input.levels);
+    if (!input.quiet) await this.notifyStock(tx, input.levels);
     const row: DocumentRow = await tx.stockDocument.findUniqueOrThrow({
       where: { id: document.id },
       select: DOCUMENT_SELECT,
@@ -1421,53 +1463,88 @@ export class StockService {
   }
 
   /**
-   * Low stock (ADR 0047): a level that was above the item's reorder level and is now at or below it tells whoever
-   * reads stock at that warehouse's branch, once per crossing (not on every sale below it). In transit is skipped.
+   * Low stock (ADR 0047) and out of stock (ADR 0110) tell whoever reads stock at that warehouse's branch, once per
+   * crossing (not on every sale below it): a level that was above the item's reorder level and is now at or below it,
+   * or that had stock and has none left. Running out goes before low, one message per document and warehouse. In
+   * transit is skipped.
    */
-  private async notifyLowStock(tx: TenantTransactionClient, levels: Levels): Promise<void> {
-    const changed = levels.entries();
-    if (changed.length === 0) return;
+  private async notifyStock(tx: TenantTransactionClient, levels: Levels): Promise<void> {
+    const fell = levels
+      .entries()
+      .map(([warehouseId, itemId, level]) => ({
+        warehouseId,
+        itemId,
+        was: levels.before(warehouseId, itemId).quantity,
+        now: level.quantity,
+      }))
+      .filter((l) => l.now.lessThan(l.was));
+    if (fell.length === 0) return;
     const [items, warehouses] = await Promise.all([
       tx.stockItem.findMany({
-        where: { id: { in: [...new Set(changed.map(([, i]) => i))] }, minQuantity: { not: null } },
+        where: { id: { in: [...new Set(fell.map((l) => l.itemId))] } },
         select: { id: true, name: true, minQuantity: true },
       }),
       tx.warehouse.findMany({
-        where: { id: { in: [...new Set(changed.map(([w]) => w))] }, isTransit: false },
+        where: { id: { in: [...new Set(fell.map((l) => l.warehouseId))] }, isTransit: false },
         select: { id: true, name: true, locationId: true },
       }),
     ]);
-    if (items.length === 0 || warehouses.length === 0) return;
     const itemById = new Map(items.map((i) => [i.id, i]));
-    const warehouseById = new Map(warehouses.map((w) => [w.id, w]));
-    for (const [warehouseId, itemId, level] of changed) {
-      const item = itemById.get(itemId);
-      const warehouse = warehouseById.get(warehouseId);
-      if (!item || !warehouse) continue;
-      const min = new Decimal(item.minQuantity!.toFixed(3));
-      const was = levels.before(warehouseId, itemId).quantity;
-      if (!(was.gt(min) && level.quantity.lte(min))) continue;
+    for (const warehouse of warehouses) {
+      const here = fell
+        .filter((l) => l.warehouseId === warehouse.id)
+        .map((l) => ({ ...l, item: itemById.get(l.itemId)! }));
+      const out = here
+        .filter((l) => l.was.greaterThan(0) && l.now.lessThanOrEqualTo(0))
+        .sort((a, b) => a.item.name.localeCompare(b.item.name));
+      const low = here.filter((l) => {
+        if (out.includes(l) || l.item.minQuantity === null) return false;
+        const min = l.item.minQuantity.toFixed(3);
+        return l.was.greaterThan(min) && l.now.lessThanOrEqualTo(min);
+      });
+      if (out.length === 0 && low.length === 0) continue;
       const holders = await this.members.holders(
         asTenantDb(tx),
         'inventory.stock.read',
         warehouse.locationId,
       );
-      await this.notifications.notify(
-        tx,
-        {
-          userIds: holders.map((h) => h.userId),
-          kind: 'low_stock',
-          entityType: 'stock_item',
-          entityId: item.id,
-          params: {
-            item: item.name,
-            warehouse: warehouse.name,
-            quantity: level.quantity.toDecimalPlaces(3).toString(),
+      const userIds = holders.map((h) => h.userId);
+      // The person who booked it hears too: a sale or pick that empties the shelf is easy to miss.
+      const everyone = { actorUserId: null };
+      if (out.length > 0) {
+        await this.notifications.notify(
+          tx,
+          {
+            userIds,
+            kind: 'out_of_stock',
+            entityType: 'stock_item',
+            entityId: out[0]!.itemId,
+            params: {
+              item: out[0]!.item.name,
+              warehouse: warehouse.name,
+              ...(out.length > 1 ? { more: String(out.length - 1) } : {}),
+            },
           },
-        },
-        // The person who booked it hears too: a sale or pick that empties the shelf is easy to miss.
-        { actorUserId: null },
-      );
+          everyone,
+        );
+      }
+      for (const { item, now } of low) {
+        await this.notifications.notify(
+          tx,
+          {
+            userIds,
+            kind: 'low_stock',
+            entityType: 'stock_item',
+            entityId: item.id,
+            params: {
+              item: item.name,
+              warehouse: warehouse.name,
+              quantity: now.toDecimalPlaces(3).toString(),
+            },
+          },
+          everyone,
+        );
+      }
     }
   }
 }

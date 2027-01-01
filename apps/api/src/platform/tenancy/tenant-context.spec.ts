@@ -171,6 +171,7 @@ describe('TENANT_MODELS', () => {
       'StockCount',
       'StockCountLine',
       'StockDocument',
+      'StockExpiryMessage',
       'StockItem',
       'StockItemBarcode',
       'StockLevel',
