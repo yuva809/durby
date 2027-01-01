@@ -1259,6 +1259,7 @@
   "platform.audit.fields.tracksLots": "Führt Chargen",
   "platform.audit.fields.expiresOn": "MHD",
   "platform.audit.fields.lotNumber": "Charge",
+  "platform.audit.fields.quantity": "Menge",
   "platform.audit.actions.fiscalUnitEnabled": "TSE eingeschaltet",
   "platform.audit.entities.fiscalUnit": "Fiskaleinheit (TSE)",
   "platform.audit.fields.state": "Zustand",

@@ -336,4 +336,4 @@ function MoreMenu({
 }
 
 /** Setup pages in More: everything of the old submenu but Stock (this page), Products and Categories (own items). */
-const SETUP_PAGES = ['variants', 'attributes', 'units', 'adjustments', 'bom', 'production'];
+const SETUP_PAGES = ['lots', 'variants', 'attributes', 'units', 'adjustments', 'bom', 'production'];

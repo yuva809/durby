@@ -37,9 +37,81 @@ export function amountsOf(
   return { quantity: line.quantity, unitCost: line.unitPrice };
 }
 
-/** Every row counted again from its invoice line (quantities typed since are replaced). */
+/** Every row counted again from its invoice line (quantities typed since are replaced; dates and batches stay). */
 export function recount(rows: readonly InvoiceRow[], countAs: CountAs): InvoiceRow[] {
-  return rows.map((r) => ({ ...r, ...amountsOf(r.line, countAs) }));
+  return rows.map((r) => ({
+    ...r,
+    ...amountsOf(r.line, countAs),
+    moreLots: r.moreLots.map((lot) => {
+      const printed = r.line.lots?.find(
+        (l) => l.expiresOn === lot.expiresOn && (l.lotNumber ?? '') === lot.lotNumber,
+      );
+      return { ...lot, quantity: printed ? lotAmount(r.line, printed.quantity, countAs) : '' };
+    }),
+  }));
+}
+
+/** A batch's quantity counted as asked; '' when the invoice doesn't say how much of the line it is. */
+function lotAmount(line: InvoiceLine, quantity: string | null, countAs: CountAs): string {
+  if (quantity === null) return '';
+  return countAs === 'pieces' && line.pack ? times(quantity, line.pack.per) : quantity;
+}
+
+/** A line's batches as its row shows them (ADR 0110): the earliest on the row itself, the others below it. */
+function lotFields(
+  line: InvoiceLine,
+  countAs: CountAs,
+): Pick<InvoiceRow, 'expiresOn' | 'lotNumber' | 'moreLots'> {
+  const [first, ...more] = line.lots ?? [];
+  return {
+    expiresOn: first?.expiresOn ?? '',
+    lotNumber: first?.lotNumber ?? '',
+    moreLots: more.map((l) => ({
+      lotNumber: l.lotNumber ?? '',
+      expiresOn: l.expiresOn,
+      quantity: lotAmount(line, l.quantity, countAs),
+    })),
+  };
+}
+
+const milli = (value: string): bigint => {
+  const [whole = '0', fraction = ''] = clean(value).split('.');
+  return BigInt(whole || '0') * 1000n + BigInt((fraction + '000').slice(0, 3));
+};
+const fromMilli = (value: bigint): string => {
+  const fraction = String(value % 1000n)
+    .padStart(3, '0')
+    .replace(/0+$/, '');
+  return fraction ? `${value / 1000n}.${fraction}` : String(value / 1000n);
+};
+const times = (a: string, b: string) => fromMilli((milli(a) * milli(b)) / 1000n);
+
+/** What is left of the row's quantity for its first batch, the others taken off; null when they don't fit. */
+export function firstLotQuantity(row: InvoiceRow): string | null {
+  const amounts = [row.quantity, ...row.moreLots.map((l) => l.quantity || '0')];
+  if (amounts.some((a) => !/^\d{1,10}([.,]\d{1,3})?$/.test(a.trim()))) return null;
+  const [all, ...others] = amounts.map(milli) as [bigint, ...bigint[]];
+  const rest = others.reduce((left, o) => left - o, all);
+  return rest > 0n ? fromMilli(rest) : null;
+}
+
+/** Batches of the row whose quantity is still to be entered: the invoice prints their dates only. */
+export const openLots = (row: InvoiceRow): number =>
+  row.moreLots.filter((l) => !/[1-9]/.test(l.quantity)).length;
+
+/** The row's batches to send: null without a batch number and with one date only, which `expiresOn` says. */
+function lotsRequest(row: InvoiceRow) {
+  const more = row.moreLots.filter((l) => /[1-9]/.test(l.quantity));
+  if (more.length === 0 && row.lotNumber.trim() === '') return null;
+  const lot = (l: { lotNumber: string; expiresOn: string }, quantity: string) => ({
+    ...(l.lotNumber.trim() ? { lotNumber: l.lotNumber.trim().slice(0, 64) } : {}),
+    ...(l.expiresOn ? { expiresOn: l.expiresOn } : {}),
+    quantity,
+  });
+  return [
+    lot(row, more.length === 0 ? clean(row.quantity) : firstLotQuantity(row)!),
+    ...more.map((l) => lot(l, clean(l.quantity))),
+  ];
 }
 
 export interface InvoiceRow {
@@ -54,6 +126,10 @@ export interface InvoiceRow {
   unitId: string;
   /** Best before as printed, "2027-03-31", or '' (ADR 0062). */
   expiresOn: string;
+  /** Its batch number, or '' (ADR 0110). */
+  lotNumber: string;
+  /** Further batches of the line with how much of the quantity each is; the rest is the first batch's. */
+  moreLots: { lotNumber: string; expiresOn: string; quantity: string }[];
   /** For a new item: its name, the invoice's description until the person edits it. */
   newName: string;
   /** For a new item (ADR 0055): its unit, category ('' none), brand and pack size. */
@@ -64,7 +140,7 @@ export interface InvoiceRow {
 }
 
 export type RowProblem =
-  'quantity' | 'unitCost' | 'duplicate' | 'newNotAllowed' | 'pack' | 'name' | 'nameTaken';
+  'quantity' | 'unitCost' | 'duplicate' | 'newNotAllowed' | 'pack' | 'name' | 'nameTaken' | 'lots';
 
 const normal = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -110,7 +186,7 @@ export function matchInvoice(
       target,
       ...amountsOf(line, countAs),
       unitId: '',
-      expiresOn: '',
+      ...lotFields(line, countAs),
       newName: apart
         ? line.description.trim().slice(0, INVENTORY_NAME_MAX_LENGTH)
         : newItemName(line),
@@ -227,6 +303,14 @@ export function rowProblems(
     if (row.target === NEW_ITEM && row.newName.trim() === '') problems.push('name');
     else if (nameTakenBy(row, items)) problems.push('nameTaken');
     if (packProblems(row.pack).length > 0) problems.push('pack');
+    // Batches that take more than the line has; a wrong quantity says so itself.
+    if (
+      row.moreLots.length > 0 &&
+      !problems.includes('quantity') &&
+      firstLotQuantity(row) === null
+    ) {
+      problems.push('lots');
+    }
     return problems;
   });
 }
@@ -267,6 +351,7 @@ export function submitRequest(input: {
     lines: input.rows
       .filter((r) => r.include)
       .map((r) => {
+        const lots = lotsRequest(r);
         const base = {
           ...(r.line.code ? { code: r.line.code.slice(0, 50) } : {}),
           description: r.line.description.slice(0, 300),
@@ -274,6 +359,7 @@ export function submitRequest(input: {
           unitCost: clean(r.unitCost),
           ...(r.unitId ? { unitId: r.unitId } : {}),
           ...(r.expiresOn ? { expiresOn: r.expiresOn } : {}),
+          ...(lots ? { lots } : {}),
         };
         if (r.target !== NEW_ITEM) {
           const itemDetails = itemDetailsChange(
@@ -321,7 +407,13 @@ export function rowsFromInvoice(
       include: true,
       target: l.itemId ?? NEW_ITEM,
       unitId: l.unitId ?? '',
-      expiresOn: l.expiresOn ?? '',
+      expiresOn: (l.lots ? l.lots[0]?.expiresOn : l.expiresOn) ?? '',
+      lotNumber: l.lots?.[0]?.lotNumber ?? '',
+      moreLots: (l.lots ?? []).slice(1).map((lot) => ({
+        lotNumber: lot.lotNumber ?? '',
+        expiresOn: lot.expiresOn ?? '',
+        quantity: fromMilli(milli(lot.quantity)),
+      })),
       // The name as submitted, even one that names a pack size on purpose.
       newName: l.newItem?.name ?? newItemName(line),
       newUnit: l.newItem?.unit ?? 'pc',

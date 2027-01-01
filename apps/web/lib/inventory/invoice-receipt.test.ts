@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { type InvoiceLine, linesToRows } from './invoice-pdf';
 import {
   amountsOf,
+  firstLotQuantity,
+  type InvoiceRow,
   matchInvoice,
   NEW_ITEM,
+  openLots,
   recount,
   rowProblems,
   itemDetailsChange,
@@ -254,6 +257,7 @@ describe('a stored invoice back as rows (ADR 0054)', () => {
           unitCost: '11.0000',
           value: '550.00',
           expiresOn: null,
+          lots: null,
         },
         {
           id: id(72),
@@ -279,6 +283,7 @@ describe('a stored invoice back as rows (ADR 0054)', () => {
           unitCost: '0.4150',
           value: '49.80',
           expiresOn: null,
+          lots: null,
         },
       ]),
     );
@@ -405,5 +410,85 @@ describe('one product in two sizes', () => {
       'INDIA GATE PREMIUM BASMATI RICE (5.5KG*4)',
     ]);
     expect(rowProblems(rows, true, [])).toEqual([[], []]);
+  });
+});
+
+describe('batches (ADR 0110)', () => {
+  const line = (lots: NonNullable<InvoiceLine['lots']>): InvoiceLine => ({
+    code: '10434',
+    description: 'GOLDEN MORN 12x300GR',
+    quantity: '4',
+    unitPrice: '30.12',
+    vatRate: null,
+    total: '120.48',
+    checks: true,
+    pack: { count: '4', per: '12', unit: 'CAR', pieces: '48', piecePrice: '2.51' },
+    lots,
+  });
+  const TWO = [
+    { lotNumber: '196126', expiresOn: '2027-02-23', quantity: null },
+    { lotNumber: '185643', expiresOn: '2027-03-20', quantity: null },
+  ];
+  const linesOf = (rows: InvoiceRow[]) =>
+    submitRequest({
+      rows,
+      warehouseId: 'w',
+      supplier: '',
+      note: '',
+      invoice: { number: null, date: null, total: null },
+      fileName: null,
+      source: 'pdf',
+    }).lines;
+
+  it('fills in the printed date and number of a line’s only batch, for all of it', () => {
+    const rows = matchInvoice(
+      [line([{ lotNumber: '195445', expiresOn: '2027-08-22', quantity: '4' }])],
+      [],
+    );
+    expect(rows[0]).toMatchObject({ expiresOn: '2027-08-22', lotNumber: '195445', moreLots: [] });
+    expect(linesOf(rows)[0]!.lots).toEqual([
+      { lotNumber: '195445', expiresOn: '2027-08-22', quantity: '4' },
+    ]);
+  });
+
+  it('gives all of a line with two dates the earliest until its split is entered', () => {
+    const [row] = matchInvoice([line(TWO)], []);
+    expect(row!.expiresOn).toBe('2027-02-23');
+    expect(openLots(row!)).toBe(1);
+    expect(linesOf([row!])[0]!.lots).toEqual([
+      { lotNumber: '196126', expiresOn: '2027-02-23', quantity: '4' },
+    ]);
+    const split = { ...row!, moreLots: [{ ...row!.moreLots[0]!, quantity: '1,5' }] };
+    expect(firstLotQuantity(split)).toBe('2.5');
+    expect(linesOf([split])[0]!.lots).toEqual([
+      { lotNumber: '196126', expiresOn: '2027-02-23', quantity: '2.5' },
+      { lotNumber: '185643', expiresOn: '2027-03-20', quantity: '1.5' },
+    ]);
+    expect(rowProblems([split], true)[0]).toEqual([]);
+    const tooMuch = { ...row!, moreLots: [{ ...row!.moreLots[0]!, quantity: '4' }] };
+    expect(rowProblems([tooMuch], true)[0]).toEqual(['lots']);
+  });
+
+  it('counts the batches by the piece with the line', () => {
+    const rows = matchInvoice(
+      [
+        line([
+          { lotNumber: 'A', expiresOn: '2027-02-23', quantity: '1' },
+          { lotNumber: 'B', expiresOn: '2027-03-20', quantity: '3' },
+        ]),
+      ],
+      [],
+    );
+    expect(firstLotQuantity(rows[0]!)).toBe('1');
+    const [pieces] = recount(rows, 'pieces');
+    expect(pieces!.moreLots[0]!.quantity).toBe('36');
+    expect(firstLotQuantity(pieces!)).toBe('12');
+  });
+
+  it('sends no batches for a typed date alone', () => {
+    const [row] = matchInvoice([line([])], []);
+    const [sent] = linesOf([{ ...row!, expiresOn: '2027-03-31' }]);
+    expect(sent!.expiresOn).toBe('2027-03-31');
+    expect(sent!.lots).toBeUndefined();
   });
 });
