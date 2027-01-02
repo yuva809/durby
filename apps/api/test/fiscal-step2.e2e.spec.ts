@@ -214,7 +214,7 @@ describe('fiscal: storno, cash in/out, training, outages', () => {
     expect(list[2]!.cancelledBy).toBe(storno.number);
   });
 
-  it('lets only who may cancel bills make a storno', async () => {
+  it('lets only who may refund paid receipts make a storno (ADR 0110)', async () => {
     const r = await restaurant();
     const { receipt } = await paid(r);
     const kitchen = await memberToken(r.org, 'kitchen');
@@ -243,7 +243,9 @@ describe('fiscal: storno, cash in/out, training, outages', () => {
       receipt: {
         receipt_type: 'TRANSFER',
         amounts_per_vat_rate: [{ vat_rate: 'NULL', amount: '-50.00' }],
-        amounts_per_payment_type: [{ payment_type: 'CASH', amount: '-50.00', currency_code: 'EUR' }],
+        amounts_per_payment_type: [
+          { payment_type: 'CASH', amount: '-50.00', currency_code: 'EUR' },
+        ],
       },
     });
     await expect(seed.as(r.org.id, (db) => db.posCashMovement.deleteMany())).rejects.toThrow();

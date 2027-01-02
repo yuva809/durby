@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PREP_STATIONS } from './catalog';
-import { discountSchema } from './pos-discounts';
+import { DISCOUNT_REASON_MAX_LENGTH, discountSchema } from './pos-discounts';
 import { TABLE_COLORS, TABLE_SHAPES } from './pos-tables';
 
 /** Request and response bodies of the order endpoints (docs/modules/pos.md → Step 3). */
@@ -87,6 +87,8 @@ export const voidLinesRequestSchema = z.strictObject({
     .array(z.strictObject({ lineId: z.uuid(), quantity }))
     .min(1)
     .max(TICKET_MAX_LINES),
+  /** Why (ADR 0110); missing is refused while `pos.cancelReasonRequired` is on. */
+  reason: z.string().trim().min(1).max(DISCOUNT_REASON_MAX_LENGTH).optional(),
 });
 
 export const orderLineSchema = z.object({
@@ -241,6 +243,10 @@ export const tableOrderResponseSchema = z.object({
   payAtTable: z.boolean().default(true),
   /** `pos.discountReasons` there; empty: the built-in reasons. */
   discountReasons: z.array(z.string()).default([]),
+  /** `pos.cancelReasons` there; empty: the built-in reasons. */
+  cancelReasons: z.array(z.string()).default([]),
+  /** `pos.cancelReasonRequired` there. */
+  cancelReasonRequired: z.boolean().default(true),
 });
 
 export const floorQuerySchema = z.object({ locationId: z.uuid().optional() });

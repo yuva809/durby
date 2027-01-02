@@ -57,6 +57,8 @@ const STATION_ORDER: readonly PrepStation[] = PREP_STATIONS;
 interface TicketOrigin {
   sendId?: string;
   transferred?: boolean;
+  /** Why the items were cancelled (ADR 0110). */
+  reason?: string;
 }
 
 /** An order that waited on the device (ADR 0104): per station the printers it printed on, and when it was taken. */
@@ -206,7 +208,10 @@ export class OrdersService {
       select: { id: true },
     });
     const settings = await this.settings.all({ locationId: table.locationId });
-    const reasons = discountReasonsSchema.safeParse(settings.get('pos.discountReasons')?.value);
+    const reasonsOf = (key: 'pos.discountReasons' | 'pos.cancelReasons') => {
+      const parsed = discountReasonsSchema.safeParse(settings.get(key)?.value);
+      return parsed.success ? parsed.data.reasons : [];
+    };
     return {
       table: {
         id: table.id,
@@ -221,7 +226,9 @@ export class OrdersService {
       order: open ? await this.load(asTenantDb(this.db), open.id) : null,
       processing: await this.processing(table.locationId),
       payAtTable: settings.get('pos.payAtTable')?.value !== false,
-      discountReasons: reasons.success ? reasons.data.reasons : [],
+      discountReasons: reasonsOf('pos.discountReasons'),
+      cancelReasons: reasonsOf('pos.cancelReasons'),
+      cancelReasonRequired: settings.get('pos.cancelReasonRequired')?.value !== false,
     };
   }
 
@@ -355,18 +362,24 @@ export class OrdersService {
     );
   }
 
-  /** Voids sent items: a void ticket with negative lines pointing at them. */
+  /** Voids sent items: a void ticket with negative lines pointing at them, and the reason (ADR 0110). */
   async voidLines(orderId: string, body: VoidLinesRequest): Promise<SendTicketResponse> {
     const order = await this.readableOrder(orderId);
     await this.access.assert('pos.orders.void', { locationId: order.locationId });
     return this.db.$transaction(async (tx) => {
       if ((await this.lockOrder(tx, orderId)) !== 'open') throw posErrors.orderClosed();
+      if (
+        !body.reason &&
+        (await this.settings.get('pos.cancelReasonRequired', { locationId: order.locationId }, tx))
+      ) {
+        throw posErrors.cancelReasonRequired();
+      }
       const portions = await this.takeOff(tx, orderId, body.lines);
       const ticketIds = await this.writeTickets(
         tx,
         orderId,
         'void',
-        {},
+        body.reason ? { reason: body.reason } : {},
         portions.map(({ line, quantity, station, direct }) => ({
           station,
           direct,

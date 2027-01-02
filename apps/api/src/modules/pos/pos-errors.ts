@@ -151,6 +151,12 @@ export const posErrors = {
     new ApiError(HttpStatus.CONFLICT, 'pos.void_exceeds', 'More than is left of the item.', {
       lineId,
     }),
+  cancelReasonRequired: () =>
+    new ApiError(
+      HttpStatus.BAD_REQUEST,
+      'pos.cancel_reason_required',
+      'Say why the items are cancelled.',
+    ),
   // Bills and guest checks (docs/modules/pos.md → Step 4, ADR 0036).
   billNotFound: () => new ApiError(HttpStatus.NOT_FOUND, 'pos.bill_not_found', 'Bill not found.'),
   checkNotFound: () =>

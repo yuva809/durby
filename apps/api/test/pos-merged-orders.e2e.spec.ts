@@ -135,7 +135,10 @@ describe('pos merged orders', () => {
     orderSchema.parse((await get(token, `/pos/orders/${id}`).expect(200)).body);
 
   const voids = (token: string, orderId: string, lineId: string, quantity: number) =>
-    post(token, `/pos/orders/${orderId}/voids`, { lines: [{ lineId, quantity }] });
+    post(token, `/pos/orders/${orderId}/voids`, {
+      reason: 'Wrong item',
+      lines: [{ lineId, quantity }],
+    });
 
   const board = async (token: string, locationId: string) =>
     z

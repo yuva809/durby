@@ -35,7 +35,7 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
 
 ## Storno, cash in/out, training, outages (step 2)
 
-- **Storno**: `POST /api/v1/fiscal/receipts/:id/cancel { reason }` (`pos.bills.cancel`): a new receipt with every
+- **Storno**: `POST /api/v1/fiscal/receipts/:id/cancel { reason }` (`pos.receipts.refund`, ADR 0110): a new receipt with every
   amount negated, signed as `CANCELLATION`; once per sale; the check can be paid again. Printed "STORNO zu Beleg …".
 - **Receipts list**: `GET /api/v1/fiscal/receipts?locationId=` (latest 100), the counter's Receipts tab.
 - **Cash in/out**: `POST /api/v1/fiscal/cash-movements { locationId, direction: in|out, amount, reason }`
@@ -57,7 +57,7 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
 ## Refunds, tips, voids, digital receipts, ELSTER (step 4)
 
 - **Partial refund**: `POST /api/v1/fiscal/receipts/:id/refund { amounts: [{ taxRate, gross }], method, reason }`
-  (`pos.bills.cancel`): a `refund` receipt, signed as `CANCELLATION`, never more per rate than is left; a later storno
+  (`pos.receipts.refund`): a `refund` receipt, signed as `CANCELLATION`, never more per rate than is left; a later storno
   takes back only the rest. Printed "ERSTATTUNG zu Beleg …".
 - **Tips**: checkout `tip`; payments = total + tip; signed as a `NULL` VAT line; DSFinV-K `TrinkgeldAN`; Z-Bon "Tips".
   Who got which tips: [reports → Tips](reports.md) (ADR 0108), through `TipReader`.

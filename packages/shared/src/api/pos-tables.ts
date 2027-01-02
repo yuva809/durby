@@ -110,6 +110,7 @@ export const POS_ERROR_CODES = [
   'pos.product_sold_out',
   'pos.line_not_found',
   'pos.void_exceeds',
+  'pos.cancel_reason_required',
   'pos.area_not_found',
   'pos.area_name_taken',
   'pos.area_not_empty',

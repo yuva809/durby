@@ -329,6 +329,13 @@ describe('fiscal: refunds, tips, voids, receipt links', () => {
       method: 'cash',
       reason: 'Not allowed',
     }).expect(403);
+    // Waiters may, with a reason (ADR 0110).
+    const waiter = await memberToken(r.org, 'waiter');
+    const body = { amounts: [{ taxRate: '19', gross: '1.00' }], method: 'cash' };
+    await post(waiter, `/fiscal/receipts/${other.id}/refund`, { ...body, reason: ' ' }).expect(400);
+    await post(waiter, `/fiscal/receipts/${other.id}/refund`, { ...body, reason: 'Cold' }).expect(
+      201,
+    );
     const training = await paid(r, undefined, { training: true });
     const refused = await post(r.owner, `/fiscal/receipts/${training.id}/refund`, {
       amounts: [{ taxRate: '19', gross: '1.00' }],
@@ -381,6 +388,7 @@ describe('fiscal: refunds, tips, voids, receipt links', () => {
     ).order;
     const lineId = order.tickets[0]!.lines[0]!.id;
     await post(r.owner, `/pos/orders/${order.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId, quantity: 1 }],
     }).expect(201);
     const runner = app.get(OutboxEventRunner);

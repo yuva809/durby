@@ -356,6 +356,7 @@ describe('catalog price rules', () => {
     // Cancel one happy-hour cola after the happy hour: it goes back at 3.20.
     const happyLine = first.order.tickets[0]!.lines[0]!;
     const voided = await write(r.owner, 'post', `/pos/orders/${first.order.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId: happyLine.id, quantity: 1 }],
     }).expect(201);
     const voidLine = (

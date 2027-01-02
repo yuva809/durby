@@ -192,6 +192,7 @@ describe('pos kitchen and bar screens', () => {
     const voided = sendTicketResponseSchema.parse(
       (
         await post(r.owner, `/pos/orders/${r.order.id}/voids`, {
+          reason: 'Wrong item',
           lines: [{ lineId, quantity: 1 }],
         }).expect(201)
       ).body,
@@ -309,6 +310,7 @@ describe('pos kitchen and bar screens', () => {
       const voids = sendTicketResponseSchema.parse(
         (
           await post(r.owner, `/pos/orders/${r.order.id}/voids`, {
+            reason: 'Wrong item',
             lines: [
               { lineId: directLine, quantity: 1 },
               { lineId: preparedLine, quantity: 1 },

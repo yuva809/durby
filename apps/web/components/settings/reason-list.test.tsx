@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockState, resetMocks } from '../../test/mocks';
 import { sessionFixture } from '../../test/session-fixture';
-import { DiscountReasons } from './discount-reasons';
+import { ReasonList } from './reason-list';
 
 vi.mock('../../app/providers', async () => (await import('../../test/mocks')).providersMock());
 vi.mock('../../app/labels-provider', async () => (await import('../../test/mocks')).labelsMock());
@@ -33,7 +33,9 @@ function open(
       init?.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json(setting),
     ),
   );
-  render(<DiscountReasons locationId={locationId} setting={setting} onChanged={onChanged} />);
+  render(
+    <ReasonList list="discount" locationId={locationId} setting={setting} onChanged={onChanged} />,
+  );
 }
 const inputs = () => screen.getAllByTestId<HTMLInputElement>('discount-reason-input');
 const call = () => {
@@ -108,5 +110,22 @@ describe('Settings → Service: discount reasons', () => {
     open(['Birthday'], 'organization', { role: 'manager' });
     expect(inputs()[0]).toHaveProperty('disabled', true);
     expect(screen.queryByTestId('discount-reasons-save')).toBeNull();
+  });
+});
+
+describe('Settings → Service: cancellation reasons (ADR 0110)', () => {
+  it('starts with its own standard reasons and saves its own setting', async () => {
+    open([], 'default');
+    cleanup();
+    render(
+      <ReasonList list="cancel" locationId={null} setting={undefined} onChanged={onChanged} />,
+    );
+    expect(screen.getByText('Cancellation reasons')).toBeTruthy();
+    const first = screen.getAllByTestId<HTMLInputElement>('cancel-reason-input')[0]!;
+    expect(first.value).toBe('Wrong item');
+    await userEvent.type(first, 's');
+    await userEvent.click(screen.getByTestId('cancel-reasons-save'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(call().url).toBe('/api/v1/settings/pos.cancelReasons');
   });
 });

@@ -216,6 +216,7 @@ const LABELS: Record<ApiErrorCode, LabelKey> = {
   'pos.product_sold_out': 'pos.errors.productSoldOut',
   'pos.line_not_found': 'pos.errors.lineNotFound',
   'pos.void_exceeds': 'pos.errors.voidExceeds',
+  'pos.cancel_reason_required': 'pos.errors.cancelReasonRequired',
   'pos.area_not_found': 'pos.errors.areaNotFound',
   'pos.area_name_taken': 'pos.errors.areaNameTaken',
   'pos.area_not_empty': 'pos.errors.areaNotEmpty',

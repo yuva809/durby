@@ -16,7 +16,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Label } from '../ui/label';
 import { Select } from '../ui/select';
 import { Loaded, NoAccess } from '../users/common';
-import { DiscountReasons } from './discount-reasons';
+import { ReasonList } from './reason-list';
 
 /** Each switch: its labels (`pos.processingSettings.<station>`, `…On`, `…Off`) and its setting. */
 const SWITCHES = [
@@ -28,6 +28,8 @@ const SWITCHES = [
   { station: 'pictures', key: 'pos.menuShowPictures' },
   // A closed table waits for Cleaned (docs/modules/pos.md → Table states).
   { station: 'cleaning', key: 'pos.tableCleaning' },
+  // Cancelling a sent item needs a reason (ADR 0110).
+  { station: 'cancelReason', key: 'pos.cancelReasonRequired' },
 ] as const satisfies readonly { station: string; key: SettingKey }[];
 type Station = (typeof SWITCHES)[number]['station'];
 
@@ -95,7 +97,10 @@ function ProcessingSettings({ locations }: { locations: LocationSummary[] }) {
       </div>
       <Loaded resource={settings} reload={reload}>
         {(list) => {
-          const reasons = list.find((s) => s.key === 'pos.discountReasons');
+          const reasonLists = [
+            { list: 'cancel', setting: list.find((s) => s.key === 'pos.cancelReasons') },
+            { list: 'discount', setting: list.find((s) => s.key === 'pos.discountReasons') },
+          ] as const;
           return (
             <div className="flex flex-col gap-6">
               <ProcessingEditor
@@ -104,13 +109,16 @@ function ProcessingSettings({ locations }: { locations: LocationSummary[] }) {
                 settings={list}
                 onChanged={reload}
               />
-              <DiscountReasons
-                // A new scope or saved list starts the editor again.
-                key={`${scope}:${JSON.stringify(reasons)}`}
-                locationId={scope || null}
-                setting={reasons}
-                onChanged={reload}
-              />
+              {reasonLists.map(({ list: name, setting }) => (
+                <ReasonList
+                  // A new scope or saved list starts the editor again.
+                  key={`${name}:${scope}:${JSON.stringify(setting)}`}
+                  list={name}
+                  locationId={scope || null}
+                  setting={setting}
+                  onChanged={reload}
+                />
+              ))}
             </div>
           );
         }}
@@ -137,6 +145,7 @@ function ProcessingEditor({
     pay: useActionKey(),
     pictures: useActionKey(),
     cleaning: useActionKey(),
+    cancelReason: useActionKey(),
   };
   const resets: Record<Station, ReturnType<typeof useActionKey>> = {
     kitchen: useActionKey(),
@@ -144,6 +153,7 @@ function ProcessingEditor({
     pay: useActionKey(),
     pictures: useActionKey(),
     cleaning: useActionKey(),
+    cancelReason: useActionKey(),
   };
   const canManage = session?.activePermissions.includes('platform.settings.manage') ?? false;
   const [busy, setBusy] = useState(false);

@@ -481,6 +481,24 @@ export const SETTINGS = {
     scopes: ALL_SCOPES,
     dataBound: false,
   }),
+  // The reasons the Cancel items dialog offers (ADR 0110); empty: the built-in ones.
+  'pos.cancelReasons': define({
+    label: 'platform.settings.posCancelReasons.name',
+    description: 'platform.settings.posCancelReasons.description',
+    schema: discountReasonsSchema,
+    default: { reasons: [] },
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
+  // Cancelling a sent item needs a reason (ADR 0110).
+  'pos.cancelReasonRequired': define({
+    label: 'platform.settings.posCancelReasonRequired.name',
+    description: 'platform.settings.posCancelReasonRequired.description',
+    schema: z.boolean(),
+    default: true,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
   'inventory.valuationMethod': define({
     label: 'platform.settings.inventoryValuationMethod.name',
     description: 'platform.settings.inventoryValuationMethod.description',

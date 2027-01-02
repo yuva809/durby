@@ -177,7 +177,7 @@ Location
 | ------------------ | ---------------------------------------- | ----- | ------- | ----- | ------ | ------- |
 | `pos.orders.read`  | floor, orders, tickets                   | ✓     | ✓       |       | ✓      | ✓       |
 | `pos.orders.take`  | send items to the kitchen (opens orders) | ✓     | ✓       |       | ✓      |         |
-| `pos.orders.void`  | void sent items                          | ✓     | ✓       |       |        |         |
+| `pos.orders.void`  | void sent items (waiters: ADR 0110)      | ✓     | ✓       |       | ✓      |         |
 | `pos.orders.close` | close an order (frees the table)         | ✓     | ✓       |       | ✓      | ✓       |
 
 A table or order at a location where the caller can't read orders doesn't exist for them (404).
@@ -192,7 +192,7 @@ A table or order at a location where the caller can't read orders doesn't exist 
 | `POST /pos/tables/:tableId/tickets` | `pos.orders.take`  | `completion: 'transaction'` | `{ lines: [{ productId, quantity 1–99, note? }] }`, 1–100 lines                                                                                       |
 | `GET /pos/orders`                   | `pos.orders.read`  |                             | `?locationId=&status=open\|closed`, newest first, at most 100                                                                                         |
 | `GET /pos/orders/:id`               | `pos.orders.read`  |                             |                                                                                                                                                       |
-| `POST /pos/orders/:id/voids`        | `pos.orders.void`  | `completion: 'transaction'` | `{ lines: [{ lineId, quantity 1–99 }] }`                                                                                                              |
+| `POST /pos/orders/:id/voids`        | `pos.orders.void`  | `completion: 'transaction'` | `{ lines: [{ lineId, quantity 1–99 }], reason?: 1–40 }`                                                                                               |
 | `PATCH /pos/orders/:id`             | `pos.orders.take`  | response                    | `{ covers: 1–100 \| null }` on an open order (else 409)                                                                                               |
 | `POST /pos/orders/:id/close`        | `pos.orders.close` | response                    | no body; closing a closed order changes nothing                                                                                                       |
 
@@ -200,14 +200,15 @@ Products must exist, not be archived, and not be in an archived category; the ta
 
 ### Errors
 
-| Code                      | Status | When                                                                     |
-| ------------------------- | ------ | ------------------------------------------------------------------------ |
-| `pos.order_not_found`     | 404    | unknown id, another tenant's, or a location the caller can't read        |
-| `pos.order_closed`        | 409    | a void on a closed order                                                 |
-| `pos.product_unavailable` | 409    | unknown or archived product (or category); `details.productIds`          |
-| `pos.product_sold_out`    | 409    | marked sold out at the location today (catalog.md); `details.productIds` |
-| `pos.line_not_found`      | 404    | void of a line that isn't a sent item of this order                      |
-| `pos.void_exceeds`        | 409    | voiding more than is left of a line                                      |
+| Code                         | Status | When                                                                     |
+| ---------------------------- | ------ | ------------------------------------------------------------------------ |
+| `pos.order_not_found`        | 404    | unknown id, another tenant's, or a location the caller can't read        |
+| `pos.order_closed`           | 409    | a void on a closed order                                                 |
+| `pos.product_unavailable`    | 409    | unknown or archived product (or category); `details.productIds`          |
+| `pos.product_sold_out`       | 409    | marked sold out at the location today (catalog.md); `details.productIds` |
+| `pos.line_not_found`         | 404    | void of a line that isn't a sent item of this order                      |
+| `pos.void_exceeds`           | 409    | voiding more than is left of a line                                      |
+| `pos.cancel_reason_required` | 400    | voiding without a reason while `pos.cancelReasonRequired` is on          |
 
 ### Audit
 
@@ -236,7 +237,7 @@ would add them.
   number, item count and total. A table opens the order screen.
 - `/service/[tableId]`: menu by category, cart (quantity, note), **Send to kitchen** → the kitchen ticket print
   view (`window.print()`); the order so far with voided items struck through, totals, **Reprint** per ticket,
-  **Cancel items** (a void, with `pos.orders.void`), **Close order** (with `pos.orders.close`).
+  **Cancel items** (a void with a reason, with `pos.orders.void`), **Close order** (with `pos.orders.close`).
 - **Layout** (`e2e/pos-layout.spec.ts`): no till page scrolls sideways from 360 px up, and the Service filters are at
   least 44 px high. The order page's title keeps its own row where the table actions don't fit beside it; on a phone
   the actions, like the Checkout tabs, scroll sideways in their own row. The menu shows as many product columns as
@@ -363,8 +364,9 @@ All of these are append-only (no UPDATE/DELETE for `durby_app`, statement trigge
 | Key                   | Grants                                       | admin | manager | waiter | cashier | others |
 | --------------------- | -------------------------------------------- | ----- | ------- | ------ | ------- | ------ |
 | `pos.bills.print`     | bill, list and reprint checks (existing key) | ✓     | ✓       | ✓      | ✓       |        |
-| `pos.bills.cancel`    | cancel a bill                                | ✓     | ✓       |        |         |        |
-| `pos.orders.discount` | give or remove a discount or comp            | ✓     | ✓       |        |         |        |
+| `pos.bills.cancel`    | cancel an unpaid bill                        | ✓     | ✓       | ✓      |         |        |
+| `pos.receipts.refund` | storno or refund a paid receipt (ADR 0110)   | ✓     | ✓       | ✓      |         |        |
+| `pos.orders.discount` | give or remove a discount or comp            | ✓     | ✓       | ✓      |         |        |
 
 The owner holds every key. A bill's orders must be readable (`pos.orders.read`) at their location, else 404.
 
@@ -376,6 +378,13 @@ guest, promotion, on the house). **As built (2026-12-16):** edited in Settings �
 locations or one location, `platform.settings.manage`); no reason twice, upper and lower case being the same. The till
 reads them as `discountReasons` with the table's order. A discount stores its reason's text, so later edits never change
 it, and the api doesn't check it against the list (which may change while the dialog is open).
+
+**Cancellation reasons (ADR 0110).** `pos.cancelReasons` `{ reasons }` has the same shape, scopes and editor; with none,
+the till offers wrong item, guest changed their mind, kitchen mistake, not available and too long a wait (labels
+`pos.order.voidReasons.*`). `pos.cancelReasonRequired` (organization or location, default on): the api refuses a void
+without a reason (`400 pos.cancel_reason_required`). The reason's text is stored on the void ticket
+(`pos_kitchen_tickets.reason`) and stays out of audit snapshots; a transfer's void ticket never has one. The till reads
+both with the table's order as `cancelReasons` and `cancelReasonRequired`; nothing is chosen at first.
 
 ### API (`/api/v1`, `@RequireFeature('pos')`)
 

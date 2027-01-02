@@ -308,6 +308,7 @@ describe('pos orders', () => {
       const voided = sendTicketResponseSchema.parse(
         (
           await post(r.owner, `/pos/orders/${order.id}/voids`, {
+            reason: 'Wrong item',
             lines: [
               { lineId: bar!.lines[0]!.id, quantity: 1 },
               { lineId: kitchen!.lines[0]!.id, quantity: 1 },
@@ -392,6 +393,7 @@ describe('pos orders', () => {
       ]);
       const [soupLine, colaLine] = order.tickets[0]!.lines;
       const res = await post(r.owner, `/pos/orders/${order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId: colaLine!.id, quantity: 1 }],
       }).expect(201);
       const after = sendTicketResponseSchema.parse(res.body).order;
@@ -411,11 +413,13 @@ describe('pos orders', () => {
       expect(after.totals.byTaxRate.map((t) => t.taxRate)).toEqual(['7.00']);
 
       const over = await post(r.owner, `/pos/orders/${order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId: soupLine!.id, quantity: 3 }],
       }).expect(409);
       expect(over.body).toMatchObject({ code: 'pos.void_exceeds' });
       // Twice the same line in one request counts together.
       await post(r.owner, `/pos/orders/${order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [
           { lineId: soupLine!.id, quantity: 2 },
           { lineId: soupLine!.id, quantity: 1 },
@@ -423,6 +427,7 @@ describe('pos orders', () => {
       }).expect(409);
       // A void line can't be voided.
       const notSent = await post(r.owner, `/pos/orders/${order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId: voidTicket.lines[0]!.id, quantity: 1 }],
       }).expect(404);
       expect(notSent.body).toMatchObject({ code: 'pos.line_not_found' });
@@ -433,6 +438,7 @@ describe('pos orders', () => {
       const a = await sent(r.owner, r.table, [{ productId: r.soup, quantity: 1 }]);
       const b = await sent(r.owner, r.otherTable, [{ productId: r.soup, quantity: 1 }]);
       const res = await post(r.owner, `/pos/orders/${a.order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId: b.order.tickets[0]!.lines[0]!.id, quantity: 1 }],
       }).expect(404);
       expect(res.body).toMatchObject({ code: 'pos.line_not_found' });
@@ -454,6 +460,7 @@ describe('pos orders', () => {
       const r = await restaurant();
       const { order } = await sent(r.owner, r.table, [{ productId: r.soup, quantity: 2 }]);
       await post(r.owner, `/pos/orders/${order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }],
       }).expect(201);
       expect(await closedEvents(r.org.id)).toEqual([]);
@@ -508,6 +515,7 @@ describe('pos orders', () => {
       expect(next.order.number).toMatch(/-000002$/);
 
       const res = await post(r.owner, `/pos/orders/${order.id}/voids`, {
+        reason: 'Wrong item',
         lines: [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }],
       }).expect(409);
       expect(res.body).toMatchObject({ code: 'pos.order_closed' });
@@ -638,7 +646,7 @@ describe('pos orders', () => {
   });
 
   describe('access', () => {
-    it('lets waiters send and close, cashiers read and close, managers void, and staff nothing', async () => {
+    it('lets waiters send, void and close, cashiers read and close, and staff nothing', async () => {
       const r = await restaurant();
       const waiter = await memberToken(r.org, 'waiter');
       const cashier = await memberToken(r.org, 'cashier');
@@ -646,18 +654,52 @@ describe('pos orders', () => {
 
       const { order } = await sent(waiter, r.table, [{ productId: r.soup, quantity: 2 }]);
       const lineId = order.tickets[0]!.lines[0]!.id;
-      const voids = { lines: [{ lineId, quantity: 1 }] };
+      const voids = { lines: [{ lineId, quantity: 1 }], reason: 'Wrong item' };
 
-      const denied = await post(waiter, `/pos/orders/${order.id}/voids`, voids).expect(403);
+      const denied = await post(cashier, `/pos/orders/${order.id}/voids`, voids).expect(403);
       expect(denied.body).toMatchObject({ details: { permission: 'pos.orders.void' } });
       await send(cashier, r.table, [{ productId: r.soup, quantity: 1 }]).expect(403);
       await get(cashier, `/pos/orders/${order.id}`).expect(200);
       await get(staff, '/pos/floor').expect(403);
       await get(staff, `/pos/orders/${order.id}`).expect(403);
 
-      const manager = await memberToken(r.org, 'manager');
-      await post(manager, `/pos/orders/${order.id}/voids`, voids).expect(201);
+      // Waiters correct their own orders (ADR 0110).
+      await post(waiter, `/pos/orders/${order.id}/voids`, voids).expect(201);
       await post(cashier, `/pos/orders/${order.id}/close`).expect(201);
+    });
+
+    it('keeps the reason of a cancelled item and refuses one without, unless the location allows it', async () => {
+      const r = await restaurant();
+      const waiter = await memberToken(r.org, 'waiter');
+      const { order } = await sent(waiter, r.table, [{ productId: r.soup, quantity: 3 }]);
+      const lines = [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }];
+      const url = `/pos/orders/${order.id}/voids`;
+      const reasons = () =>
+        seed.as(r.org.id, (db) =>
+          db.posKitchenTicket.findMany({
+            where: { orderId: order.id },
+            orderBy: { sequence: 'asc' },
+            select: { kind: true, reason: true },
+          }),
+        );
+
+      const refused = await post(waiter, url, { lines }).expect(400);
+      expect(refused.body).toMatchObject({ code: 'pos.cancel_reason_required' });
+      await post(waiter, url, { lines, reason: '  ' }).expect(400);
+      expect(await reasons()).toEqual([{ kind: 'order', reason: null }]);
+
+      await post(waiter, url, { lines, reason: ' Wrong item ' }).expect(201);
+      const setting = '/api/v1/settings/pos.cancelReasonRequired';
+      await withIdempotencyKey(request(server).put(setting))
+        .set('Authorization', `Bearer ${r.owner}`)
+        .send({ value: false })
+        .expect(200);
+      await post(waiter, url, { lines }).expect(201);
+      expect(await reasons()).toEqual([
+        { kind: 'order', reason: null },
+        { kind: 'void', reason: 'Wrong item' },
+        { kind: 'void', reason: null },
+      ]);
     });
 
     it("limits a location-limited waiter to their location's tables and orders", async () => {
@@ -693,6 +735,7 @@ describe('pos orders', () => {
       { productId: r.soup, quantity: 1, note: 'allergic to nuts' },
     ]);
     await post(r.owner, `/pos/orders/${order.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId: order.tickets[0]!.lines[0]!.id, quantity: 1 }],
     }).expect(201);
     await post(r.owner, `/pos/orders/${order.id}/close`).expect(201);
@@ -734,6 +777,7 @@ describe('pos orders', () => {
     await get(b.owner, `/pos/orders/${order.id}`).expect(404);
     await get(b.owner, `/pos/tables/${a.table}/order`).expect(404);
     await post(b.owner, `/pos/orders/${order.id}/voids`, {
+      reason: 'Wrong item',
       lines: [{ lineId, quantity: 1 }],
     }).expect(404);
     await post(b.owner, `/pos/orders/${order.id}/close`).expect(404);

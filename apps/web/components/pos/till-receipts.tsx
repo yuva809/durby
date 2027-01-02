@@ -83,7 +83,7 @@ export function TillReceipts({ locationId }: { locationId: string }) {
     loadReceipts(store, locationId),
   );
   const { print, root } = useReceiptPrinter(locationId);
-  const canCancel = session?.activePermissions.includes('pos.bills.cancel') ?? false;
+  const canCancel = session?.activePermissions.includes('pos.receipts.refund') ?? false;
 
   async function reprint(id: string) {
     const r = await loadReceipt(store, id);

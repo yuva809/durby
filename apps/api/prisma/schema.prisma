@@ -1143,6 +1143,8 @@ model PosKitchenTicket {
   sendId          String?                 @map("send_id") @db.Uuid
   /// Written by a transfer, so it is not a round (ADR 0081).
   transferred     Boolean                 @default(false)
+  /// Why the items were cancelled (ADR 0110); null on orders, transfers and voids without one.
+  reason          String?
   createdByUserId String                  @map("created_by_user_id") @db.Uuid
   createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   organization    Organization            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)

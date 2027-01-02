@@ -302,7 +302,7 @@ export const PERMISSIONS = {
     label: 'pos.permissions.ordersClose',
     matrix: { row: 'pos.orders', column: 'edit' },
   },
-  // Discounts and comps on an order (ADR 0036 §5): managers, like voids.
+  // Discounts and comps on an order (ADR 0036 §5): managers and waiters (ADR 0110).
   'pos.orders.discount': {
     scope: 'location',
     label: 'pos.permissions.ordersDiscount',
@@ -314,11 +314,17 @@ export const PERMISSIONS = {
     label: 'pos.permissions.billsPrint',
     matrix: { row: 'pos.bills', column: 'create' },
   },
-  // Cancel a bill so its items can be billed again (ADR 0036): a fraud risk, like voids.
+  // Cancel an unpaid bill so its items can be billed again (ADR 0036). Waiters too since ADR 0110.
   'pos.bills.cancel': {
     scope: 'location',
     label: 'pos.permissions.billsCancel',
     matrix: { row: 'pos.bills', column: 'delete' },
+  },
+  // Storno or partial refund of a paid receipt (ADR 0110; before, pos.bills.cancel allowed both).
+  'pos.receipts.refund': {
+    scope: 'location',
+    label: 'pos.permissions.receiptsRefund',
+    matrix: { row: 'pos.receipts', column: 'delete' },
   },
   // The kitchen and bar screens (docs/modules/pos.md → Kitchen and bar screens, ADR 0026).
   'pos.kitchen.use': {
@@ -635,6 +641,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.close': 'grant',
     'pos.bills.print': 'grant',
     'pos.bills.cancel': 'grant',
+    'pos.receipts.refund': 'grant',
     'pos.orders.discount': 'grant',
     'pos.kitchen.use': 'grant',
     'pos.bar.use': 'grant',
@@ -729,6 +736,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.close': 'grant',
     'pos.bills.print': 'grant',
     'pos.bills.cancel': 'grant',
+    'pos.receipts.refund': 'grant',
     'pos.orders.discount': 'grant',
     'pos.kitchen.use': 'grant',
     'pos.bar.use': 'grant',
@@ -823,6 +831,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.close': 'deny',
     'pos.bills.print': 'deny',
     'pos.bills.cancel': 'deny',
+    'pos.receipts.refund': 'deny',
     'pos.orders.discount': 'deny',
     'pos.kitchen.use': 'deny',
     'pos.bar.use': 'deny',
@@ -866,7 +875,8 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'reports.tips.read': 'deny',
   },
   // Table service (ADR 0016): takes orders at the tables of their locations, and, like the cashier,
-  // prints the bill and checks out. Reservations: books and seats guests and runs the waitlist too
+  // prints the bill and checks out. Corrects too: cancels items and bills, discounts, refunds, each with a reason the
+  // owner sees (ADR 0110). Reservations: books and seats guests and runs the waitlist too
   // (small restaurants have no host); setup stays with managers.
   waiter: {
     'platform.org.read': 'grant',
@@ -916,11 +926,12 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.tables.delete': 'deny',
     'pos.orders.read': 'grant',
     'pos.orders.take': 'grant',
-    'pos.orders.void': 'deny',
+    'pos.orders.void': 'grant',
     'pos.orders.close': 'grant',
     'pos.bills.print': 'grant',
-    'pos.bills.cancel': 'deny',
-    'pos.orders.discount': 'deny',
+    'pos.bills.cancel': 'grant',
+    'pos.receipts.refund': 'grant',
+    'pos.orders.discount': 'grant',
     'pos.kitchen.use': 'deny',
     'pos.bar.use': 'deny',
     'reservations.bookings.read': 'grant',
@@ -1015,6 +1026,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.close': 'grant',
     'pos.bills.print': 'grant',
     'pos.bills.cancel': 'deny',
+    'pos.receipts.refund': 'deny',
     'pos.orders.discount': 'deny',
     'pos.kitchen.use': 'deny',
     'pos.bar.use': 'deny',
@@ -1111,6 +1123,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.close': 'deny',
     'pos.bills.print': 'deny',
     'pos.bills.cancel': 'deny',
+    'pos.receipts.refund': 'deny',
     'pos.orders.discount': 'deny',
     'pos.kitchen.use': 'deny',
     'pos.bar.use': 'deny',
@@ -1206,6 +1219,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.close': 'deny',
     'pos.bills.print': 'deny',
     'pos.bills.cancel': 'deny',
+    'pos.receipts.refund': 'deny',
     'pos.orders.discount': 'deny',
     'pos.kitchen.use': 'grant',
     'pos.bar.use': 'deny',
@@ -1301,6 +1315,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.close': 'deny',
     'pos.bills.print': 'deny',
     'pos.bills.cancel': 'deny',
+    'pos.receipts.refund': 'deny',
     'pos.orders.discount': 'deny',
     'pos.kitchen.use': 'deny',
     'pos.bar.use': 'grant',
@@ -1397,6 +1412,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.discount': 'deny',
     'pos.bills.print': 'deny',
     'pos.bills.cancel': 'deny',
+    'pos.receipts.refund': 'deny',
     'pos.kitchen.use': 'deny',
     'pos.bar.use': 'deny',
     'reservations.bookings.read': 'deny',
@@ -1491,6 +1507,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.discount': 'deny',
     'pos.bills.print': 'deny',
     'pos.bills.cancel': 'deny',
+    'pos.receipts.refund': 'deny',
     'pos.kitchen.use': 'deny',
     'pos.bar.use': 'deny',
     'reservations.bookings.read': 'deny',
@@ -1585,6 +1602,7 @@ export const SYSTEM_ROLE_GRANTS: Readonly<Record<Exclude<SystemRole, 'owner'>, G
     'pos.orders.discount': 'deny',
     'pos.bills.print': 'deny',
     'pos.bills.cancel': 'deny',
+    'pos.receipts.refund': 'deny',
     'pos.kitchen.use': 'deny',
     'pos.bar.use': 'deny',
     'reservations.bookings.read': 'deny',
