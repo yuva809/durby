@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { before, bucketFor, daysIn, trendOf } from './requests-overview';
+import { before, bucketFor, daysIn, daysLeft, quietSince, trendOf } from './requests-overview';
 
 describe('overview of branch orders: days and columns (ADR 0112)', () => {
   it('compares with as many days right before', () => {
@@ -36,5 +36,32 @@ describe('overview of branch orders: days and columns (ADR 0112)', () => {
     expect(trend.at(-4)).toEqual({ from: '2026-12-01', to: '2026-12-31', orders: 1 });
     expect(trend.at(-2)).toEqual({ from: '2027-02-01', to: '2027-02-28', orders: 1 });
     expect(trend.at(-1)).toEqual({ from: '2027-03-01', to: '2027-03-02', orders: 0 });
+  });
+});
+
+describe('hints: a quiet branch and days left (ADR 0113)', () => {
+  // Every four days, once with a holiday in between.
+  const days = ['2026-12-01', '2026-12-05', '2026-12-05', '2026-12-09', '2026-12-20', '2026-12-24'];
+
+  it('is quiet after more than the factor times the usual days', () => {
+    expect(quietSince(days, '2027-01-01', 2)).toBeNull();
+    expect(quietSince(days, '2027-01-02', 2)).toEqual({ daysSince: 9, usualDays: 4 });
+    expect(quietSince(days, '2027-01-02', 3)).toBeNull();
+  });
+
+  it('needs a habit, and never minds a weekend', () => {
+    expect(quietSince([], '2027-01-02', 2)).toBeNull();
+    expect(quietSince(days.slice(0, 4), '2027-01-02', 2)).toBeNull();
+    const daily = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31'];
+    expect(quietSince(daily, '2027-01-03', 2)).toBeNull();
+    expect(quietSince(daily, '2027-01-04', 2)).toEqual({ daysSince: 4, usualDays: 1 });
+  });
+
+  it('counts whole days of stock', () => {
+    expect(daysLeft('10.000', '28.000', 28)).toBe(10);
+    expect(daysLeft('10.000', '30.000', 28)).toBe(9);
+    expect(daysLeft('0.000', '30.000', 28)).toBe(0);
+    expect(daysLeft('-2.000', '30.000', 28)).toBe(0);
+    expect(daysLeft('10.000', '0', 28)).toBeNull();
   });
 });

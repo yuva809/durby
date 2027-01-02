@@ -6,6 +6,7 @@ import {
   WEEKDAYS,
   weekdayOf,
 } from '@durby/shared';
+import Decimal from 'decimal.js';
 
 /** Days and columns of the overview of branch orders (docs/modules/orders.md, ADR 0112). Pure. */
 
@@ -54,4 +55,45 @@ export function trendOf(
     start = addDays(end, 1);
   }
   return { bucket, trend };
+}
+
+/** Gaps between order days that make a habit, and the latest ones looked at. */
+const MIN_GAPS = 3;
+const MAX_GAPS = 10;
+/** A weekend is no silence, however often a branch orders. */
+const ALWAYS_FINE_DAYS = 3;
+
+/**
+ * Whether a branch is silent for longer than `factor` times its usual days between orders: the median of its latest
+ * gaps, so one holiday doesn't count. Null: it isn't, or it has ordered too rarely to tell.
+ */
+export function quietSince(
+  orderDays: readonly LocalDate[],
+  today: LocalDate,
+  factor: number,
+): { daysSince: number; usualDays: number } | null {
+  const days = [...new Set(orderDays)].sort();
+  const last = days.at(-1);
+  if (last === undefined) return null;
+  const gaps = days
+    .slice(1)
+    .map((day, i) => daysIn(days[i]!, day) - 1)
+    .slice(-MAX_GAPS)
+    .sort((a, b) => a - b);
+  if (gaps.length < MIN_GAPS) return null;
+  const middle = gaps.length / 2;
+  const usualDays = Number.isInteger(middle)
+    ? Math.ceil((gaps[middle - 1]! + gaps[middle]!) / 2)
+    : gaps[Math.floor(middle)]!;
+  const daysSince = daysIn(last, today) - 1;
+  return daysSince > Math.max(usualDays * factor, ALWAYS_FINE_DAYS)
+    ? { daysSince, usualDays }
+    : null;
+}
+
+/** Whole days the stock lasts when `gone` went out in `days`; null when nothing did. */
+export function daysLeft(stock: string, gone: string, days: number): number | null {
+  const out = new Decimal(gone);
+  if (out.lte(0)) return null;
+  return Decimal.max(0, new Decimal(stock).times(days).div(out)).floor().toNumber();
 }

@@ -1,4 +1,9 @@
-import { type RequestsOverviewResponse, requestsOverviewResponseSchema } from '@durby/shared';
+import {
+  type RequestsHintsResponse,
+  requestsHintsResponseSchema,
+  type RequestsOverviewResponse,
+  requestsOverviewResponseSchema,
+} from '@durby/shared';
 import { type Api, read, type Result } from '../api-call';
 
 /** The overview of branch orders (docs/modules/orders.md, ADR 0112). */
@@ -15,3 +20,7 @@ export function loadRequestsOverview(
     requestsOverviewResponseSchema,
   );
 }
+
+/** What needs a look now (ADR 0113). */
+export const loadRequestsHints = (store: Api): Promise<Result<RequestsHintsResponse>> =>
+  read(store, '/api/v1/stock-requests/hints', requestsHintsResponseSchema);
