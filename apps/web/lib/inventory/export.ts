@@ -88,16 +88,18 @@ export function inventoryTable(
 /**
  * The best-before page's list (ADR 0110): a row per batch. The note says what the page shows next to a date: expired,
  * or that an item without batches has one date for all of it. Stock without a date has the same columns, its number and
- * date empty to fill in by hand on paper.
+ * date empty to fill in by hand on paper. Without any batch number there is no column for it, except to fill in for items
+ * that track batches.
  */
 export function expiryTable(
   listed: readonly (StockLot | UndatedStock)[],
   { t }: { t: Translator },
 ): ExportTable {
+  const numbers = listed.some((r) => ('lotNumber' in r ? Boolean(r.lotNumber) : r.tracksLots));
   return {
     header: [
       t('inventory.fields.item'),
-      t('inventory.expiry.lotNumber'),
+      ...(numbers ? [t('inventory.expiry.lotNumber')] : []),
       t('inventory.fields.expiresOn'),
       t('inventory.fields.quantity'),
       t('inventory.fields.unit'),
@@ -112,7 +114,7 @@ export function expiryTable(
       ];
       return [
         text(r.itemName),
-        text(('lotNumber' in r ? r.lotNumber : null) ?? ''),
+        ...(numbers ? [text(('lotNumber' in r ? r.lotNumber : null) ?? '')] : []),
         day(expiresOn),
         amount(r.quantity),
         text(t(`inventory.units.${r.unit}`)),
