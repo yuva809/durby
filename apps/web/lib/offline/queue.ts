@@ -241,6 +241,20 @@ export class OrderQueue {
     });
   }
 
+  /**
+   * Takes an order off the device to put it back into the cart; null when the api may have it or it is gone already (a
+   * second tap, another tab), so its dishes come back only once.
+   */
+  take(id: string): Promise<QueuedOrder | null> {
+    return this.exclusive(async () => {
+      const order = (await this.db.all()).find((o) => o.id === id);
+      const taken = order && canDelete(order, this.now()) ? order : null;
+      if (taken) await this.db.remove(id);
+      await this.changed();
+      return taken;
+    });
+  }
+
   /** The waiter wants a refused or old order sent (again). A refusal is stored under its key, so it gets a new one. */
   async retry(id: string, newId: string): Promise<void> {
     await this.exclusive(async () => {

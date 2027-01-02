@@ -97,6 +97,17 @@ describe('OrderQueue', () => {
     expect(seen).toEqual(['a1', 'b1', 'a2']);
   });
 
+  it('hands a refused order back once, however often Edit is tapped', async () => {
+    await add('k1');
+    expect(await flush(() => Promise.resolve(DOWN)).then(() => queue.take('k1'))).toBeNull();
+    expect(ids()).toEqual(['k1']);
+    await flush(() => Promise.resolve({ kind: 'refused', code: 'unknown' }));
+    const taken = await Promise.all([queue.take('k1'), open().take('k1'), queue.take('k1')]);
+    expect(taken.filter((o) => o !== null).map((o) => o.id)).toEqual(['k1']);
+    await queue.load();
+    expect(ids()).toEqual([]);
+  });
+
   it('sends a refused order again under a new key', async () => {
     await add('k1');
     await flush(() => Promise.resolve({ kind: 'refused', code: 'pos.product_sold_out' }));

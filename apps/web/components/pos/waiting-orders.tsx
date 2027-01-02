@@ -88,8 +88,9 @@ function WaitingOrder({
       data-testid="waiting-order"
     >
       <ul className="flex flex-col gap-1 text-sm">
-        {order.lines.map((line) => (
-          <li key={line.product.id}>
+        {order.lines.map((line, i) => (
+          // A dish can be on several lines (one per note and seat); the saved lines never change.
+          <li key={i}>
             {t('pos.order.lineQuantity', {
               quantity: String(line.quantity),
               name: line.product.name,
