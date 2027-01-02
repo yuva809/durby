@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { type SystemRole, systemRolePermissions } from '@durby/shared';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockState, resetMocks } from '../../test/mocks';
 import { sessionFixture } from '../../test/session-fixture';
+import { BrandProvider } from '../theme-provider';
 import { AttributesPage, parseValues, valuesProblem } from './attributes-page';
 import { BomsPage } from './boms-page';
 import { InventoryPage } from './inventory-page';
@@ -23,6 +25,10 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 };
+
+const branded = ({ children }: { children: ReactNode }) => (
+  <BrandProvider brand={{ productName: 'AsiaMight', logoUrl: null }}>{children}</BrandProvider>
+);
 
 beforeEach(resetMocks);
 afterEach(cleanup);
@@ -473,7 +479,7 @@ describe('Lots (ADR 0089)', () => {
         Response.json({ data: [undated(OIL, true), undated(TOMATOES, false)] }),
       'POST /api/v1/inventory/stock/expiry': () => Response.json({ updated: 2 }),
     });
-    render(<LotsPage />);
+    render(<LotsPage />, { wrapper: branded });
     // The organization's own number of days, chosen.
     expect((await screen.findByTestId('lots-window-21')).getAttribute('aria-pressed')).toBe('true');
     await userEvent.click(screen.getByTestId('lots-window-undated'));
@@ -504,7 +510,7 @@ describe('Lots (ADR 0089)', () => {
       'GET /api/v1/inventory/lots': () => Response.json({ data: [] }),
       'POST /api/v1/inventory/items/track-lots': () => Response.json({ changed: 1, kept: 0 }),
     });
-    render(<LotsPage />);
+    render(<LotsPage />, { wrapper: branded });
     await userEvent.click(await screen.findByTestId('track-many'));
     await waitFor(() => expect(screen.getByTestId('track-count').textContent).toMatch(/[1-9]/));
     await userEvent.click(screen.getByTestId('form-save'));
@@ -532,7 +538,7 @@ describe('Lots (ADR 0089)', () => {
       'GET /api/v1/inventory/lots': () =>
         Response.json({ data: [lot(1, '2000-01-01', 'OLD'), lot(2, '2099-01-01', null)] }),
     });
-    render(<LotsPage />);
+    render(<LotsPage />, { wrapper: branded });
     const table = await screen.findByTestId('lots-table');
     const rows = within(table).getAllByRole('row');
     expect(rows[1]!.textContent).toContain('OLD');
@@ -584,7 +590,7 @@ describe('Lots (ADR 0089)', () => {
         'GET /api/v1/inventory/lots': () => Response.json({ data: lots }),
       });
       const { files, restore } = downloads();
-      render(<LotsPage />);
+      render(<LotsPage />, { wrapper: branded });
       expect(await screen.findAllByTestId('lots-row')).toHaveLength(50);
       await exportAs('csv');
       expect(files[0]!.name).toMatch(/^best-before-\d{4}-\d{2}-\d{2}\.csv$/);
@@ -619,7 +625,7 @@ describe('Lots (ADR 0089)', () => {
           Response.json({ data: [undated(OIL), undated(TOMATOES)] }),
       });
       const { files, restore } = downloads();
-      render(<LotsPage />);
+      render(<LotsPage />, { wrapper: branded });
       await userEvent.click(await screen.findByTestId('lots-window-undated'));
       await userEvent.type(await screen.findByTestId('undated-search'), 'tomato');
       await exportAs('csv');

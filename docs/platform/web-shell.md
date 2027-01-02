@@ -133,7 +133,9 @@ Spoofing `X-Forwarded-Host` only changes the theme the spoofer sees: every theme
 - No object storage yet. A partner logo is a static file committed to the repo under
   `apps/web/public/brand/<partner-slug>/`, referenced by `logo_path`, and rendered with `<img>` (so an SVG can't run
   script) with `productName` as its `alt`.
-- **For now no partner has a logo file.** With `logo_path` null the shell renders a **text wordmark**: `productName`
+- **PDF exports** made in the browser carry the brand's logo on every page (`lib/brand-logo.ts`), as the order documents
+  do; a brand without a file, or one that can't be read, exports without it.
+- AsiaMight has a logo file (ADR 0040). With `logo_path` null the shell renders a **text wordmark**: `productName`
   in the display weight, in `--foreground`, with a small `--primary` mark. Durby's real SVG follows later and lands as
   a file plus a migration that sets `logo_path`.
 - When object storage exists, logos move there (ADR 0015 §4).
