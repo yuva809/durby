@@ -207,7 +207,7 @@ describe('discounts (ADR 0036 §5)', () => {
   });
 
   it('reads a receipt of an api that does not send discounts yet', () => {
-    const { discount: _, ...old } = item;
+    const old = { name: 'Soup', quantity: 1, unitPrice: '10.00', total: '10.00' };
     expect(receiptSchema.parse({ ...RECEIPT, items: [old] }).items[0]!.discount).toBe('0.00');
   });
 });
