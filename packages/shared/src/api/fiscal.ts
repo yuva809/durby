@@ -195,7 +195,18 @@ export const receiptSchema = z.object({
     z.object({ taxRate: z.string(), gross: z.string(), net: z.string(), tax: z.string() }),
   ),
   items: z.array(
-    z.object({ name: z.string(), quantity: z.int(), unitPrice: z.string(), total: z.string() }),
+    z.object({
+      name: z.string(),
+      quantity: z.int(),
+      unitPrice: z.string(),
+      /** Full price, before the discount. */
+      total: z.string(),
+      /**
+       * The item's discount (ADR 0036 §5): negative on a sale, positive on its storno, 0.00 without one. Total plus
+       * discount is what the guest pays for the item. Missing from an api of the previous release.
+       */
+      discount: z.string().default('0.00'),
+    }),
   ),
   payments: z.array(z.object({ method: z.enum(POS_PAYMENT_METHODS), amount: z.string() })),
   /** Cash handed over and the change given back (ADR 0106); null when not entered. Not booked. */

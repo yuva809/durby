@@ -532,7 +532,7 @@ export class CheckoutService {
         ? []
         : await (db as TenantTransactionClient).posBillItem.findMany({
             where: { billId: r.guestCheck.billId },
-            select: { productName: true, quantity: true, unitPrice: true },
+            select: { productName: true, quantity: true, unitPrice: true, discountAmount: true },
             orderBy: { id: 'asc' },
           });
     const perRate = Object.entries(r.grossPerRate as Record<string, string>).sort(
@@ -554,7 +554,7 @@ export class CheckoutService {
       }),
     );
     const t = r.fiscalTransaction;
-    // A storno lists the items it takes back, negated.
+    // A storno lists the items it takes back, negated, with their discounts.
     const sign = r.kind === 'cancellation' ? -1 : 1;
     return {
       id: r.id,
@@ -596,6 +596,7 @@ export class CheckoutService {
         quantity: sign * i.quantity,
         unitPrice: i.unitPrice.toFixed(2),
         total: i.unitPrice.times(sign * i.quantity).toFixed(2),
+        discount: i.discountAmount.isZero() ? '0.00' : i.discountAmount.times(sign).toFixed(2),
       })),
       payments: r.payments.map((p) => ({ method: p.method, amount: p.amount.toFixed(2) })),
       cashGiven: r.cashGiven?.toFixed(2) ?? null,
