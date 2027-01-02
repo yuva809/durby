@@ -2,7 +2,6 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
   billSchema,
-  cashMovementSchema,
   diningTableSchema,
   productCategorySchema,
   productSchema,
@@ -68,8 +67,6 @@ describe('fiscal: a slow TSE', () => {
       request(server).post(`/api/v1${path}`).auth(token, { type: 'bearer' }),
       uuidv7(),
     ).send(body as object);
-  const get = (token: string, path: string) =>
-    request(server).get(`/api/v1${path}`).auth(token, { type: 'bearer' });
 
   /** Soup 6.90 at 7 %, cola 3.80 at 19 %, a table, and the location's TSE switched on. */
   async function restaurant() {
