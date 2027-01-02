@@ -61,7 +61,7 @@ export function TransferDialog({ order }: { order: Order }) {
       }}
       onDone={() => router.push(`/service/${tableId}`)}
     >
-      <fieldset className="flex flex-col gap-3" data-testid="transfer-lines">
+      <fieldset className="flex min-w-0 flex-col gap-3" data-testid="transfer-lines">
         <legend className="text-sm font-medium">{t('pos.order.transferItems')}</legend>
         {movable.map(({ line, max }) => (
           <Field
@@ -73,7 +73,7 @@ export function TransferDialog({ order }: { order: Order }) {
             {line.note && (
               <p
                 id={`${id}-${line.id}-note`}
-                className="text-sm break-words text-muted-foreground italic"
+                className="text-sm wrap-anywhere text-muted-foreground italic"
                 data-testid="transfer-note"
               >
                 {line.note}
