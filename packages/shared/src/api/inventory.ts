@@ -893,7 +893,7 @@ export type TrackLotsRequest = z.infer<typeof trackLotsRequestSchema>;
 /** `kept`: items that stay on because their lots still hold stock. */
 export const trackLotsResponseSchema = z.object({ changed: z.int(), kept: z.int() });
 export type TrackLotsResponse = z.infer<typeof trackLotsResponseSchema>;
-export const STOCK_LOT_LIST_LIMIT = 500;
+export const STOCK_LOT_LIST_LIMIT = 5000;
 
 export type ListLotsQuery = z.infer<typeof listLotsQuerySchema>;
 export type StockLot = z.infer<typeof stockLotSchema>;

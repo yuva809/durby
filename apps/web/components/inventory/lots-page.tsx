@@ -4,6 +4,7 @@ import {
   type ExpiryOptions,
   type PermissionKey,
   type ProductCategory,
+  STOCK_LOT_LIST_LIMIT,
   type StockLot,
   type UndatedStock,
 } from '@durby/shared';
@@ -14,6 +15,7 @@ import { useAuth } from '../../app/providers';
 import { errorLabel } from '../../lib/auth/errors';
 import { loadStockCategories, loadStockItems } from '../../lib/inventory/api';
 import { isExpired } from '../../lib/inventory/expiry';
+import { type ExportTable, expiryTable } from '../../lib/inventory/export';
 import { isQuantity, shortQuantity } from '../../lib/inventory/format';
 import {
   type ExpiryLine,
@@ -35,6 +37,7 @@ import { Select } from '../ui/select';
 import { Loaded } from '../users/common';
 import { ExpiryDate } from './expiry-date';
 import { ExpiryFields } from './expiry-fields';
+import { ExportMenu } from './export-menu';
 import { InventorySubPage } from './sub-page';
 
 /** Days ahead to look besides the organization's own (inventory.expiryAlertDays). */
@@ -132,6 +135,30 @@ function LotViews({
   );
 }
 
+/** Downloads the list as shown: the days chosen, or what a search finds. */
+function ExpiryExport({
+  table,
+  filters,
+  disabled = false,
+}: {
+  table: () => ExportTable;
+  filters: string[];
+  disabled?: boolean;
+}) {
+  const t = useT();
+  return (
+    <ExportMenu
+      table={table}
+      fileName={t('inventory.expiry.exportFile')}
+      sheet={t('inventory.lots.title')}
+      title={t('inventory.lots.title')}
+      filters={() => filters}
+      disabled={disabled}
+      testId="lots-export"
+    />
+  );
+}
+
 function Dated({
   organizationId,
   days,
@@ -146,73 +173,108 @@ function Dated({
   const [resource, reload] = useResource(`${organizationId}:${days}`, () =>
     loadLots(store, days === null ? {} : { expiringWithinDays: days }),
   );
+  const [shown, setShown] = useState(PAGE);
   return (
     <Loaded resource={resource} reload={reload}>
       {(rows) =>
         rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('inventory.lots.none')}</p>
         ) : (
-          // A list on phones, a table from md up: the date and its button stay on the screen.
-          <Card className="overflow-x-auto p-0">
-            <table className="block w-full text-sm md:table" data-testid="lots-table">
-              <thead className="hidden bg-muted text-left text-muted-foreground md:table-header-group">
-                <tr>
-                  <th className="px-4 py-2 font-medium">{t('inventory.lots.item')}</th>
-                  <th className="px-4 py-2 font-medium">{t('inventory.lots.bestBefore')}</th>
-                  <th className="px-4 py-2 text-right font-medium">
-                    {t('inventory.lots.quantity')}
-                  </th>
-                  <th className="px-4 py-2 font-medium">{t('inventory.lots.lotNumber')}</th>
-                  <th className="px-4 py-2 font-medium">{t('inventory.lots.warehouse')}</th>
-                  {edits && <th className="px-4 py-2" />}
-                </tr>
-              </thead>
-              <tbody className="block divide-y md:table-row-group">
-                {rows.map((l) => (
-                  <tr
-                    key={`${l.warehouseId}:${l.id}`}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 md:table-row md:p-0"
-                    data-testid="lots-row"
-                  >
-                    <td className="w-full font-medium break-words md:w-auto md:px-4 md:py-2">
-                      {l.itemName}
-                    </td>
-                    <td className="whitespace-nowrap md:px-4 md:py-2">
-                      {l.expiresOn === null ? (
-                        <span className="text-muted-foreground">{t('inventory.lots.noDate')}</span>
-                      ) : (
-                        <span className="flex flex-col">
-                          <span>
-                            <ExpiryDate value={l.expiresOn} />
-                            {isExpired(l.expiresOn) && (
-                              <span aria-hidden className="text-destructive">
-                                {` · ${t('inventory.lots.expired')}`}
+          <div className="flex flex-col gap-4">
+            <ExpiryExport
+              table={() => expiryTable(rows, { t })}
+              filters={[
+                days === null
+                  ? t('inventory.lots.all')
+                  : t('inventory.overview.exportFilter', {
+                      name: t('inventory.lots.within'),
+                      value: t('inventory.lots.days', { count: String(days) }),
+                    }),
+              ]}
+            />
+            <Notice
+              text={
+                rows.length >= STOCK_LOT_LIST_LIMIT
+                  ? t('inventory.expiry.limited', { count: String(STOCK_LOT_LIST_LIMIT) })
+                  : null
+              }
+              tone="info"
+            />
+            {/* A list on phones, a table from md up: the date and its button stay on the screen. */}
+            <Card className="overflow-x-auto p-0">
+              <table className="block w-full text-sm md:table" data-testid="lots-table">
+                <thead className="hidden bg-muted text-left text-muted-foreground md:table-header-group">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">{t('inventory.lots.item')}</th>
+                    <th className="px-4 py-2 font-medium">{t('inventory.lots.bestBefore')}</th>
+                    <th className="px-4 py-2 text-right font-medium">
+                      {t('inventory.lots.quantity')}
+                    </th>
+                    <th className="px-4 py-2 font-medium">{t('inventory.lots.lotNumber')}</th>
+                    <th className="px-4 py-2 font-medium">{t('inventory.lots.warehouse')}</th>
+                    {edits && <th className="px-4 py-2" />}
+                  </tr>
+                </thead>
+                <tbody className="block divide-y md:table-row-group">
+                  {rows.slice(0, shown).map((l) => (
+                    <tr
+                      key={`${l.warehouseId}:${l.id}`}
+                      className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 md:table-row md:p-0"
+                      data-testid="lots-row"
+                    >
+                      <td className="w-full font-medium break-words md:w-auto md:px-4 md:py-2">
+                        {l.itemName}
+                      </td>
+                      <td className="whitespace-nowrap md:px-4 md:py-2">
+                        {l.expiresOn === null ? (
+                          <span className="text-muted-foreground">
+                            {t('inventory.lots.noDate')}
+                          </span>
+                        ) : (
+                          <span className="flex flex-col">
+                            <span>
+                              <ExpiryDate value={l.expiresOn} />
+                              {isExpired(l.expiresOn) && (
+                                <span aria-hidden className="text-destructive">
+                                  {` · ${t('inventory.lots.expired')}`}
+                                </span>
+                              )}
+                            </span>
+                            {!l.tracksLots && (
+                              <span className="text-xs text-muted-foreground">
+                                {t('inventory.expiry.earliestOnly')}
                               </span>
                             )}
                           </span>
-                          {!l.tracksLots && (
-                            <span className="text-xs text-muted-foreground">
-                              {t('inventory.expiry.earliestOnly')}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </td>
-                    <td className="tabular-nums md:px-4 md:py-2 md:text-right">
-                      {shortQuantity(l.quantity)} {t(`inventory.units.${l.unit}`)}
-                    </td>
-                    <td className="text-muted-foreground md:px-4 md:py-2">{l.lotNumber ?? '–'}</td>
-                    <td className="text-muted-foreground md:px-4 md:py-2">{l.warehouseName}</td>
-                    {edits && (
-                      <td className="ml-auto md:px-4 md:py-2 md:text-right">
-                        <ChangeDate lot={l} onDone={reload} />
+                        )}
                       </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
+                      <td className="tabular-nums md:px-4 md:py-2 md:text-right">
+                        {shortQuantity(l.quantity)} {t(`inventory.units.${l.unit}`)}
+                      </td>
+                      <td className="text-muted-foreground md:px-4 md:py-2">
+                        {l.lotNumber ?? '–'}
+                      </td>
+                      <td className="text-muted-foreground md:px-4 md:py-2">{l.warehouseName}</td>
+                      {edits && (
+                        <td className="ml-auto md:px-4 md:py-2 md:text-right">
+                          <ChangeDate lot={l} onDone={reload} />
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+            {rows.length > shown && (
+              <Button
+                variant="outline"
+                onClick={() => setShown((n) => n + PAGE)}
+                data-testid="lots-more"
+              >
+                {t('inventory.expiry.more', { count: String(rows.length - shown) })}
+              </Button>
+            )}
+          </div>
         )
       }
     </Loaded>
@@ -351,18 +413,35 @@ function Undated({ organizationId, edits }: { organizationId: string | null; edi
           return (
             <>
               <p className="text-sm text-muted-foreground">{t('inventory.expiry.undatedHint')}</p>
-              <Input
-                type="search"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setShown(PAGE);
-                }}
-                placeholder={t('inventory.expiry.search')}
-                aria-label={t('inventory.expiry.search')}
-                className="sm:w-80"
-                data-testid="undated-search"
-              />
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <Input
+                  type="search"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setShown(PAGE);
+                  }}
+                  placeholder={t('inventory.expiry.search')}
+                  aria-label={t('inventory.expiry.search')}
+                  className="sm:w-80"
+                  data-testid="undated-search"
+                />
+                <ExpiryExport
+                  table={() => expiryTable(found, { t })}
+                  filters={[
+                    t('inventory.expiry.undatedTab'),
+                    ...(needle === ''
+                      ? []
+                      : [
+                          t('inventory.overview.exportFilter', {
+                            name: t('inventory.overview.exportSearch'),
+                            value: query.trim(),
+                          }),
+                        ]),
+                  ]}
+                  disabled={found.length === 0}
+                />
+              </div>
               {found.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t('inventory.expiry.noMatch')}</p>
               ) : (

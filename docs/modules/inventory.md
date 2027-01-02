@@ -345,6 +345,9 @@ hold stock, or chosen categories with their sub-categories): each line freezes t
 - **Page** (`/inventory/lots`, `inventory.stock.read`, also in the operations menu's More): what expires within 7, 14, 30 or
   the organization's own number of days, or all; items without lots with their warehouse's earliest date; each date can be
   corrected (`inventory.stock.adjust`). **Without a date**: stock to date, all or (with lots) part of it.
+- **Export** (Excel, CSV, PDF) downloads the list as shown: the days chosen, all, or stock without a date (number and date
+  empty, to fill in on paper). A row per batch, with a note when it is expired or only the item's earliest date is known.
+  The list has at most 5000 rows and says so when it is cut. The inventory page's Export has the earliest date per item.
 - **Track batches for many items**: on or off for a category or all (`inventory.items.edit`); off keeps items whose lots hold
   stock.
 - **Item dialog**: best before and lot number for opening stock and received goods; required when the item tracks lots.
