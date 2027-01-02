@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  type RequestsHintsResponse,
   type RequestsOverviewResponse,
   type SystemRole,
   systemRolePermissions,
@@ -64,6 +65,20 @@ const DATA: RequestsOverviewResponse = {
   })),
 };
 
+const NO_HINTS: RequestsHintsResponse = {
+  quietBranches: [],
+  runningOut: { count: 0, items: [] },
+  notOrdered: null,
+};
+const out = (n: number, quantity: string, daysLeft: number) => ({
+  itemId: id(10 + n),
+  name: `Rice ${n}`,
+  unit: 'kg' as const,
+  quantity,
+  daysLeft,
+});
+
+let hints: RequestsHintsResponse;
 let data: RequestsOverviewResponse;
 let sales: object | null;
 let stored: object | undefined;
@@ -81,6 +96,7 @@ beforeEach(() => {
   resetMocks();
   calls.length = 0;
   data = DATA;
+  hints = NO_HINTS;
   sales = null;
   stored = undefined;
   mockState.store.apiFetch.mockImplementation((path: string, init?: RequestInit) => {
@@ -88,11 +104,12 @@ beforeEach(() => {
       Promise.resolve(Response.json(body, { status }));
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     calls.push({ path, method: init?.method ?? 'GET', body });
+    if (path.includes('/stock-requests/hints')) return answer(hints);
     if (path.includes('/stock-requests/overview')) return answer(data);
     if (path.includes('/reports/overview') && sales) return answer(sales);
     if (init?.method === 'PUT')
       return answer({
-        key: 'orders.overview',
+        key: path.split('/').at(-1),
         value: (body as { value: unknown }).value,
         source: 'organization',
         dataBound: false,
@@ -234,5 +251,75 @@ describe('overview of branch orders (ADR 0112)', () => {
     render(<HomePage />);
     await waitFor(() => expect(calls.length).toBeGreaterThan(0));
     expect(overviewCalls()).toHaveLength(0);
+  });
+
+  it('says what needs a look, and a tap shows that branch or product (ADR 0113)', async () => {
+    signedIn();
+    hints = {
+      quietBranches: [{ locationId: id(2), name: 'Nord', daysSince: 12, usualDays: 4 }],
+      runningOut: {
+        count: 30,
+        items: [
+          out(0, '0.000', 0),
+          out(1, '0.500', 0),
+          out(2, '3.000', 1),
+          out(3, '12.000', 5),
+          out(4, '14.000', 6),
+        ],
+      },
+      notOrdered: {
+        days: 30,
+        count: 38,
+        value: '912.40',
+        currency: 'EUR',
+        items: [{ itemId: id(40), name: 'Tamarind', unit: 'box', quantity: '4.000' }],
+      },
+    };
+    render(<HomePage />);
+    const texts = (await screen.findAllByTestId('overview-hint')).map((h) => h.textContent);
+    expect(texts).toEqual([
+      'Nord has not ordered for 12 days. Usually it orders every 4 days.',
+      'Rice 0 is out of stock. It went out several times in the last 4 weeks.',
+      'Rice 1 lasts less than a day (0.5 kg left).',
+      'Rice 2 lasts about 1 more day (3 kg left).',
+      'Rice 3 lasts about 5 more days (12 kg left).',
+    ]);
+    await userEvent.click(screen.getByTestId('overview-hints-all'));
+    expect(screen.getAllByTestId('overview-hint')).toHaveLength(6);
+    expect(screen.getByText('25 more products run out soon. See Inventory.')).toBeTruthy();
+    expect(screen.getByTestId('overview-not-ordered').textContent).toContain(
+      '38 products in stock, worth €912.40 at purchase cost',
+    );
+    await userEvent.click(screen.getByTestId('overview-not-ordered-show'));
+    expect(screen.getByTestId('overview-not-ordered').textContent).toContain('Tamarind4 box');
+    await userEvent.click(screen.getAllByTestId('overview-hint')[0]!);
+    expect(screen.getByTestId('overview-branch-filter').textContent).toContain('Nord');
+    await userEvent.click(screen.getAllByTestId('overview-hint')[4]!);
+    await waitFor(() => expect(overviewCalls().at(-1)!.path).toContain(`itemId=${id(13)}`));
+  });
+
+  it('says so when nothing stands out, and lets the organization set the limits', async () => {
+    signedIn();
+    render(<HomePage />);
+    expect(await screen.findByText('Nothing stands out right now.')).toBeTruthy();
+    await userEvent.click(screen.getByTestId('overview-customize'));
+    const field = await screen.findByTestId('overview-limit-orders.runsOutDays');
+    await userEvent.clear(field);
+    await userEvent.type(field, '99');
+    await userEvent.click(screen.getByTestId('form-save'));
+    expect(screen.getByRole('alert').textContent).toContain('from 1 to 60');
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    await userEvent.clear(field);
+    await userEvent.type(field, '10');
+    await userEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Only what changed, and the hints are read again.
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => [c.path, c.body])).toEqual([
+      ['/api/v1/settings/orders.overview', { value: { days: 30, hidden: [] } }],
+      ['/api/v1/settings/orders.runsOutDays', { value: 10 }],
+    ]);
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path.endsWith('/stock-requests/hints'))).toHaveLength(2),
+    );
   });
 });

@@ -6,6 +6,7 @@ import {
   productCategoryListResponseSchema,
   productCategorySchema,
   requestDriverListResponseSchema,
+  requestsHintsResponseSchema,
   requestsOverviewResponseSchema,
   STOCK_REQUEST_MAX_LINES,
   stockItemSchema,
@@ -1030,6 +1031,91 @@ describe('branch stock requests (ADR 0045)', () => {
       expect(o).toMatchObject({ firstOrderOn: null, orders: 0, waiting: 0, items: [] });
       expect(o.branches.every((b) => b.orders === 0)).toBe(true);
       expect(o.branches.map((b) => b.locationId)).not.toContain(s.org.locations[1]);
+    });
+
+    it('hints at a quiet branch, products running out and stock nobody orders (ADR 0113)', async () => {
+      const s = await ordered();
+      const hints = async (token: string) =>
+        requestsHintsResponseSchema.parse(
+          (await get(token, '/stock-requests/hints').expect(200)).body,
+        );
+      // Too young to tell anything.
+      expect(await hints(s.owner.token)).toEqual({
+        quietBranches: [],
+        runningOut: { count: 0, items: [] },
+        notOrdered: null,
+      });
+      const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+      await seed.as(s.org.id, async (db) => {
+        const all = await db.stockRequest.findMany({ select: { id: true } });
+        for (const { id } of all) {
+          await db.stockRequest.update({ where: { id }, data: { createdAt: ago(40) } });
+        }
+        const from = {
+          tenantId: s.org.id,
+          locationId: s.org.locations[1],
+          fromWarehouseId: s.main,
+        };
+        await db.stockRequest.createMany({
+          data: [36, 32, 28, 24].map((days) => ({
+            ...from,
+            number: `OLD-${days}`,
+            fromLocationId: s.org.locations[0],
+            requestedByUserId: s.owner.userId,
+            createdAt: ago(days),
+          })),
+        });
+        const again = await db.stockRequest.findFirstOrThrow({ where: { number: 'OLD-24' } });
+        await db.stockRequestLine.create({
+          data: { tenantId: s.org.id, requestId: again.id, itemId: s.rice, quantity: '4' },
+        });
+        await db.stockItem.updateMany({ data: { createdAt: ago(60) } });
+      });
+      // A second time out, so there is a speed: 3 + 4 of 10 in 28 days, 3 left.
+      await post(s.owner.token, '/inventory/transfers', {
+        fromWarehouseId: s.main,
+        toWarehouseId: s.branch,
+        lines: [{ itemId: s.oil, quantity: '1' }],
+      }).expect(201);
+      const before = await hints(s.owner.token);
+      expect(before.quietBranches).toEqual([
+        {
+          locationId: s.org.locations[1],
+          name: expect.any(String) as string,
+          daysSince: 24,
+          usualDays: 4,
+        },
+      ]);
+      // Once to a branch is no speed, and a move between warehouses is no demand.
+      expect(before.runningOut.count).toBe(0);
+      // 4 − 2 − 1 oil at 5.00; the rice was asked for 24 days ago.
+      expect(before.notOrdered).toMatchObject({ days: 30, count: 1, value: '5.00' });
+      expect(before.notOrdered!.items.map((i) => i.name)).toEqual(['Oil']);
+
+      const more = stockRequestSchema.parse(
+        (
+          await post(s.branchUser.token, '/stock-requests', {
+            fromWarehouseId: s.main,
+            toWarehouseId: s.branch,
+            lines: [{ itemId: s.rice, quantity: '6' }],
+          }).expect(201)
+        ).body,
+      );
+      const lines = more.lines.map((l) => ({ lineId: l.id, quantity: '6' }));
+      await post(s.owner.token, `/stock-requests/${more.id}/approve`, { lines });
+      await post(s.lager.token, `/stock-requests/${more.id}/pack`, { lines });
+      const after = await hints(s.owner.token);
+      expect(after.quietBranches).toEqual([]);
+      // 1 left, 9 gone in 28 days: 3 days.
+      expect(after.runningOut).toEqual({
+        count: 1,
+        items: [{ itemId: s.rice, name: 'Rice', unit: 'pc', quantity: '1.000', daysLeft: 3 }],
+      });
+      for (const who of [s.branchUser, s.lager, s.driver]) {
+        await get(who.token, '/stock-requests/hints').expect(403);
+      }
+      const other = await setup();
+      expect((await hints(other.owner.token)).runningOut.count).toBe(0);
     });
   });
 });

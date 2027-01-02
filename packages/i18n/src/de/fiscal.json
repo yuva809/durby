@@ -13,6 +13,7 @@
   "fiscal.settings.state.retired": "Außer Betrieb",
   "fiscal.receipt.number": "Beleg",
   "fiscal.receipt.check": "Gästerechnung",
+  "fiscal.receipt.discount": "Rabatt",
   "fiscal.receipt.total": "SUMME",
   "fiscal.receipt.vat": "MwSt. {rate} %",
   "fiscal.receipt.vatAmounts": "netto {net} · MwSt. {tax} · brutto {gross}",

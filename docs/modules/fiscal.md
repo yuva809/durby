@@ -106,8 +106,10 @@ Checkout, storno, partial refund, voucher sale and its storno, and cash in/out a
 
 ## Receipt (80 mm)
 
-Operator name, location and address; receipt and guest check numbers; items; total and VAT per rate (net, tax,
-gross); payments; TSE start and end time, transaction number, signature counter, TSE serial, till serial, signature
+Operator name, location and address; receipt and guest check numbers; items at their full
+price, each discounted one with a "Discount" line under it
+([ADR 0036](../adr/0036-guest-checks-splits-merges-discounts.md) §5; a storno shows both with the sign turned); total and
+VAT per rate (net, tax, gross); payments; TSE start and end time, transaction number, signature counter, TSE serial, till serial, signature
 algorithm, signature value; QR code from fiskaly's `qr_code_data`.
 
 ## Data

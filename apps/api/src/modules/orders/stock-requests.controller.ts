@@ -12,6 +12,7 @@ import {
   packStockRequestSchema,
   type ReceiveStockRequest,
   receiveStockRequestSchema,
+  type RequestsHintsResponse,
   type RequestsOverviewQuery,
   requestsOverviewQuerySchema,
   type RequestsOverviewResponse,
@@ -57,6 +58,13 @@ export class StockRequestsController {
     @Query(new ZodQuery(requestsOverviewQuerySchema)) query: RequestsOverviewQuery,
   ): Promise<RequestsOverviewResponse> {
     return this.figures.overview(query);
+  }
+
+  /** What needs a look now (ADR 0113). */
+  @RequirePermission('orders.requests.approve')
+  @Get('hints')
+  hints(): Promise<RequestsHintsResponse> {
+    return this.figures.hints();
   }
 
   @RequirePermission('orders.requests.create')
