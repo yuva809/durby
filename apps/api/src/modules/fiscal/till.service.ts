@@ -50,7 +50,9 @@ export class TillService {
         receipt: {
           receipt_type: 'TRANSFER',
           amounts_per_vat_rate: [{ vat_rate: 'NULL', amount: signed }],
-          amounts_per_payment_type: [{ payment_type: 'CASH', amount: signed, currency_code: 'EUR' }],
+          amounts_per_payment_type: [
+            { payment_type: 'CASH', amount: signed, currency_code: 'EUR' },
+          ],
         },
       };
       const fiscal = await this.signer.record(tx, {

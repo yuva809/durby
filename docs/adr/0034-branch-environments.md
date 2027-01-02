@@ -2,7 +2,9 @@
 
 - Status: accepted (2026-11-12), amended 2026-11-18 (see [Amendment](#amendment-2026-11-18-main-only)), amended
   2026-12-08 (see [Amendment](#amendment-2026-12-08-development-first): the 2026-11-18 amendment no longer applies),
-  amended 2026-12-11 (see [Amendment](#amendment-2026-12-11-release-branches): release branches with selected PRs)
+  amended 2026-12-11 (see [Amendment](#amendment-2026-12-11-release-branches): release branches with selected PRs),
+  amended 2026-12-31 (see [Amendment](#amendment-2026-12-31-ci-is-back): CI is back and gates the deploy, replacing
+  decision 4)
 - Date: 2026-11-12
 - Step: hosting. Amends [ADR 0004](0004-staging-deployment.md) decision 1 ("the server never builds images") and replaces the
   CI workflow of [ADR 0003](0003-continuous-integration.md).
@@ -132,3 +134,24 @@ requests.
    fix on `main`, decision 4 of the 2026-12-08 amendment) with a real merge, never a squash or rebase, keeping both
    sides in any conflict. The next normal release is again a merge of `development` into `main`, which brings the
    work left behind. Before that merge, `git diff main development` must show only that work.
+
+## Amendment (2026-12-31): CI is back
+
+Decision 4 removed CI because the GitHub Actions minutes had run out. Since then nothing checked the code between a
+merge and a deploy. CI is restored, and this amendment replaces decision 4 and every "nothing runs them on GitHub"
+above.
+
+1. **`ci.yml` runs on every pull request and on every push to `main` or `development`**, with the same three jobs as
+   before: format check, lint, typecheck, tests and build; the three Docker images; the Playwright suite.
+2. **A push deploys only when all three pass.** The deploy is the last job of the CI run and calls `deploy.yml`. It is
+   not a `workflow_run` trigger: GitHub runs those only from the default branch's copy of the workflow, so
+   `development` would have stopped deploying until the change reached `main`.
+3. **The server deploys the commit CI checked**, not whatever the branch head is by then: the workflow runs
+   `bin/release.sh --commit <sha>`. A commit older than the deployed one is skipped, so re-running an old CI run never
+   rolls back.
+4. **By hand, without CI:** Actions → **Deploy** → _Run workflow_, or `bin/release.sh` on the server. For emergencies
+   and `.env` changes.
+
+The server still builds its own images (decision 3). Consequences: a deploy waits for CI, a flaky test can hold up a
+release (re-run the failed job, or deploy by hand), and CI uses Actions minutes. When the minutes run out, neither CI
+nor the deploy workflow runs; `bin/release.sh` on the server still works.

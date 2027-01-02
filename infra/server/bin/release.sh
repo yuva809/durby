@@ -6,6 +6,9 @@
 #   bin/release.sh <branch>        same, but only if <branch> is DEPLOY_BRANCH
 #   bin/release.sh --force-branch <branch>
 #                                  deploy another branch anyway (never on production)
+#   bin/release.sh --commit <sha>  deploy this commit of the branch instead of its head (the deploy workflow passes
+#                                  the commit CI checked). Does nothing when a newer one is already deployed, so
+#                                  re-running an old workflow run never rolls back; roll back with bin/deploy.sh.
 #
 # Each stack follows one branch: the dev stack `development`, production `main` (docs/ops/deploy.md →
 # Environments and branches). Run it as deploy, in /opt/durby.
@@ -23,10 +26,18 @@ die() { log "ERROR: $*"; exit 1; }
 env_value() { sed -n "s/^$1=//p" "$DEPLOY_DIR/.env" 2>/dev/null | tail -n 1 | tr -d "'\""; }
 
 force=false
-if [[ "${1:-}" == "--force-branch" ]]; then
-  force=true
-  shift
-fi
+commit=""
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --force-branch) force=true; shift ;;
+    --commit)
+      commit="${2:-}"
+      [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "--commit needs a full commit SHA"
+      shift 2
+      ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
 configured="$(env_value DEPLOY_BRANCH)"
 [[ -n "$configured" ]] || die "set DEPLOY_BRANCH in $DEPLOY_DIR/.env (main for production, development for the dev stack)"
 branch="${1:-$configured}"
@@ -43,17 +54,26 @@ mkdir -p "$STATE"
 exec 8>"$STATE/release.lock"
 flock -n 8 || die "another release is running"
 
-# 1. Source: one checkout, detached at the branch head.
+# 1. Source: one checkout, detached at the branch head (or at --commit).
 if [[ ! -d "$SRC/.git" ]]; then
   log "cloning $repo"
   git clone --quiet "$repo" "$SRC"
 fi
 git -C "$SRC" fetch --quiet --prune origin "+refs/heads/$branch:refs/remotes/origin/$branch" ||
   die "cannot fetch $branch from $repo"
-git -C "$SRC" checkout --quiet --force --detach "origin/$branch"
+if [[ -n "$commit" ]]; then
+  git -C "$SRC" merge-base --is-ancestor "$commit" "origin/$branch" 2>/dev/null || die "$commit is not on $branch"
+  deployed="$(cat "$STATE/deployed.sha" 2>/dev/null || true)"
+  if [[ -n "$deployed" && "$deployed" != "$commit" ]] &&
+    git -C "$SRC" merge-base --is-ancestor "$commit" "$deployed" 2>/dev/null; then
+    log "$commit is older than the deployed $deployed; nothing to do"
+    exit 0
+  fi
+fi
+git -C "$SRC" checkout --quiet --force --detach "${commit:-origin/$branch}"
 git -C "$SRC" clean -fdxq
 sha="$(git -C "$SRC" rev-parse HEAD)"
-log "$branch is at $sha"
+log "releasing $sha from $branch"
 
 # 2. Images, as the deploy workflow builds them (skipped when already built for this commit).
 build() {

@@ -1,6 +1,7 @@
 # ADR 0003: Continuous integration
 
-- Status: accepted; CI workflow removed by [ADR 0034](0034-branch-environments.md)
+- Status: accepted; CI workflow removed on 2026-11-12 and restored on 2026-12-31, where it also starts the deploy
+  ([ADR 0034](0034-branch-environments.md), amendment 2026-12-31)
 - Date: 2026-10-21
 - Step: Phase 0.3 (CI)
 
