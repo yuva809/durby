@@ -22,3 +22,6 @@ apps/web/public/downloads/
 
 # Onboarding config with real temporary passwords: never commit it.
 scripts/onboard/people.json
+
+# Working files of the court skill
+.court/

@@ -9,3 +9,11 @@ CLAUDE.md
 docs/architecture
 docs/plan
 docs/meroims
+# Skills copied from other projects keep their own formatting
+.claude/skills/mobile-native
+.claude/skills/prototype
+.claude/skills/emil-design-eng
+.claude/skills/court
+.claude/skills/web-design-core
+.claude/skills/design-system-authoring
+.claude/skills/web-design-review
