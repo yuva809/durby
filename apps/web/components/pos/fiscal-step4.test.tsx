@@ -4,6 +4,7 @@ import {
   type GuestCheck,
   type Receipt,
   type ReceiptSummary,
+  receiptSchema,
   systemRolePermissions,
 } from '@durby/shared';
 import { cleanup, render, screen, within } from '@testing-library/react';
@@ -181,6 +182,33 @@ describe('tips (ADR 0093)', () => {
   it('prints the tip on the receipt', () => {
     render(<FiscalReceipt receipt={{ ...RECEIPT, kind: 'sale', refunds: null, tip: '2.40' }} />);
     expect(screen.getByTestId('fiscal-receipt-tip').textContent).toContain('2.40');
+  });
+});
+
+describe('discounts (ADR 0036 §5)', () => {
+  const item = { name: 'Soup', quantity: 1, unitPrice: '10.00', total: '10.00', discount: '-2.00' };
+
+  it('prints the discount under its item, so the lines add up to the total', () => {
+    render(
+      <FiscalReceipt
+        receipt={{
+          ...RECEIPT,
+          kind: 'sale',
+          refunds: null,
+          gross: '8.00',
+          items: [item, { ...item, name: 'Cola', discount: '0.00' }],
+        }}
+      />,
+    );
+    // Only under the discounted item.
+    const line = screen.getByTestId('fiscal-receipt-discount');
+    expect(line.textContent).toBe('Discount-2.00');
+    expect(line.previousElementSibling?.textContent).toContain('Soup');
+  });
+
+  it('reads a receipt of an api that does not send discounts yet', () => {
+    const { discount: _, ...old } = item;
+    expect(receiptSchema.parse({ ...RECEIPT, items: [old] }).items[0]!.discount).toBe('0.00');
   });
 });
 

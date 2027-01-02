@@ -1,7 +1,7 @@
 'use client';
 
 import type { Receipt } from '@durby/shared';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { qrDataUrl } from '../../lib/pos/qr';
 import { useMoney } from './money';
@@ -99,12 +99,21 @@ export function FiscalReceipt({
       )}
       <hr className="my-2 border-dashed border-foreground" />
       {receipt.items.map((item, i) => (
-        <div key={i} className="flex justify-between gap-2">
-          <span>
-            {item.quantity} × {item.name}
-          </span>
-          <span className="tabular-nums">{money(item.total)}</span>
-        </div>
+        <Fragment key={i}>
+          <div className="flex justify-between gap-2">
+            <span>
+              {item.quantity} × {item.name}
+            </span>
+            <span className="tabular-nums">{money(item.total)}</span>
+          </div>
+          {/* Under its item, as on the guest check: without it the items don't add up to the total. */}
+          {Number(item.discount) !== 0 && (
+            <div className="flex justify-between gap-2 pl-4" data-testid="fiscal-receipt-discount">
+              <span>{t('fiscal.receipt.discount')}</span>
+              <span className="tabular-nums">{money(item.discount)}</span>
+            </div>
+          )}
+        </Fragment>
       ))}
       <hr className="my-2 border-dashed border-foreground" />
       <div className="flex justify-between text-sm font-bold">

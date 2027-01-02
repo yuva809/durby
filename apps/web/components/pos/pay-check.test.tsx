@@ -67,7 +67,7 @@ const RECEIPT: Receipt = {
   createdAt: '2026-12-02T12:31:00.000Z',
   gross: '17.60',
   byTaxRate: CHECK.totals.byTaxRate,
-  items: [{ name: 'Soup', quantity: 2, unitPrice: '6.90', total: '13.80' }],
+  items: [{ name: 'Soup', quantity: 2, unitPrice: '6.90', total: '13.80', discount: '0.00' }],
   payments: [
     { method: 'cash', amount: '10.00' },
     { method: 'card', amount: '7.60' },

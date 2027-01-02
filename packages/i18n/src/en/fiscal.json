@@ -12,6 +12,7 @@
   "fiscal.settings.state.retired": "Retired",
   "fiscal.receipt.number": "Receipt",
   "fiscal.receipt.check": "Guest check",
+  "fiscal.receipt.discount": "Discount",
   "fiscal.receipt.total": "TOTAL",
   "fiscal.receipt.vat": "VAT {rate} %",
   "fiscal.receipt.vatAmounts": "net {net} · VAT {tax} · gross {gross}",
