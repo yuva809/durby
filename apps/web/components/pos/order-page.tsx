@@ -60,6 +60,7 @@ import { printFromDevice } from '../../lib/offline/print-from-device';
 import { deliver, orderQueue, ownerOf } from '../../lib/offline/queue';
 import type { QueuedOrder } from '../../lib/offline/queue-db';
 import { useOrderQueue, useOwnerKey } from '../../lib/offline/use-order-queue';
+import { addProduct, type CartLine, changeLine, putBack } from '../../lib/pos/cart';
 import { floorHref } from '../../lib/pos/floor-area';
 import { stayWithin } from '../../lib/pos/stay';
 import { loadTillMenu, loadTillPrices } from '../../lib/pos/till-menu';
@@ -163,16 +164,6 @@ export function OrderPage({ tableId }: { tableId: string }) {
       />
     </MoneyProvider>
   );
-}
-
-interface CartLine {
-  product: Product;
-  /** Where it prints (its category's station, ADR 0025). */
-  station: PrepStation;
-  quantity: number;
-  note: string;
-  /** The guest's seat as typed: 1–20 when valid, else not sent (ADR 0070). */
-  seat: string;
 }
 
 /** A seat number from the cart's text, or null when it is not a seat (ADR 0070). */
@@ -525,22 +516,10 @@ function TableOrder({
 
   const add = (product: Product, station: PrepStation) => {
     setSent(null);
-    setCart((lines) =>
-      lines.some((l) => l.product.id === product.id)
-        ? lines.map((l) =>
-            l.product.id === product.id
-              ? { ...l, quantity: Math.min(l.quantity + 1, ORDER_LINE_MAX_QUANTITY) }
-              : l,
-          )
-        : [...lines, { product, station, quantity: 1, note: '', seat: '' }],
-    );
+    setCart((lines) => addProduct(lines, product, station));
   };
-  const change = (productId: string, patch: Partial<CartLine>) =>
-    setCart((lines) =>
-      lines
-        .map((l) => (l.product.id === productId ? { ...l, ...patch } : l))
-        .filter((l) => l.quantity > 0),
-    );
+  const change = (key: number, patch: Partial<CartLine>) =>
+    setCart((lines) => changeLine(lines, key, patch));
 
   const cartCount = cart.reduce((n, l) => n + l.quantity, 0);
   const cartTotal = sum(cart.map((l) => times(l.product.price, l.quantity)));
@@ -588,14 +567,13 @@ function TableOrder({
   /** A refused order back into the cart, to change and send again. */
   const editWaiting = (order: QueuedOrder) => {
     void orderQueue()
-      ?.remove(order.id)
-      .then((removed) => {
-        if (!removed) return;
+      ?.take(order.id)
+      .then((taken) => {
+        if (!taken) return;
         setSent(null);
-        setCart((lines) => [
-          ...lines,
-          ...order.lines.filter((l) => !lines.some((x) => x.product.id === l.product.id)),
-        ]);
+        setCart((lines) => putBack(lines, taken.lines));
+        // Its guests too; a number the waiter chose meanwhile wins (`covers`).
+        if (!coversTouched) setPendingCovers((prev) => prev ?? taken.body.covers ?? null);
       });
   };
 
@@ -1282,13 +1260,15 @@ function GuestsField({
   const { store } = useAuth();
   const action = useActionKey();
   const labelId = useId();
-  const [draft, setDraft] = useState<number | null>(order ? order.covers : pending);
+  const [edited, setEdited] = useState<number | null>(order ? order.covers : null);
+  // Before the first send the page holds the number: a refused order put back into the cart brings its own.
+  const draft = order ? edited : pending;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const change = (next: number | null) => {
-    setDraft(next);
-    if (!order) onPending(next);
+    if (order) setEdited(next);
+    else onPending(next);
   };
   async function save() {
     if (!order) return;
@@ -1353,7 +1333,7 @@ function NewItems({
 }: {
   cart: CartLine[];
   total: string;
-  onChange: (productId: string, patch: Partial<CartLine>) => void;
+  onChange: (key: number, patch: Partial<CartLine>) => void;
   onClear: () => void;
   footer: ReactNode;
 }) {
@@ -1377,7 +1357,7 @@ function NewItems({
         <>
           <ul className="flex flex-col gap-3">
             {cart.map((line) => (
-              <CartRow key={line.product.id} line={line} onChange={onChange} />
+              <CartRow key={line.key} line={line} onChange={onChange} />
             ))}
           </ul>
           <p className="flex justify-between border-t border-border pt-2 text-sm">
@@ -1398,7 +1378,7 @@ function CartRow({
   onChange,
 }: {
   line: CartLine;
-  onChange: (productId: string, patch: Partial<CartLine>) => void;
+  onChange: (key: number, patch: Partial<CartLine>) => void;
 }) {
   const t = useT();
   const money = useMoney();
@@ -1414,7 +1394,7 @@ function CartRow({
             size="icon"
             className="size-8 rounded-full max-sm:size-11"
             aria-label={t('pos.order.decrease', { name })}
-            onClick={() => onChange(line.product.id, { quantity: line.quantity - 1 })}
+            onClick={() => onChange(line.key, { quantity: line.quantity - 1 })}
           >
             <Minus aria-hidden className="size-4" />
           </Button>
@@ -1430,7 +1410,7 @@ function CartRow({
             className="size-8 rounded-full max-sm:size-11"
             aria-label={t('pos.order.increase', { name })}
             disabled={line.quantity >= ORDER_LINE_MAX_QUANTITY}
-            onClick={() => onChange(line.product.id, { quantity: line.quantity + 1 })}
+            onClick={() => onChange(line.key, { quantity: line.quantity + 1 })}
           >
             <Plus aria-hidden className="size-4" />
           </Button>
@@ -1449,7 +1429,7 @@ function CartRow({
           max={MAX_SEAT}
           className="h-8 w-20 text-sm"
           value={line.seat}
-          onChange={(e) => onChange(line.product.id, { seat: e.target.value })}
+          onChange={(e) => onChange(line.key, { seat: e.target.value })}
           data-testid="cart-seat"
         />
       </label>
@@ -1465,7 +1445,7 @@ function CartRow({
             value={line.note}
             maxLength={ORDER_NOTE_MAX_LENGTH}
             placeholder={t('pos.order.note', { name })}
-            onChange={(e) => onChange(line.product.id, { note: e.target.value })}
+            onChange={(e) => onChange(line.key, { note: e.target.value })}
           />
         </>
       ) : (
@@ -1698,7 +1678,8 @@ function Menu({
   );
   const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const inCart = new Map(cart.map((l) => [l.product.id, l.quantity]));
+  const inCart = new Map<string, number>();
+  for (const l of cart) inCart.set(l.product.id, (inCart.get(l.product.id) ?? 0) + l.quantity);
 
   // "/" focuses the search; not while typing elsewhere.
   useEffect(() => {
@@ -1727,7 +1708,7 @@ function Menu({
         };
         const stationOf = new Map(categories.map((c) => [c.id, c.station]));
         const soldOut = (product: Product) => priceOf.get(product.id)?.soldOut ?? false;
-        const addProduct = (product: Product) =>
+        const addToCart = (product: Product) =>
           onAdd(product, stationOf.get(product.categoryId) ?? 'kitchen');
         const result = searchMenu(products, query, category);
         return (
@@ -1770,7 +1751,7 @@ function Menu({
                         setAdded(t('pos.order.soldOutNamed', { name: target.name }));
                         return;
                       }
-                      addProduct(target);
+                      addToCart(target);
                       setAdded(t('pos.order.added', { name: target.name }));
                       setQuery('');
                     }}
@@ -1790,7 +1771,7 @@ function Menu({
                 inCart={inCart}
                 tagOf={tagOf}
                 soldOut={soldOut}
-                onAdd={addProduct}
+                onAdd={addToCart}
               />
             </section>
           </div>

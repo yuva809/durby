@@ -104,6 +104,7 @@ const world = {
   online: true,
   answer: (): Response => Response.json(sentOrder('6.90'), { status: 201 }),
   keys: [] as string[],
+  bodies: [] as unknown[],
 };
 
 const GETS: Record<string, unknown> = {
@@ -150,12 +151,14 @@ beforeEach(() => {
     online: true,
     answer: () => Response.json(sentOrder('6.90'), { status: 201 }),
     keys: [],
+    bodies: [],
   });
   mockState.store.apiFetch.mockImplementation((input: string, init?: RequestInit) => {
     if (!world.online) return Promise.reject(new TypeError('Failed to fetch'));
     const path = input.replace(/\?.*$/, '');
     if (init?.method === 'POST' && path === ticketsPath) {
       world.keys.push(new Headers(init.headers).get('Idempotency-Key')!);
+      world.bodies.push(JSON.parse(init.body as string));
       return Promise.resolve(world.answer());
     }
     return Promise.resolve(Response.json(GETS[path] ?? { data: [] }));
@@ -255,6 +258,67 @@ describe('offline orders', () => {
     await userEvent.click(await screen.findByTestId('waiting-edit'));
     await waitFor(() => expect(waiting()).toEqual([]));
     expect(await screen.findByTestId('cart-line')).toBeTruthy();
+  });
+
+  const refuse = () =>
+    Response.json({ code: 'pos.product_sold_out', message: 'x' }, { status: 409 });
+  const quantities = () => screen.getAllByTestId('cart-quantity').map((x) => x.textContent);
+  /** Soup × `count` with `note` and two guests, refused once the connection is back. */
+  async function refusedSoup(count: number, note = '') {
+    open(`/service/${TABLE.id}`);
+    for (let n = 0; n < count; n++) {
+      await userEvent.click(await screen.findByTestId('menu-product'));
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'More guests' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More guests' }));
+    if (note) {
+      await userEvent.click(within(screen.getByTestId('cart-line')).getByText(/note/i));
+      await userEvent.type(screen.getByPlaceholderText(/note/i), note);
+    }
+    world.online = false;
+    await userEvent.click(screen.getByTestId('send-to-kitchen'));
+    await screen.findByTestId('waiting-order');
+    world.online = true;
+    world.answer = refuse;
+    back();
+    await screen.findByTestId('waiting-edit');
+  }
+
+  it('adds a refused order to what is already in the cart, once', async () => {
+    await refusedSoup(3);
+    await userEvent.click(screen.getByTestId('menu-product'));
+    await userEvent.dblClick(screen.getByTestId('waiting-edit'));
+    await waitFor(() => expect(waiting()).toEqual([]));
+    await waitFor(() => expect(quantities()).toEqual(['4']));
+    expect(screen.getByTestId('guests-value').textContent).toBe('2');
+  });
+
+  it('keeps the note of a refused order on its own line, and sends both', async () => {
+    await refusedSoup(3, 'no nuts');
+    await userEvent.click(screen.getByTestId('menu-product'));
+    await userEvent.click(screen.getByTestId('waiting-edit'));
+    await waitFor(() => expect(quantities()).toEqual(['1', '3']));
+    // The menu counts both lines; a tap adds to the one without a note.
+    expect(screen.getByTestId('menu-product').textContent).toContain('4');
+    await userEvent.click(screen.getByTestId('menu-product'));
+    expect(quantities()).toEqual(['2', '3']);
+    await userEvent.click(screen.getByTestId('send-to-kitchen'));
+    await waitFor(() => expect(world.bodies).toHaveLength(2));
+    expect(world.bodies[1]).toEqual({
+      covers: 2,
+      lines: [
+        { productId: SOUP.id, quantity: 2, note: '' },
+        { productId: SOUP.id, quantity: 3, note: 'no nuts' },
+      ],
+    });
+  });
+
+  it('keeps the guests the waiter chose after the refused order', async () => {
+    await refusedSoup(1);
+    await userEvent.click(screen.getByRole('button', { name: 'More guests' }));
+    await userEvent.click(screen.getByTestId('waiting-edit'));
+    await waitFor(() => expect(quantities()).toEqual(['1']));
+    expect(screen.getByTestId('guests-value').textContent).toBe('1');
   });
 
   it('keeps the cart when the api refuses right away', async () => {

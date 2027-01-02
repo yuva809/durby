@@ -552,6 +552,9 @@ moving, discounts) needs the connection. In the Durby app the ordering device pr
   first out per table, by one tab at a time, only as the person who took it in that organization.
 - **Kept and retried with the same key**: no answer, 5xx, 429, signed out, `idempotency.request_in_progress`.
   Any other error is a refusal: shown at the table with **Edit** (back to the cart) and **Delete**.
+- **Edit** adds the refused order to what is already in the cart (`lib/pos/cart.ts`): the same dish with the same note
+  and seat adds up, anything else gets its own line, so no dish or note is lost. Its guest count comes back unless the
+  waiter chose one meanwhile. A dish with several lines: a tap in the menu adds to the one without note and seat.
 - **After 12 hours** an order is not sent on its own (the api keeps keys for 24): the waiter checks the table first.
 - **Deleting** is possible for orders that were never tried, refused or old; a tried one may already be in the kitchen.
 - **The bar** above the floor and tables tells: no connection, what waits, what needs a decision, what arrived (with
