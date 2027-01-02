@@ -39,15 +39,18 @@ export class OutboxEventRunner {
       occurredAt: new Date(job.occurredAt),
     };
     return this.tenantContext.run({ tenantId: job.tenantId, userId: OUTBOX_SYSTEM_USER_ID }, () =>
-      this.db.$transaction(async (tx) => {
-        const inserted = await tx.$executeRaw`
+      this.db.$transaction(
+        async (tx) => {
+          const inserted = await tx.$executeRaw`
           INSERT INTO processed_events (tenant_id, handler, event_id)
           VALUES (${job.tenantId}::uuid, ${job.handler}, ${job.eventId}::uuid)
           ON CONFLICT DO NOTHING`;
-        if (inserted === 0) return 'duplicate';
-        await handler.fn(event, tx);
-        return 'applied';
-      }),
+          if (inserted === 0) return 'duplicate';
+          await handler.fn(event, tx);
+          return 'applied';
+        },
+        handler.timeoutMs === undefined ? undefined : { timeout: handler.timeoutMs },
+      ),
     );
   }
 }

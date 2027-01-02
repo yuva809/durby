@@ -111,6 +111,15 @@ export class IdempotencyStore {
     return (await this.completeWith(tx, lease, status, body)) > 0;
   }
 
+  /** Replaces a provisional result (ADR 0113) by the request's final answer; false when the key is no longer its own. */
+  async replaceBody(lease: KeyLease, body: unknown): Promise<boolean> {
+    const count = await this.db.$executeRaw`
+      UPDATE idempotency_keys SET response_body = ${JSON.stringify(body ?? null)}::jsonb
+      WHERE id = ${lease.id}::uuid AND lock_token = ${lease.lockToken}::uuid
+        AND status = 'completed'`;
+    return count > 0;
+  }
+
   /** Releases the key (5xx, unstorable body) so a retry runs again. */
   async release(lease: KeyLease): Promise<void> {
     await this.db.$executeRaw`

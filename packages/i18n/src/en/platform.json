@@ -1297,6 +1297,8 @@
   "platform.audit.fields.to": "To",
   "platform.settings.posPayAtTable.name": "Pay at the table",
   "platform.settings.posPayAtTable.description": "Waiters take payment on the order screen and print the TSE receipt there. Off: payment only at Checkout.",
+  "platform.settings.posTseWaitSeconds.name": "Wait for the TSE (seconds)",
+  "platform.settings.posTseWaitSeconds.description": "How long the till waits for the TSE to sign. After that the receipt prints with “TSE ausgefallen” and is signed later by itself.",
   "platform.settings.posTableCleaning.name": "Tables need cleaning",
   "platform.settings.posTableCleaning.description": "After the guests leave, a table shows Needs cleaning until someone taps Cleaned.",
   "platform.settings.posMenuShowPictures.name": "Pictures on the QR menu",

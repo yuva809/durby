@@ -84,6 +84,21 @@ class IdemTestController {
     );
   }
 
+  /** Goes on after the commit and answers more than it stored (ADR 0113), or fails on the way. */
+  @RequirePermission('platform.settings.manage')
+  @Idempotent({ completion: 'transaction' })
+  @Post('tx-provisional')
+  async txProvisional(@Body() body: { fail?: boolean }): Promise<{ id: string; signed: boolean }> {
+    const id = await this.db.$transaction(async (tx) => {
+      const written = await this.write(tx);
+      const provisional = { id: written, signed: false };
+      await this.idempotency.completeInTransaction(tx, provisional, { provisional: true });
+      return written;
+    });
+    if (body.fail) throw new Error('failed after commit');
+    return { id, signed: true };
+  }
+
   /** Forgets completeInTransaction: still stored by the interceptor, and logged. */
   @RequirePermission('platform.settings.manage')
   @Idempotent({ completion: 'transaction' })
@@ -400,6 +415,19 @@ describe('Idempotency-Key', () => {
       expect((await post(token, 'tx-write', key, { wait: true }).expect(201)).body).toEqual(
         second.body,
       );
+    });
+
+    it('replays the final answer of a request that went on after its commit, or the provisional one', async () => {
+      const { org, token } = await owner();
+      const key = uuidv7();
+      const first = await post(token, 'tx-provisional', key, {}).expect(201);
+      expect(first.body).toMatchObject({ signed: true });
+      expect((await post(token, 'tx-provisional', key, {}).expect(201)).body).toEqual(first.body);
+      const failed = uuidv7();
+      await post(token, 'tx-provisional', failed, { fail: true }).expect(500);
+      const repeat = await post(token, 'tx-provisional', failed, { fail: true }).expect(201);
+      expect(repeat.body).toMatchObject({ signed: false });
+      expect(await writes(org.id)).toBe(2);
     });
 
     it('still stores the result when a route forgets completeInTransaction', async () => {

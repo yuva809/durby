@@ -19,6 +19,7 @@ import { ReceiptLinkService } from './receipt-link.service';
 import { RefundService } from './refund.service';
 import { TipReader } from './tip-reader';
 import { VoucherService } from './voucher.service';
+import { TillSigner } from './till-signer';
 import { TillService } from './till.service';
 
 /**
@@ -62,6 +63,7 @@ import { TillService } from './till.service';
     FiscalSetupService,
     FiscalSigner,
     FiscalHandlers,
+    TillSigner,
     CheckoutService,
     TillService,
     ClosingService,

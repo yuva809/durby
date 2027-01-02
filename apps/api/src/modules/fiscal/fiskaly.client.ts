@@ -152,6 +152,7 @@ export class FiskalyHttpClient implements FiskalyApi {
     txId: string,
     revision: number,
     body: TxRequest,
+    signal?: AbortSignal,
   ): Promise<Transaction> {
     return this.call<Transaction>(
       this.signUrl,
@@ -159,6 +160,23 @@ export class FiskalyHttpClient implements FiskalyApi {
       'PUT',
       `/tss/${tssId}/tx/${txId}?tx_revision=${revision}`,
       body,
+      signal,
+    );
+  }
+
+  getTransaction(
+    as: FiskalyCredentials,
+    tssId: string,
+    txId: string,
+    signal?: AbortSignal,
+  ): Promise<Transaction> {
+    return this.call<Transaction>(
+      this.signUrl,
+      as,
+      'GET',
+      `/tss/${tssId}/tx/${txId}`,
+      undefined,
+      signal,
     );
   }
 
@@ -218,23 +236,24 @@ export class FiskalyHttpClient implements FiskalyApi {
     method: string,
     path: string,
     body: unknown,
+    signal?: AbortSignal,
     retried = false,
   ): Promise<T> {
-    const token = await this.token(base, as);
-    const res = await this.send(`${base}${path}`, method, body, token);
+    const token = await this.token(base, as, signal);
+    const res = await this.send(`${base}${path}`, method, body, token, signal);
     if (res.status === 401 && !retried) {
       this.tokens.delete(this.tokenKey(base, as));
-      return this.call<T>(base, as, method, path, body, true);
+      return this.call<T>(base, as, method, path, body, signal, true);
     }
     if (!res.ok) throw await errorOf(res);
-    return (await res.json()) as T;
+    return await answerOf<T>(res);
   }
 
   private tokenKey(base: string, as: FiskalyCredentials) {
     return `${base}|${as.apiKey}`;
   }
 
-  private async token(base: string, as: FiskalyCredentials): Promise<string> {
+  private async token(base: string, as: FiskalyCredentials, signal?: AbortSignal): Promise<string> {
     const key = this.tokenKey(base, as);
     const cached = this.tokens.get(key);
     if (cached && cached.expiresAt - EARLY_MS > this.now()) return cached.value;
@@ -243,9 +262,10 @@ export class FiskalyHttpClient implements FiskalyApi {
       'POST',
       { api_key: as.apiKey, api_secret: as.apiSecret },
       null,
+      signal,
     );
     if (!res.ok) throw await errorOf(res);
-    const answer = (await res.json()) as { access_token: string; access_token_expires_in?: number };
+    const answer = await answerOf<{ access_token: string; access_token_expires_in?: number }>(res);
     const value = answer.access_token;
     this.tokens.set(key, {
       value,
@@ -260,6 +280,7 @@ export class FiskalyHttpClient implements FiskalyApi {
     method: string,
     body: unknown,
     token: string | null,
+    signal?: AbortSignal,
   ): Promise<Response> {
     try {
       return await this.fetchImpl(url, {
@@ -269,11 +290,20 @@ export class FiskalyHttpClient implements FiskalyApi {
           ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(signal ? [signal] : [])]),
       });
     } catch (error) {
       throw new FiskalyError(`fiskaly unreachable: ${(error as Error).name}`, 0, null, true);
     }
+  }
+}
+
+/** The body of a good answer; cut off or timed out while it arrives is retryable, like no answer at all. */
+async function answerOf<T>(res: Response): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch (error) {
+    throw new FiskalyError(`fiskaly answer unreadable: ${(error as Error).name}`, 0, null, true);
   }
 }
 

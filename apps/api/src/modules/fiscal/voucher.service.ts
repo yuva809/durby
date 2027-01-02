@@ -25,7 +25,6 @@ import {
   SAFETY_RETRY_MS,
   vatAmounts,
 } from './checkout.service';
-import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
 import { fiscalErrors } from './fiscal-setup.service';
 import {
@@ -35,6 +34,7 @@ import {
   voucherErrors,
   voucherExpiry,
 } from './vouchers';
+import { TillSigner } from './till-signer';
 
 /**
  * Multi-purpose vouchers (Mehrzweckgutscheine, ADR 0095). Selling one is not a taxable sale (§3 (15) UStG): its
@@ -50,7 +50,7 @@ export class VoucherService {
     private readonly audit: AuditService,
     private readonly numbering: NumberingService,
     private readonly signer: FiscalSigner,
-    private readonly handlers: FiscalHandlers,
+    private readonly tillSigner: TillSigner,
     private readonly outbox: OutboxService,
     private readonly limits: AuthRateLimits,
     private readonly clock: Clock,
@@ -68,7 +68,7 @@ export class VoucherService {
     const receiptId = randomUUID();
     const expiresAt = voucherExpiry(this.clock.now());
 
-    const pendingId = await this.db.$transaction(async (tx) => {
+    const booked = await this.db.$transaction(async (tx) => {
       const fiscal = await this.signer.record(tx, {
         tenantId,
         locationId: body.locationId,
@@ -138,10 +138,11 @@ export class VoucherService {
         { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
         { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
       );
-      return fiscal.id;
+      return this.checkout.booked(tx, receiptId, fiscal.id);
     });
-    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
-    return this.checkout.read(this.db, receiptId);
+    return this.tillSigner.finish(booked, body.locationId, () =>
+      this.checkout.read(this.db, receiptId),
+    );
   }
 
   /** A voucher by its code, as typed in at the till: what is left and until when. */

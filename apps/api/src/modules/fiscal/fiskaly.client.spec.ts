@@ -93,6 +93,37 @@ describe('FiskalyHttpClient (ADR 0090)', () => {
     });
   });
 
+  it('reads a transaction back, and gives up on a slow answer when asked to (ADR 0113)', async () => {
+    const urls: string[] = [];
+    const client = new FiskalyHttpClient(ME, SIGN, MGMT, ((url: string, init: RequestInit) => {
+      urls.push(`${init.method} ${url.replace(SIGN, '')}`);
+      if (url.endsWith('/auth'))
+        return Promise.resolve(
+          Response.json({ access_token: 't', access_token_expires_in: 86400 }),
+        );
+      if (init.method === 'GET') return Promise.resolve(Response.json({ state: 'FINISHED' }));
+      // Never answers; only the signal ends it.
+      return new Promise((_, reject) =>
+        init.signal!.addEventListener('abort', () =>
+          reject(new DOMException('timed out', 'TimeoutError')),
+        ),
+      );
+    }) as never);
+    expect(await client.getTransaction(SUB, 't', 'tx-1')).toEqual({ state: 'FINISHED' });
+    expect(urls[1]).toBe('GET /tss/t/tx/tx-1');
+    const late = await client
+      .putTransaction(
+        SUB,
+        't',
+        'tx-1',
+        1,
+        { state: 'ACTIVE', client_id: 'c' },
+        AbortSignal.timeout(20),
+      )
+      .catch((e: unknown) => e);
+    expect(late).toMatchObject({ status: 0, retryable: true });
+  });
+
   it('maps errors: 4xx final with the code, 5xx and network retryable, never the secret', async () => {
     const { fetchImpl } = server((url) =>
       url.endsWith('/auth')

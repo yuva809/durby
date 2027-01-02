@@ -112,7 +112,8 @@ describe('setting controls from the registry', () => {
           SETTINGS[k].scopes.includes('organization') &&
           k !== 'orders.requestsNeedApproval' &&
           k !== 'orders.overview' &&
-          k !== 'pos.ticketsFromOrderingDevice',
+          k !== 'pos.ticketsFromOrderingDevice' &&
+          k !== 'pos.tseWaitSeconds',
       ),
     );
   });

@@ -5,6 +5,7 @@ import type { CancelReceiptRequest, CheckoutRequest, Receipt, ReceiptSummary } f
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { ApiError } from '../../platform/http';
 import { SettingsService } from '../../platform/config/settings';
+import { IdempotencyService } from '../../platform/idempotency';
 import { NumberingService } from '../../platform/numbering';
 import { OutboxService } from '../../platform/outbox';
 import { AccessService } from '../../platform/rbac';
@@ -14,10 +15,10 @@ import {
   type TenantPrismaClient,
   type TenantTransactionClient,
 } from '../../platform/tenancy';
-import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
 import { fiscalErrors } from './fiscal-setup.service';
 import { tipMethod } from './tip-reader';
+import { type Booked, TillSigner } from './till-signer';
 import {
   bookVoucherUses,
   prepareVoucherUses,
@@ -99,8 +100,9 @@ const PAYMENT_TYPE: Record<'cash' | 'card', PaymentType> = { cash: 'CASH', card:
 /**
  * Checkout (docs/modules/fiscal.md, ADR 0090): a guest check paid in full becomes a receipt with its payments, and a
  * "Kassenbeleg" transaction at the location's TSE. Receipt, payments and the pending transaction commit together;
- * signing follows at once so the printed receipt carries the signature. If fiskaly can't be reached, the receipt is
- * still valid business, prints "TSE ausgefallen", and is signed in the background as soon as fiskaly answers.
+ * signing follows at once so the printed receipt carries the signature. If fiskaly can't be reached or is slower than
+ * the location waits for it (`pos.tseWaitSeconds`, ADR 0113), the receipt is still valid business, prints "TSE
+ * ausgefallen", and is signed in the background as soon as fiskaly answers.
  * A location whose TSE was never switched on gets a plain bill instead, without a transaction (ADR 0096).
  */
 @Injectable()
@@ -112,7 +114,8 @@ export class CheckoutService {
     private readonly audit: AuditService,
     private readonly numbering: NumberingService,
     private readonly signer: FiscalSigner,
-    private readonly handlers: FiscalHandlers,
+    private readonly tillSigner: TillSigner,
+    private readonly idempotency: IdempotencyService,
     private readonly outbox: OutboxService,
     private readonly settings: SettingsService,
   ) {}
@@ -157,7 +160,7 @@ export class CheckoutService {
 
     const receiptId = randomUUID();
     const training = body.training === true;
-    const pendingId = await this.db.$transaction(async (tx) => {
+    const booked = await this.db.$transaction(async (tx) => {
       // One payment of a check at a time; a storno may have opened it again (ADR 0091).
       await lock(tx, check.id);
       const open = await tx.posReceipt.count({
@@ -224,7 +227,7 @@ export class CheckoutService {
           ...(cashGiven && { cashGiven: cashGiven.toFixed(2) }),
         }),
       });
-      if (!fiscal) return null;
+      if (!fiscal) return this.booked(tx, receiptId, null);
       // A safety net in the same transaction: if signing below never happens (the process stops in between), this
       // signs the receipt later. Already signed by then, it does nothing.
       await this.outbox.add(
@@ -232,12 +235,11 @@ export class CheckoutService {
         { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
         { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
       );
-      return fiscal.id;
+      return this.booked(tx, receiptId, fiscal.id);
     });
-    // Signed right away for the printout; if fiskaly doesn't answer, it is retried in the background.
-    if (pendingId)
-      await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
-    return this.read(this.db, receiptId);
+    return this.tillSigner.finish(booked, check.bill.locationId, () =>
+      this.read(this.db, receiptId),
+    );
   }
 
   /**
@@ -270,7 +272,7 @@ export class CheckoutService {
 
     const tip = neg(original.tip.toFixed(2));
     const stornoId = randomUUID();
-    const pendingId = await this.db.$transaction(async (tx) => {
+    const booked = await this.db.$transaction(async (tx) => {
       await lock(tx, original.id);
       const done = await tx.posReceipt.count({ where: { cancelsReceiptId: original.id } });
       if (done > 0) throw checkoutErrors.receiptCancelled();
@@ -341,17 +343,15 @@ export class CheckoutService {
           reason: body.reason,
         }),
       });
-      if (!fiscal) return null;
+      if (!fiscal) return this.booked(tx, stornoId, null);
       await this.outbox.add(
         tx,
         { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
         { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
       );
-      return fiscal.id;
+      return this.booked(tx, stornoId, fiscal.id);
     });
-    if (pendingId)
-      await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
-    return this.read(this.db, stornoId);
+    return this.tillSigner.finish(booked, original.locationId, () => this.read(this.db, stornoId));
   }
 
   /**
@@ -361,7 +361,7 @@ export class CheckoutService {
   private async cancelVoucherSale(id: string, body: CancelReceiptRequest): Promise<Receipt> {
     const { tenantId, userId } = this.tenantContext.require();
     const stornoId = randomUUID();
-    const pendingId = await this.db.$transaction(async (tx) => {
+    const booked = await this.db.$transaction(async (tx) => {
       const original = await tx.posReceipt.findUniqueOrThrow({
         where: { id },
         select: {
@@ -441,10 +441,25 @@ export class CheckoutService {
         { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
         { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
       );
-      return fiscal.id;
+      return this.booked(tx, stornoId, fiscal.id);
     });
-    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
-    return this.read(this.db, stornoId);
+    return this.tillSigner.finish(booked, booked.answer.locationId, () =>
+      this.read(this.db, stornoId),
+    );
+  }
+
+  /**
+   * The end of a booking's transaction (ADR 0113): its receipt, not signed yet, becomes the stored answer of this
+   * request, so repeating the request can never book again.
+   */
+  async booked(
+    tx: TenantTransactionClient,
+    receiptId: string,
+    fiscalTransactionId: string | null,
+  ): Promise<Booked<Receipt>> {
+    const answer = await this.read(tx, receiptId);
+    await this.idempotency.completeInTransaction(tx, answer, { provisional: true });
+    return { answer, fiscalTransactionId };
   }
 
   /** A location's latest receipts, newest first: to reprint or cancel one (ADR 0091). */

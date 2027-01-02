@@ -4,6 +4,7 @@
   "fiscal.settings.intro": "In Deutschland muss jeder Verkauf von einer zertifizierten technischen Sicherheitseinrichtung (TSE) signiert werden. Durby nutzt die fiskaly Cloud-TSE: Schalten Sie jeden Standort einmal ein; die Seriennummern melden Sie dem Finanzamt (ELSTER).",
   "fiscal.settings.enable": "TSE einschalten",
   "fiscal.settings.continue": "Einrichtung fortsetzen",
+  "fiscal.settings.waitTitle": "Wenn die TSE langsam ist",
   "fiscal.settings.since": "Seit",
   "fiscal.settings.state.off": "Aus",
   "fiscal.settings.state.pending": "Wird eingerichtet",

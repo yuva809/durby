@@ -4,6 +4,7 @@
   "fiscal.settings.intro": "German law needs every sale signed by a certified security device (TSE). Durby uses the fiskaly cloud TSE: switch each location on once; its serials are what you report to the tax office (ELSTER).",
   "fiscal.settings.enable": "Switch TSE on",
   "fiscal.settings.continue": "Continue setup",
+  "fiscal.settings.waitTitle": "When the TSE is slow",
   "fiscal.settings.since": "Since",
   "fiscal.settings.state.off": "Off",
   "fiscal.settings.state.pending": "Setting up",

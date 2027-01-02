@@ -203,13 +203,24 @@ export interface FiskalyApi {
     clientId: string,
     serial: string,
   ): Promise<TssClient>;
-  /** Start (revision 1, ACTIVE) or finish (revision 2, FINISHED) a transaction. Same request again: same answer. */
+  /**
+   * Start (revision 1, ACTIVE) or finish (revision 2, FINISHED) a transaction. Same request again: same answer.
+   * `signal` gives up waiting (a retryable error); fiskaly may still have done it.
+   */
   putTransaction(
     as: FiskalyCredentials,
     tssId: string,
     txId: string,
     revision: number,
     body: TxRequest,
+    signal?: AbortSignal,
+  ): Promise<Transaction>;
+  /** A transaction as the TSE has it now (its latest revision); 404 when it was never started. */
+  getTransaction(
+    as: FiskalyCredentials,
+    tssId: string,
+    txId: string,
+    signal?: AbortSignal,
   ): Promise<Transaction>;
 
   /** DSFinV-K (ADR 0092): the till as a cash register (its client id), linked to its TSS. Upsert. */

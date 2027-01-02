@@ -4,14 +4,21 @@ import Decimal from 'decimal.js';
 import type { CashMovement, CashMovementRequest, FiscalTransactionIssue } from '@durby/shared';
 import { auditActor, AuditService, snapshot } from '../../platform/audit';
 import { ApiError } from '../../platform/http';
+import { IdempotencyService } from '../../platform/idempotency';
 import { OutboxService } from '../../platform/outbox';
 import { AccessService } from '../../platform/rbac';
-import { TENANT_PRISMA, TenantContext, type TenantPrismaClient } from '../../platform/tenancy';
+import {
+  asTenantDb,
+  TENANT_PRISMA,
+  TenantContext,
+  type TenantDb,
+  type TenantPrismaClient,
+} from '../../platform/tenancy';
 import { SAFETY_RETRY_MS } from './checkout.service';
-import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
 import { fiscalErrors } from './fiscal-setup.service';
 import type { ReceiptSchema } from './fiskaly.types';
+import { TillSigner } from './till-signer';
 
 export const tillErrors = {
   transactionNotFound: () =>
@@ -34,7 +41,8 @@ export class TillService {
     private readonly access: AccessService,
     private readonly audit: AuditService,
     private readonly signer: FiscalSigner,
-    private readonly handlers: FiscalHandlers,
+    private readonly tillSigner: TillSigner,
+    private readonly idempotency: IdempotencyService,
     private readonly outbox: OutboxService,
   ) {}
 
@@ -45,7 +53,7 @@ export class TillService {
     // Into the till counts up, out of it down (SIGN DE TRANSFER, VAT "NULL").
     const signed = body.direction === 'in' ? amount : new Decimal(amount).negated().toFixed(2);
     const id = randomUUID();
-    const pendingId = await this.db.$transaction(async (tx) => {
+    const booked = await this.db.$transaction(async (tx) => {
       const schema: ReceiptSchema = {
         receipt: {
           receipt_type: 'TRANSFER',
@@ -91,10 +99,17 @@ export class TillService {
         { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
         { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
       );
-      return fiscal.id;
+      const answer = await this.movement(tx, id);
+      await this.idempotency.completeInTransaction(tx, answer, { provisional: true });
+      return { answer, fiscalTransactionId: fiscal.id };
     });
-    await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
-    const row = await this.db.posCashMovement.findUniqueOrThrow({
+    return this.tillSigner.finish(booked, body.locationId, () =>
+      this.movement(asTenantDb(this.db), id),
+    );
+  }
+
+  private async movement(db: TenantDb, id: string): Promise<CashMovement> {
+    const row = await db.posCashMovement.findUniqueOrThrow({
       where: { id },
       include: { fiscalTransaction: { select: { state: true, number: true } } },
     });
@@ -137,12 +152,22 @@ export class TillService {
     });
     if (!row) throw tillErrors.transactionNotFound();
     if (row.state === 'signed') return { state: 'signed' };
-    await this.db.$transaction(async (tx) => {
-      if (row.state === 'failed') {
-        await tx.fiscalTransaction.update({ where: { id }, data: { state: 'pending' } });
-      }
-      await this.handlers.signAndMaybeRetry(tx, id);
-    });
+    if (row.state === 'failed') {
+      await this.db.$transaction(async (tx) => {
+        const { count } = await tx.fiscalTransaction.updateMany({
+          where: { id, state: 'failed' },
+          data: { state: 'pending' },
+        });
+        // Pending again means someone must try it: the background does if the try below never happens.
+        if (count > 0)
+          await this.outbox.add(
+            tx,
+            { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: id } },
+            { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
+          );
+      });
+    }
+    await this.tillSigner.retryNow(id);
     const after = await this.db.fiscalTransaction.findUniqueOrThrow({
       where: { id },
       select: { state: true },
