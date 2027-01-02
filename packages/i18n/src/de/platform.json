@@ -1298,7 +1298,7 @@
   "platform.settings.posPayAtTable.name": "Am Tisch bezahlen",
   "platform.settings.posPayAtTable.description": "Kellner kassieren in der Bestellansicht und drucken dort den TSE-Beleg. Aus: Bezahlen nur an der Kasse.",
   "platform.settings.posTseWaitSeconds.name": "Auf die TSE warten (Sekunden)",
-  "platform.settings.posTseWaitSeconds.description": "So lange wartet die Kasse auf die Signatur der TSE. Danach wird der Beleg mit „TSE ausgefallen“ gedruckt und später automatisch nachsigniert.",
+  "platform.settings.posTseWaitSeconds.description": "So lange wartet die Kasse auf die Signatur der TSE, von 2 bis 15 Sekunden. Danach wird der Beleg mit „TSE ausgefallen“ gedruckt und später automatisch nachsigniert.",
   "platform.settings.posTableCleaning.name": "Tische müssen gereinigt werden",
   "platform.settings.posTableCleaning.description": "Nachdem die Gäste gegangen sind, zeigt ein Tisch Reinigen, bis jemand auf Gereinigt tippt.",
   "platform.settings.posMenuShowPictures.name": "Bilder im QR-Menü",
