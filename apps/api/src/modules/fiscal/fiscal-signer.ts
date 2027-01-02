@@ -101,7 +101,7 @@ export class FiscalSigner {
 
   /**
    * Signs a pending row at fiskaly and stores the answer. Nothing is written, so no row is locked, while fiskaly is
-   * asked: `db` may be the tenant client (each step commits by itself, no transaction stays open, ADR 0113) or an
+   * asked: `db` may be the tenant client (each step commits by itself, no transaction stays open, ADR 0114) or an
    * outbox handler's transaction. Giving up through `signal` leaves the row pending. Two signing at once are safe:
    * fiskaly answers both the same and only the first answer is stored.
    */

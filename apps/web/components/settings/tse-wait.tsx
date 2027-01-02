@@ -14,7 +14,7 @@ import { SettingRow, type SettingWrites } from './settings-page';
 
 const KEY = 'pos.tseWaitSeconds';
 
-/** How long the till waits for the TSE (docs/modules/fiscal.md → Slow TSE, ADR 0113): everywhere or one location. */
+/** How long the till waits for the TSE (docs/modules/fiscal.md → Slow TSE, ADR 0114): everywhere or one location. */
 export function TseWait({ locations }: { locations: LocationSummary[] }) {
   const t = useT();
   const id = useId();

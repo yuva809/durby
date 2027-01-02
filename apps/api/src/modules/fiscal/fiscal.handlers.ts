@@ -13,7 +13,7 @@ export function retryDelayMs(attempts: number): number {
 
 /**
  * How long a background try waits for fiskaly in all, and its transaction's own limit, above it: the default 5 s would
- * end the transaction before a slow TSE answers, and the try would be lost (ADR 0113).
+ * end the transaction before a slow TSE answers, and the try would be lost (ADR 0114).
  */
 const BACKGROUND_WAIT_MS = 30_000;
 const BACKGROUND_TX_MS = 40_000;

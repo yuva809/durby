@@ -33,7 +33,7 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
 - Not signed yet (fiskaly unreachable or too slow): `tseFailed: true`, printed as "TSE ausgefallen";
   `fiscal.transaction.retry` signs it later. A final refusal marks the transaction failed for a person to look at.
 
-## Slow TSE ([ADR 0113](../adr/0113-slow-tse.md))
+## Slow TSE ([ADR 0114](../adr/0114-slow-tse.md))
 
 Checkout, storno, partial refund, voucher sale and its storno, and cash in/out all work the same way:
 

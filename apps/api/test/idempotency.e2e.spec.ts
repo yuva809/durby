@@ -84,7 +84,7 @@ class IdemTestController {
     );
   }
 
-  /** Goes on after the commit and answers more than it stored (ADR 0113), or fails on the way. */
+  /** Goes on after the commit and answers more than it stored (ADR 0114), or fails on the way. */
   @RequirePermission('platform.settings.manage')
   @Idempotent({ completion: 'transaction' })
   @Post('tx-provisional')

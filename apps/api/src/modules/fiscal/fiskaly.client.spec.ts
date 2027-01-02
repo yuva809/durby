@@ -93,7 +93,7 @@ describe('FiskalyHttpClient (ADR 0090)', () => {
     });
   });
 
-  it('reads a transaction back, and gives up on a slow answer when asked to (ADR 0113)', async () => {
+  it('reads a transaction back, and gives up on a slow answer when asked to (ADR 0114)', async () => {
     const urls: string[] = [];
     const client = new FiskalyHttpClient(ME, SIGN, MGMT, ((url: string, init: RequestInit) => {
       urls.push(`${init.method} ${url.replace(SIGN, '')}`);

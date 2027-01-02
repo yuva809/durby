@@ -146,7 +146,7 @@ const OWN_PAGE: ReadonlySet<SettingKey> = new Set<SettingKey>([
   'orders.overview',
   // Per location on Settings → Printers (ADR 0104), next to the printers it prints on.
   'pos.ticketsFromOrderingDevice',
-  // Everywhere or per location on Settings → Fiscal (ADR 0113), next to the TSE it is about.
+  // Everywhere or per location on Settings → Fiscal (ADR 0114), next to the TSE it is about.
   'pos.tseWaitSeconds',
 ]);
 

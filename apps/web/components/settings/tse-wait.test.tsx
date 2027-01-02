@@ -50,7 +50,7 @@ function show(role: SystemRole) {
   render(<TseWait locations={[MAIN]} />);
 }
 
-describe('Settings → Fiscal: the wait for the TSE (ADR 0113)', () => {
+describe('Settings → Fiscal: the wait for the TSE (ADR 0114)', () => {
   it('saves one wait for all locations and another for one of them', async () => {
     const writes = api();
     show('owner');

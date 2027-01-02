@@ -456,7 +456,7 @@ export const SETTINGS = {
     dataBound: false,
   }),
   // How long the till waits for the TSE's signature before the receipt prints "TSE ausgefallen" and is signed later
-  // (ADR 0113). fiskaly advises 3 to 5 seconds and that the operator can change it.
+  // (ADR 0114). fiskaly advises 3 to 5 seconds and that the operator can change it.
   'pos.tseWaitSeconds': define({
     label: 'platform.settings.posTseWaitSeconds.name',
     description: 'platform.settings.posTseWaitSeconds.description',

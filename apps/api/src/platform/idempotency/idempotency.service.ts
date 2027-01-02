@@ -15,7 +15,7 @@ export interface RequestLease {
   completion: 'response' | 'transaction';
   /** Set by completeInTransaction: the body stored with the business change. */
   storedBody?: unknown;
-  /** The stored body may still be replaced by the request's own answer (ADR 0113). */
+  /** The stored body may still be replaced by the request's own answer (ADR 0114). */
   provisional?: boolean;
 }
 

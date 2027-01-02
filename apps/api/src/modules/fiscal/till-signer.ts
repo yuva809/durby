@@ -14,7 +14,7 @@ export interface Booked<T> {
 }
 
 /**
- * Signing right after a booking, while the cashier waits for the receipt (ADR 0113). The booking is committed before,
+ * Signing right after a booking, while the cashier waits for the receipt (ADR 0114). The booking is committed before,
  * so nothing here may fail the request: a TSE that is slow, down or refuses only means "TSE ausgefallen" on the
  * receipt, and a retry in the background. No database transaction is open while fiskaly is asked.
  */

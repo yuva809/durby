@@ -24,7 +24,7 @@ import { withIdempotencyKey } from './support/idempotency';
 import { RbacSeed, type SeededOrg } from './support/rbac';
 
 /**
- * docs/modules/fiscal.md → Slow TSE (ADR 0113): whatever the TSE does, a booking is answered with its receipt, booked
+ * docs/modules/fiscal.md → Slow TSE (ADR 0114): whatever the TSE does, a booking is answered with its receipt, booked
  * once however often the request is repeated, and signed exactly once in the end.
  */
 describe('fiscal: a slow TSE', () => {

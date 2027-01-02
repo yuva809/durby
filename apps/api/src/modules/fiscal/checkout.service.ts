@@ -101,7 +101,7 @@ const PAYMENT_TYPE: Record<'cash' | 'card', PaymentType> = { cash: 'CASH', card:
  * Checkout (docs/modules/fiscal.md, ADR 0090): a guest check paid in full becomes a receipt with its payments, and a
  * "Kassenbeleg" transaction at the location's TSE. Receipt, payments and the pending transaction commit together;
  * signing follows at once so the printed receipt carries the signature. If fiskaly can't be reached or is slower than
- * the location waits for it (`pos.tseWaitSeconds`, ADR 0113), the receipt is still valid business, prints "TSE
+ * the location waits for it (`pos.tseWaitSeconds`, ADR 0114), the receipt is still valid business, prints "TSE
  * ausgefallen", and is signed in the background as soon as fiskaly answers.
  * A location whose TSE was never switched on gets a plain bill instead, without a transaction (ADR 0096).
  */
@@ -449,7 +449,7 @@ export class CheckoutService {
   }
 
   /**
-   * The end of a booking's transaction (ADR 0113): its receipt, not signed yet, becomes the stored answer of this
+   * The end of a booking's transaction (ADR 0114): its receipt, not signed yet, becomes the stored answer of this
    * request, so repeating the request can never book again.
    */
   async booked(
