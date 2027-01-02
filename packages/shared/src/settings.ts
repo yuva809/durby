@@ -580,6 +580,33 @@ export const SETTINGS = {
     scopes: ['partner', 'organization'],
     dataBound: false,
   }),
+  // The hints on it (ADR 0113): a branch is quiet after this many times its usual days between orders.
+  'orders.quietBranchFactor': define({
+    label: 'platform.settings.ordersQuietBranchFactor.name',
+    description: 'platform.settings.ordersQuietBranchFactor.description',
+    schema: z.int().min(2).max(10),
+    default: 2,
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // A product runs out when its stock lasts at most this many days at its speed of the last weeks.
+  'orders.runsOutDays': define({
+    label: 'platform.settings.ordersRunsOutDays.name',
+    description: 'platform.settings.ordersRunsOutDays.description',
+    schema: z.int().min(1).max(60),
+    default: 7,
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // Stock no branch asked for in this many days.
+  'orders.notOrderedDays': define({
+    label: 'platform.settings.ordersNotOrderedDays.name',
+    description: 'platform.settings.ordersNotOrderedDays.description',
+    schema: z.int().min(7).max(365),
+    default: 30,
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
   // When a business day starts: orders after midnight count to the evening before (ADR 0081).
   'reports.dayStartsAt': define({
     label: 'platform.settings.reportsDayStartsAt.name',
