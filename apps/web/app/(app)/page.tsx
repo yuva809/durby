@@ -3,6 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { SETTINGS } from '@durby/shared';
+import {
+  RequestsOverview,
+  requestsOverviewVisible,
+} from '../../components/orders/requests-overview';
 import { Overview, overviewVisible } from '../../components/reports/overview';
 import { useNavLayout } from '../../components/theme-provider';
 import { isBranchView, isDriverView } from '../../lib/nav/layouts';
@@ -12,7 +16,8 @@ import { useT } from '../labels-provider';
 import { useAuth } from '../providers';
 
 /**
- * Signed-in home: the owner overview (ADR 0082) for those who may read sales reports, a greeting for everyone else. A
+ * Signed-in home: the owner overview (ADR 0082) for those who may read sales reports, the overview of branch orders
+ * (ADR 0112) for those who approve them, a greeting for everyone else. A
  * branch's menu has no Overview (ADR 0059): it starts on Inventory.
  */
 export default function HomePage() {
@@ -44,7 +49,8 @@ export default function HomePage() {
   }, [branch, driver, inventoryStart, router, till]);
   const organization = session?.organizations.find((o) => o.id === session.activeOrganizationId);
   if (branch || driver || inventoryStart) return null;
-  if (session?.activeOrganizationId && overviewVisible(session)) {
+  const orders = session !== null && requestsOverviewVisible(session);
+  if (session?.activeOrganizationId && (orders || overviewVisible(session))) {
     // Until the settings are here, the start page may still lead elsewhere.
     if (settings.status === 'loading') return null;
     const setting = (key: 'locale' | 'timezone'): string => {
@@ -52,7 +58,24 @@ export default function HomePage() {
         settings.status === 'ready' ? settings.data.find((s) => s.key === key)?.value : undefined;
       return typeof value === 'string' ? value : SETTINGS[key].default;
     };
-    return <Overview session={session} locale={setting('locale')} timeZone={setting('timezone')} />;
+    const stored = settings.status === 'ready' ? settings.data : [];
+    const branchOrders = (section: boolean) => (
+      <RequestsOverview
+        key={session.activeOrganizationId}
+        session={session}
+        settings={stored}
+        section={section}
+      />
+    );
+    if (!overviewVisible(session)) return branchOrders(false);
+    return (
+      <Overview
+        session={session}
+        locale={setting('locale')}
+        timeZone={setting('timezone')}
+        orders={orders ? branchOrders : undefined}
+      />
+    );
   }
 
   return (

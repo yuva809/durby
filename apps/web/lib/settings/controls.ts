@@ -85,6 +85,7 @@ export function controlOf(key: SettingKey): SettingControl | null {
   // Printers per location, with Find printer and a test print through the Android app (ADR 0032).
   if (SETTINGS[key].schema === posPrintersSchema)
     return { kind: 'page', href: '/settings/printers' };
+  if (key === 'orders.overview') return { kind: 'page', href: '/' };
   if (key === 'pos.billShowAddress') return { kind: 'page', href: '/settings/bill' };
   if (key === 'billing.invoiceLogo' || key === 'billing.invoiceFooter')
     return { kind: 'page', href: '/settings/business' };
@@ -141,6 +142,8 @@ export function controlOf(key: SettingKey): SettingControl | null {
  */
 const OWN_PAGE: ReadonlySet<SettingKey> = new Set<SettingKey>([
   'orders.requestsNeedApproval',
+  // On the overview of branch orders itself (ADR 0112).
+  'orders.overview',
   // Per location on Settings → Printers (ADR 0104), next to the printers it prints on.
   'pos.ticketsFromOrderingDevice',
 ]);

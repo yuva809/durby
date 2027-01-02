@@ -1230,6 +1230,8 @@
   "platform.settings.ordersRequestsNeedApproval.description": "An: Die Warenanforderung einer Filiale wartet auf Inhaber oder Admin. Aus: Sie ist mit dem Senden freigegeben und geht direkt ans Lager.",
   "platform.settings.ordersShowSalesOrders.name": "Verkaufsaufträge im Menü zeigen",
   "platform.settings.ordersShowSalesOrders.description": "An: die Seite Verkaufsaufträge ist im Menü. Aus: sie ist für diese Organisation im Menü ausgeblendet.",
+  "platform.settings.ordersOverview.name": "Übersicht der Filialbestellungen",
+  "platform.settings.ordersOverview.description": "Der Zeitraum, mit dem die Übersicht öffnet, und die ausgeblendeten Blöcke.",
   "platform.settings.startPage.name": "Startseite",
   "platform.settings.startPage.description": "Wo man nach der Anmeldung startet. Bei Lager ist der Menüpunkt Übersicht ausgeblendet.",
   "platform.settings.startPage.options.overview": "Übersicht",
