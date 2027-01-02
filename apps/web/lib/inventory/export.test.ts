@@ -94,7 +94,7 @@ describe('expiryTable', () => {
     expiryTable(rows, { t }).rows.map((r) => r.map((c) => c.text));
 
   it('has a row per batch, and notes what is expired or only the earliest date', () => {
-    expect(expiryTable([], { t }).header).toEqual([
+    expect(expiryTable([lot], { t }).header).toEqual([
       'Item',
       'Batch number',
       'Best before',
@@ -116,6 +116,12 @@ describe('expiryTable', () => {
     ]);
   });
 
+  it('has no batch number column when no row has one', () => {
+    const table = expiryTable([{ ...lot, lotNumber: null }], { t });
+    expect(table.header).not.toContain('Batch number');
+    expect(table.rows[0]).toHaveLength(table.header.length);
+  });
+
   it('lists stock without a date with its columns empty to fill in', () => {
     const undated = {
       warehouseId: lot.warehouseId,
@@ -129,6 +135,10 @@ describe('expiryTable', () => {
       tracksLots: true,
     };
     expect(texts([undated])).toEqual([['Golden Morn', '', '', '3', 'box', 'Lager', '']]);
+    // Nothing to fill in for an item without batches.
+    expect(texts([{ ...undated, tracksLots: false }])).toEqual([
+      ['Golden Morn', '', '3', 'box', 'Lager', ''],
+    ]);
   });
 });
 
