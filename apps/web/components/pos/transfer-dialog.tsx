@@ -70,9 +70,19 @@ export function TransferDialog({ order }: { order: Order }) {
             label={`${line.productName} (${max})`}
             problem={null}
           >
+            {line.note && (
+              <p
+                id={`${id}-${line.id}-note`}
+                className="text-sm break-words text-muted-foreground italic"
+                data-testid="transfer-note"
+              >
+                {line.note}
+              </p>
+            )}
             <Input
               id={`${id}-${line.id}`}
               type="number"
+              aria-describedby={line.note ? `${id}-${line.id}-note` : undefined}
               inputMode="numeric"
               min={0}
               max={max}

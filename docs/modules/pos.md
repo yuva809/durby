@@ -478,6 +478,8 @@ Open point: ticket numbers are per order, so a merged ticket keeps its old numbe
 table at its location. The source gets a void ticket for them (negative lines, the same as a void); the new order gets
 a sale ticket of the same products at the price they were sold at, and its own number. Both are normal tickets, so
 the kitchen prints the sale at the new table (a transfer is not a move: the items are made again for the new table).
+Both lines carry the item's note (an allergy, a wish): the new ticket says what to cook, the void says which of two
+equal items went. The "Transfer items" dialog shows each item's note, so the right one is picked.
 Refused with `pos.void_exceeds`, `pos.line_billed`, `pos.discount_active`, `pos.table_occupied`,
 `pos.table_archived`, `pos.order_not_same_location`, `pos.order_closed` and `pos.line_not_found`. Audited as
 `pos.order.transferred` on the new order. The response carries both orders. The till's order page has an "Transfer

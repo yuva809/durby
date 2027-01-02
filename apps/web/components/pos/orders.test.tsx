@@ -1141,6 +1141,31 @@ describe('OrderPage (till)', () => {
     await waitFor(() => expect(mockState.router.push).toHaveBeenCalledWith(`/service/${id(5)}`));
   });
 
+  it('tells two of the same item apart by their notes when moving items', async () => {
+    signedInAs('waiter');
+    const twoSoups: Order = {
+      ...ORDER,
+      tickets: [
+        {
+          ...ORDER.tickets[0]!,
+          lines: [
+            line(1, id(21), SOUP, 1, 1),
+            { ...line(2, id(21), SOUP, 1, 1), note: 'No peanuts' },
+          ],
+        },
+      ],
+    };
+    api(withOrder(twoSoups));
+    render(<OrderPage tableId={TABLE.id} />, { wrapper: Brand });
+    await userEvent.click(await screen.findByTestId('transfer-order'));
+    const [plain, noted] = await screen.findAllByTestId('transfer-quantity');
+    const notes = screen.getAllByTestId('transfer-note');
+    expect(notes.map((n) => n.textContent)).toEqual(['No peanuts']);
+    // The note belongs to its own item's field, for screen readers too.
+    expect(plain!.getAttribute('aria-describedby')).toBeNull();
+    expect(noted!.getAttribute('aria-describedby')).toBe(notes[0]!.id);
+  });
+
   it('lets a waiter print the bill with prices, like the cashier', async () => {
     signedInAs('waiter');
     api(withOrder(ORDER, false));
