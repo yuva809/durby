@@ -16,9 +16,9 @@ import {
   SAFETY_RETRY_MS,
   vatAmounts,
 } from './checkout.service';
-import { FiscalHandlers } from './fiscal.handlers';
 import { FiscalSigner } from './fiscal-signer';
 import type { ReceiptSchema } from './fiskaly.types';
+import { TillSigner } from './till-signer';
 
 /**
  * Partial refund of a sale (ADR 0093): a new receipt (`kind = refund`) paying back gross per VAT rate with one
@@ -34,7 +34,7 @@ export class RefundService {
     private readonly audit: AuditService,
     private readonly numbering: NumberingService,
     private readonly signer: FiscalSigner,
-    private readonly handlers: FiscalHandlers,
+    private readonly tillSigner: TillSigner,
     private readonly outbox: OutboxService,
     private readonly checkout: CheckoutService,
   ) {}
@@ -62,7 +62,7 @@ export class RefundService {
       .sort((a, b) => Number(a.taxRate) - Number(b.taxRate));
     const total = amounts.reduce((s, a) => s.plus(a.gross), new Decimal(0));
     const refundId = randomUUID();
-    const pendingId = await this.db.$transaction(async (tx) => {
+    const booked = await this.db.$transaction(async (tx) => {
       // The same lock as a storno of this sale: refunds and the storno run one after the other.
       await lock(tx, sale.id);
       if ((await tx.posReceipt.count({ where: { cancelsReceiptId: sale.id } })) > 0)
@@ -128,16 +128,16 @@ export class RefundService {
           reason: body.reason,
         }),
       });
-      if (!fiscal) return null;
+      if (!fiscal) return this.checkout.booked(tx, refundId, null);
       await this.outbox.add(
         tx,
         { type: 'fiscal.transaction.retry', payload: { fiscalTransactionId: fiscal.id } },
         { availableAt: new Date(Date.now() + SAFETY_RETRY_MS) },
       );
-      return fiscal.id;
+      return this.checkout.booked(tx, refundId, fiscal.id);
     });
-    if (pendingId)
-      await this.db.$transaction((tx) => this.handlers.signAndMaybeRetry(tx, pendingId));
-    return this.checkout.read(this.db, refundId);
+    return this.tillSigner.finish(booked, sale.locationId, () =>
+      this.checkout.read(this.db, refundId),
+    );
   }
 }

@@ -66,6 +66,7 @@ describe('settings registry', () => {
       'pos.kitchenProcessing',
       'pos.barProcessing',
       'pos.payAtTable',
+      'pos.tseWaitSeconds',
       'pos.tableCleaning',
       'pos.menuShowPictures',
       'pos.discountReasons',

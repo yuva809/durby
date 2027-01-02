@@ -15,6 +15,8 @@ export interface RequestLease {
   completion: 'response' | 'transaction';
   /** Set by completeInTransaction: the body stored with the business change. */
   storedBody?: unknown;
+  /** The stored body may still be replaced by the request's own answer (ADR 0114). */
+  provisional?: boolean;
 }
 
 /**
@@ -34,14 +36,22 @@ export class IdempotencyService {
    * `idempotency.request_in_progress` when a retry took the key over meanwhile, which rolls the
    * caller's transaction back. Outside an @Idempotent({ completion: 'transaction' }) request
    * (jobs, scripts, tests) it does nothing.
+   *
+   * `provisional`: the request goes on after the commit (a receipt being signed at the TSE) and may answer more than
+   * `body`. A repeat then gets that final answer, or `body` if the request never got that far; never a second write.
    */
-  async completeInTransaction(tx: TenantTransactionClient, body: unknown): Promise<void> {
+  async completeInTransaction(
+    tx: TenantTransactionClient,
+    body: unknown,
+    options: { provisional?: boolean } = {},
+  ): Promise<void> {
     const current = this.current();
     if (!current || current.completion !== 'transaction') return;
     const json = asJson(body);
     const stored = await this.store.completeIn(tx, current.lease, current.successStatus, json);
     if (!stored) throw idempotencyErrors.requestInProgress();
     current.storedBody = json;
+    current.provisional = options.provisional ?? false;
   }
 
   /** @internal Used by the interceptor. */

@@ -455,6 +455,16 @@ export const SETTINGS = {
     scopes: ALL_SCOPES,
     dataBound: false,
   }),
+  // How long the till waits for the TSE's signature before the receipt prints "TSE ausgefallen" and is signed later
+  // (ADR 0114). fiskaly advises 3 to 5 seconds and that the operator can change it.
+  'pos.tseWaitSeconds': define({
+    label: 'platform.settings.posTseWaitSeconds.name',
+    description: 'platform.settings.posTseWaitSeconds.description',
+    schema: z.number().int().min(2).max(15),
+    default: 5,
+    scopes: ALL_SCOPES,
+    dataBound: false,
+  }),
   // A closed table shows "Needs cleaning" until someone taps Cleaned (docs/modules/pos.md → Table states).
   'pos.tableCleaning': define({
     label: 'platform.settings.posTableCleaning.name',

@@ -16,10 +16,12 @@ import {
 
 /**
  * An in-memory fiskaly for tests and local development (ADR 0090): the same lifecycle rules as SIGN DE (TSS states,
- * admin login, clients, transaction revisions) and deterministic signatures. `down` simulates an outage.
+ * admin login, clients, transaction revisions) and deterministic signatures. `down` simulates an outage;
+ * `slowMs` a slow TSE: it does what it was asked, but its answer to a transaction call takes that long.
  */
 export class FakeFiskaly implements FiskalyApi {
   down = false;
+  slowMs = 0;
   readonly calls: string[] = [];
   private readonly keys = new Map<string, string>();
   private readonly tss = new Map<
@@ -156,7 +158,46 @@ export class FakeFiskaly implements FiskalyApi {
     txId: string,
     revision: number,
     body: TxRequest,
+    signal?: AbortSignal,
   ): Promise<Transaction> {
+    const answer = this.transact(as, tssId, txId, revision, body);
+    await this.late(signal);
+    return answer;
+  }
+
+  async getTransaction(
+    as: FiskalyCredentials,
+    tssId: string,
+    txId: string,
+    signal?: AbortSignal,
+  ): Promise<Transaction> {
+    this.guard('tx:get', as);
+    const found = this.txs.get(`${tssId}/${txId}`);
+    await this.late(signal);
+    if (!found) throw new FiskalyError('fiskaly answered 404', 404, 'E_TX_NOT_FOUND', false);
+    return found;
+  }
+
+  private late(signal?: AbortSignal): Promise<void> {
+    if (this.slowMs === 0) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, this.slowMs);
+      const giveUp = () => {
+        clearTimeout(timer);
+        reject(new FiskalyError('fiskaly unreachable: TimeoutError', 0, null, true));
+      };
+      if (signal?.aborted) giveUp();
+      else signal?.addEventListener('abort', giveUp, { once: true });
+    });
+  }
+
+  private transact(
+    as: FiskalyCredentials,
+    tssId: string,
+    txId: string,
+    revision: number,
+    body: TxRequest,
+  ): Transaction {
     this.guard(`tx:${body.state}`, as);
     const tss = this.find(tssId);
     if (tss.state !== 'INITIALIZED')

@@ -91,7 +91,7 @@ export class FiscalController {
 
   /** Pays a guest check: a receipt with its payments, signed by the location's TSE (ADR 0090). */
   @RequirePermission('pos.bills.print')
-  @Idempotent()
+  @Idempotent({ completion: 'transaction' })
   @Post('checkout')
   checkout(@Body(new ZodBody(checkoutRequestSchema)) body: CheckoutRequest): Promise<Receipt> {
     return this.checkouts.checkout(body);
@@ -114,7 +114,7 @@ export class FiscalController {
 
   /** Storno of a whole receipt (ADR 0091). */
   @RequirePermission('pos.bills.cancel')
-  @Idempotent()
+  @Idempotent({ completion: 'transaction' })
   @Post('receipts/:id/cancel')
   cancel(
     @Param('id', receiptId()) id: string,
@@ -125,7 +125,7 @@ export class FiscalController {
 
   /** Partial refund of a sale (ADR 0093). */
   @RequirePermission('pos.bills.cancel')
-  @Idempotent()
+  @Idempotent({ completion: 'transaction' })
   @Post('receipts/:id/refund')
   refund(
     @Param('id', receiptId()) id: string,
@@ -145,7 +145,7 @@ export class FiscalController {
 
   /** Sell a multi-purpose voucher (ADR 0095): its receipt carries the code. */
   @RequirePermission('pos.bills.print')
-  @Idempotent()
+  @Idempotent({ completion: 'transaction' })
   @Post('vouchers')
   sellVoucher(
     @Body(new ZodBody(sellVoucherRequestSchema)) body: SellVoucherRequest,
@@ -175,7 +175,7 @@ export class FiscalController {
 
   /** Cash put into or taken out of the till (ADR 0091). */
   @RequirePermission('pos.bills.print')
-  @Idempotent()
+  @Idempotent({ completion: 'transaction' })
   @Post('cash-movements')
   moveCash(
     @Body(new ZodBody(cashMovementRequestSchema)) body: CashMovementRequest,

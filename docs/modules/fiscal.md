@@ -30,8 +30,27 @@ German fiscal signing with the fiskaly SIGN DE cloud TSE ([ADR 0090](../adr/0090
 - A paid check carries `receiptId` (its sale receipt without a storno; null again after a storno) in the order's
   bills, `GET /pos/checks` and `GET /pos/checks/:id`. Service and Checkout then show it as **Paid**, open the TSE
   receipt instead of the pay form, and a reprint prints the TSE receipt, not the interim bill.
-- Not signed yet (fiskaly unreachable): `tseFailed: true`, printed as "TSE ausgefallen"; `fiscal.transaction.retry`
-  signs it later. A final refusal marks the transaction failed for a person to look at.
+- Not signed yet (fiskaly unreachable or too slow): `tseFailed: true`, printed as "TSE ausgefallen";
+  `fiscal.transaction.retry` signs it later. A final refusal marks the transaction failed for a person to look at.
+
+## Slow TSE ([ADR 0114](../adr/0114-slow-tse.md))
+
+Checkout, storno, partial refund, voucher sale and its storno, and cash in/out all work the same way:
+
+1. The booking commits with its pending TSE transaction, a safety retry, and its (unsigned) answer under the
+   request's Idempotency-Key. Repeating the request replays that answer and never books again.
+2. The till then asks fiskaly, with no database transaction open, for at most `pos.tseWaitSeconds` in all.
+3. Signed in time: the answer carries the TSE fields. Otherwise it is a normal 201 with `tseFailed: true`, and the
+   background signs it. Nothing after step 1 can turn the answer into an error.
+
+- Setting `pos.tseWaitSeconds` (default 5, 2 to 15; all locations or per location): Settings → Fiscal → When the TSE is
+  slow. fiskaly advises 3 to 5 seconds.
+- A background try waits up to 30 s, "Retry now" up to 20 s.
+- fiskaly refuses a transaction it knows already (an earlier answer was lost): Durby reads it back and stores that
+  signature. This also repairs, with "Retry now", receipts an earlier release marked as refused for that reason.
+- Code: `till-signer.ts` (the till), `fiscal.handlers.ts` (the background), `fiscal-signer.ts` (both).
+- VERIFY against the fiskaly test environment: what a repeated start (revision 1) of a finished transaction answers, and
+  reading a transaction back (`GET /tss/:id/tx/:id`). So far only the fake was used.
 
 ## Storno, cash in/out, training, outages (step 2)
 

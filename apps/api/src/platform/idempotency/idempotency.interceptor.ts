@@ -99,7 +99,9 @@ export class IdempotencyInterceptor implements NestInterceptor {
   private async finishSuccess(current: RequestLease, route: string, value: unknown): Promise<void> {
     const body = asJson(value);
     if (current.storedBody !== undefined) {
-      if (canonicalJson(current.storedBody) !== canonicalJson(body)) {
+      if (canonicalJson(current.storedBody) === canonicalJson(body)) return;
+      if (current.provisional) await this.replaceProvisional(current, route, body);
+      else {
         this.logger.error(
           { event: 'idempotency.completion_mismatch', route },
           'idempotency.completion_mismatch',
@@ -114,6 +116,17 @@ export class IdempotencyInterceptor implements NestInterceptor {
       );
     }
     await this.save(current, route, current.successStatus, body);
+  }
+
+  /** The change is committed and answered: a failure here only leaves the provisional result for a repeat. */
+  private async replaceProvisional(current: RequestLease, route: string, body: unknown) {
+    const replaced = await this.store.replaceBody(current.lease, body).catch(() => false);
+    if (!replaced) {
+      this.logger.warn(
+        { event: 'idempotency.provisional_kept', route },
+        'idempotency.provisional_kept',
+      );
+    }
   }
 
   private async finishError(current: RequestLease, route: string, error: unknown): Promise<void> {

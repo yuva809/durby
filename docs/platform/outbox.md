@@ -111,6 +111,8 @@ export class StockProjection {
 
 - `handler` is a stable `module.camelCaseName`; renaming it re-delivers retained events to the "new" handler.
 - `versions` (optional) lists the payload versions it reads; default and required: the type's current one.
+- `timeoutMs` (optional): the handler's transaction limit, for one that waits for an outside service (ADR 0114); default
+  `PRISMA_TX_TIMEOUT_MS`. It holds a worker slot and a connection that long.
 - The worker discovers handlers at boot; unknown types or versions and duplicate names fail the boot.
 - Each job runs in `TenantContext.run({ tenantId: event.tenantId, userId: SYSTEM })` and one tenant-client
   transaction, all work awaited inside it: insert `processed_events (handler, event_id)` `ON CONFLICT DO NOTHING`;

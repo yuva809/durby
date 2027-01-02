@@ -73,6 +73,10 @@ takeover happened meanwhile, `completeInTransaction` throws `idempotency.request
 rolls back (ADR 0014 §6). Without the call, the interceptor logs `idempotency.completion_missing` and stores the
 result itself. Outside such a request (jobs, scripts, tests) `completeInTransaction` does nothing.
 
+A request that goes on after its commit (a receipt being signed at the TSE, ADR 0114) passes `{ provisional: true }`: the
+interceptor then replaces the stored body by the final answer. If the request fails or dies in between, a repeat gets the
+provisional body; never a second write.
+
 ## Model
 
 `idempotency_keys` (tenant table, ADR 0005 block):

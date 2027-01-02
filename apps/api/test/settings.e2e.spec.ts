@@ -160,6 +160,7 @@ describe('/api/v1/settings', () => {
           ['pos.kitchenProcessing', true],
           ['pos.barProcessing', true],
           ['pos.payAtTable', true],
+          ['pos.tseWaitSeconds', 5],
           ['pos.tableCleaning', true],
           ['pos.menuShowPictures', true],
           ['pos.discountReasons', { reasons: [] }],

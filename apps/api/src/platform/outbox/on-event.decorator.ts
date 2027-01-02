@@ -10,6 +10,11 @@ export interface OnEventOptions {
   handler: string;
   /** Payload versions it reads; must include the type's current version. Default: current only. */
   versions?: readonly number[];
+  /**
+   * The handler's transaction limit in ms, for one that waits for an outside service (ADR 0114); default
+   * PRISMA_TX_TIMEOUT_MS. It holds a worker slot and a connection that long, so keep it as short as the service allows.
+   */
+  timeoutMs?: number;
 }
 
 export interface OnEventMetadata extends OnEventOptions {

@@ -26,6 +26,7 @@ export interface RegisteredHandler {
   name: string;
   type: EventType;
   versions: readonly number[];
+  timeoutMs?: number;
   fn: HandlerFn;
 }
 
@@ -104,6 +105,7 @@ export class OutboxHandlerRegistry implements OnModuleInit {
         name: meta.handler,
         type: meta.type,
         versions: meta.versions ?? [EVENTS[meta.type].current],
+        ...(meta.timeoutMs !== undefined && { timeoutMs: meta.timeoutMs }),
         fn,
       };
       this.byName.set(handler.name, handler);

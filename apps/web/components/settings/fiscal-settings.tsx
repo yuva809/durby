@@ -19,6 +19,7 @@ import { Card } from '../ui/card';
 import { Loaded, NoAccess } from '../users/common';
 import { ElsterData } from './fiscal-elster';
 import { FiscalExports } from './fiscal-export';
+import { TseWait } from './tse-wait';
 
 /**
  * Settings → Fiscal (docs/modules/fiscal.md, ADR 0090): each location's TSE at fiskaly. Owners switch a location on;
@@ -113,6 +114,7 @@ export function FiscalSettingsPage() {
                       </Card>
                     );
                   })}
+                <TseWait locations={locs.filter((l) => !l.archivedAt)} />
                 <ElsterData units={list} software={brand.productName} />
               </div>
             )}

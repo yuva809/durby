@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { TenantTransactionClient } from '../../platform/tenancy';
+import type { TenantDb, TenantTransactionClient } from '../../platform/tenancy';
 import { fiscalErrors, FiscalSetupService } from './fiscal-setup.service';
 import { FISKALY } from './fiscal.tokens';
 import {
   type FiskalyApi,
+  type FiskalyCredentials,
   FiskalyError,
   type OrderSchema,
   type ReceiptSchema,
   type Transaction,
+  type TxRequest,
 } from './fiskaly.types';
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -97,35 +99,29 @@ export class FiscalSigner {
     return row;
   }
 
-  /** Signs a pending row at fiskaly and stores the answer. */
-  async sign(tx: TenantTransactionClient, fiscalTransactionId: string): Promise<SignOutcome> {
-    const row = await tx.fiscalTransaction.findUniqueOrThrow({
+  /**
+   * Signs a pending row at fiskaly and stores the answer. Nothing is written, so no row is locked, while fiskaly is
+   * asked: `db` may be the tenant client (each step commits by itself, no transaction stays open, ADR 0114) or an
+   * outbox handler's transaction. Giving up through `signal` leaves the row pending. Two signing at once are safe:
+   * fiskaly answers both the same and only the first answer is stored.
+   */
+  async sign(
+    db: TenantDb,
+    fiscalTransactionId: string,
+    signal?: AbortSignal,
+  ): Promise<SignOutcome> {
+    const row = await db.fiscalTransaction.findUniqueOrThrow({
       where: { id: fiscalTransactionId },
       include: { unit: true },
     });
     if (row.state === 'signed') return 'signed';
     if (row.state === 'failed') return 'failed';
-    const ready = this.fiskaly ? await this.setup.readyUnit(tx, row.unit.locationId) : null;
+    const ready = this.fiskaly ? await this.setup.readyUnit(db, row.unit.locationId) : null;
     if (!this.fiskaly || !ready) return 'no_unit';
-    const clientId = row.unit.clientId;
+    const progress = { revision: row.revision };
+    let done: Transaction;
     try {
-      if (row.revision < 1) {
-        await this.fiskaly.putTransaction(ready.as, row.unit.tssId, row.txId, 1, {
-          state: 'ACTIVE',
-          client_id: clientId,
-        });
-        await tx.fiscalTransaction.update({ where: { id: row.id }, data: { revision: 1 } });
-      }
-      const done = await this.fiskaly.putTransaction(ready.as, row.unit.tssId, row.txId, 2, {
-        state: 'FINISHED',
-        client_id: clientId,
-        schema: { standard_v1: row.payload as unknown as ReceiptSchema | OrderSchema },
-      });
-      await tx.fiscalTransaction.update({
-        where: { id: row.id },
-        data: signedFields(done, row.unit),
-      });
-      return 'signed';
+      done = await this.finishAtTse(this.fiskaly, ready.as, row, progress, signal);
     } catch (error) {
       const fiskalyError = error instanceof FiskalyError ? error : null;
       const retryable = !fiskalyError || fiskalyError.retryable;
@@ -133,16 +129,70 @@ export class FiscalSigner {
         { fiscalTransactionId: row.id, status: fiskalyError?.status, code: fiskalyError?.code },
         'fiscal signing did not finish',
       );
-      await tx.fiscalTransaction.update({
-        where: { id: row.id },
-        data: {
-          attempts: { increment: 1 },
-          lastError: (fiskalyError?.message ?? 'Unexpected error').slice(0, 300),
-          ...(retryable ? {} : { state: 'failed' }),
-        },
+      return this.store(db, row.id, retryable ? 'pending' : 'failed', {
+        revision: progress.revision,
+        attempts: { increment: 1 },
+        lastError: (fiskalyError?.message ?? 'Unexpected error').slice(0, 300),
+        ...(retryable ? {} : { state: 'failed' as const }),
       });
-      return retryable ? 'pending' : 'failed';
     }
+    return this.store(db, row.id, 'signed', signedFields(done, row.unit));
+  }
+
+  /** Starts (unless it was) and finishes the transaction; `progress` keeps the revision fiskaly confirmed. */
+  private async finishAtTse(
+    fiskaly: FiskalyApi,
+    as: FiskalyCredentials,
+    row: { txId: string; payload: unknown; unit: { tssId: string; clientId: string } },
+    progress: { revision: number },
+    signal?: AbortSignal,
+  ): Promise<Transaction> {
+    const { tssId, clientId } = row.unit;
+    const put = (revision: number, body: TxRequest) =>
+      fiskaly.putTransaction(as, tssId, row.txId, revision, body, signal);
+    try {
+      if (progress.revision < 1) {
+        await put(1, { state: 'ACTIVE', client_id: clientId });
+        progress.revision = 1;
+      }
+      return await put(2, {
+        state: 'FINISHED',
+        client_id: clientId,
+        schema: { standard_v1: row.payload as ReceiptSchema | OrderSchema },
+      });
+    } catch (error) {
+      if (!(error instanceof FiskalyError) || error.retryable) throw error;
+      // Refused: perhaps because an earlier try got through and only its answer was lost. Then the TSE has signed
+      // it already, and that signature is the one to keep.
+      const known = await fiskaly
+        .getTransaction(as, tssId, row.txId, signal)
+        .catch((e: unknown) => {
+          // Can't tell right now: not a final refusal, ask again later.
+          if (e instanceof FiskalyError && e.retryable) throw e;
+          return null;
+        });
+      if (known?.state === 'FINISHED' && known.signature) return known;
+      throw error;
+    }
+  }
+
+  /** Writes an outcome unless another try finished the row meanwhile (a signed row is frozen); then that one counts. */
+  private async store(
+    db: TenantDb,
+    id: string,
+    outcome: 'signed' | 'pending' | 'failed',
+    data: Parameters<TenantDb['fiscalTransaction']['updateMany']>[0]['data'],
+  ): Promise<SignOutcome> {
+    const { count } = await db.fiscalTransaction.updateMany({
+      where: { id, state: 'pending' },
+      data,
+    });
+    if (count > 0) return outcome;
+    const now = await db.fiscalTransaction.findUniqueOrThrow({
+      where: { id },
+      select: { state: true },
+    });
+    return now.state;
   }
 }
 
