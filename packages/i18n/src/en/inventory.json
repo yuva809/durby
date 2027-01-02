@@ -635,5 +635,7 @@
   "inventory.invoice.dateUnclear": "A date is printed but could not be read. Please check the invoice.",
   "inventory.invoice.splitLots": "The invoice prints {count} dates for this line, not how much has which. Enter the quantity of each later date; left empty, all of it gets the earliest.",
   "inventory.invoice.firstLot": "Earliest date: {quantity}",
-  "inventory.invoice.rowProblems.lots": "The batches are more than the line’s quantity."
+  "inventory.invoice.rowProblems.lots": "The batches are more than the line’s quantity.",
+  "inventory.expiry.exportFile": "best-before",
+  "inventory.expiry.limited": "Only the first {count} are listed and exported, earliest date first. Choose fewer days to see all of them."
 }

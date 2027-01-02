@@ -2,7 +2,7 @@
 
 import type { ProductCategory } from '@durby/shared';
 import Link from 'next/link';
-import { ArrowLeft, Boxes, ChevronDown, Download, LayoutGrid, Package, Search } from 'lucide-react';
+import { ArrowLeft, Boxes, LayoutGrid, Package, Search } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
@@ -22,29 +22,22 @@ import {
   type StockState,
   sumDecimals,
 } from '../../lib/inventory/overview';
-import { downloadCsv, saveBlob } from '../../lib/csv';
-import { csvRows, inventoryTable, pdfBlob, xlsxBlob } from '../../lib/inventory/export';
+import { inventoryTable } from '../../lib/inventory/export';
 import { useResource } from '../../lib/use-resource';
 import { cn } from '../../lib/utils';
 import { useMoney } from '../pos/money';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
-import { Notice } from '../../app/auth-layout';
 import { Loaded } from '../users/common';
 import { type InventoryData, warehouseLabel } from './inventory-page';
 import { ItemDialog } from './items-tab';
 import { useSeesPrices } from './use-sees-prices';
 import { LocationFilter, stockQueryOf } from './location-filter';
 import { ExpiryDate } from './expiry-date';
+import { ExportMenu } from './export-menu';
 import { BranchShop } from '../requests/branch-shop';
 
 const selectionKey = (s: CategorySelection) =>
@@ -72,10 +65,8 @@ export function CategoryOverview({
   const prices = useSeesPrices();
   const id = useId();
   const money = useMoney();
-  const { store, session } = useAuth();
+  const { store } = useAuth();
   const categories = data.categories ?? [];
-  const [exporting, setExporting] = useState(false);
-  const [exportFailed, setExportFailed] = useState(false);
   const active = data.warehouses.filter((w) => w.archivedAt === null && !w.isTransit);
   const [filter, setFilter] = useState('');
   const [stockState, setStockState] = useState<StockState>('all');
@@ -108,8 +99,6 @@ export function CategoryOverview({
     ? rows.filter((r) => inSelection(r, open, categories) && matching(r))
     : rows.filter(matching);
 
-  type Format = 'xlsx' | 'csv' | 'pdf';
-
   /** The filters in use, for the PDF's heading. */
   function filterLines(): string[] {
     const line = (name: string, value: string) =>
@@ -139,47 +128,6 @@ export function CategoryOverview({
     ];
   }
 
-  async function exportAs(format: Format) {
-    const table = inventoryTable(listed, { t, prices, categories });
-    const now = new Date();
-    const name = `${t('inventory.overview.exportFile')}-${now.toISOString().slice(0, 10)}`;
-    if (format === 'csv') {
-      downloadCsv(name, table.header, csvRows(table));
-      return;
-    }
-    setExporting(true);
-    setExportFailed(false);
-    try {
-      const totalLabel = t('inventory.overview.exportTotal');
-      const blob =
-        format === 'xlsx'
-          ? await xlsxBlob(table, { sheet: t('inventory.overview.exportSheet'), totalLabel })
-          : await pdfBlob(table, {
-              title: t('inventory.nav.title'),
-              lines: [
-                session?.organizations.find((o) => o.id === session.activeOrganizationId)?.name ??
-                  '',
-                t('inventory.overview.exportPrinted', {
-                  date: new Intl.DateTimeFormat(undefined, {
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  }).format(now),
-                }),
-                ...filterLines(),
-              ].filter((l) => l !== ''),
-              totalLabel,
-              page: (page, pages) =>
-                t('inventory.overview.exportPage', { page: String(page), pages: String(pages) }),
-              money,
-            });
-      saveBlob(`${name}.${format}`, blob);
-    } catch {
-      setExportFailed(true);
-    } finally {
-      setExporting(false);
-    }
-  }
-
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -190,41 +138,18 @@ export function CategoryOverview({
           </p>
         </div>
         <div className="flex flex-wrap gap-2" data-testid="overview-actions">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                disabled={stock.status !== 'ready' || listed.length === 0 || exporting}
-                data-testid="overview-export"
-              >
-                <Download aria-hidden />
-                {t('inventory.overview.export')}
-                <ChevronDown aria-hidden />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {(
-                [
-                  ['xlsx', 'inventory.overview.exportExcel'],
-                  ['csv', 'inventory.overview.exportCsv'],
-                  ['pdf', 'inventory.overview.exportPdf'],
-                ] as const
-              ).map(([format, label]) => (
-                <DropdownMenuItem
-                  key={format}
-                  className="min-h-11"
-                  data-testid={`overview-export-${format}`}
-                  onSelect={() => void exportAs(format)}
-                >
-                  {t(label)}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ExportMenu
+            table={() => inventoryTable(listed, { t, prices, categories })}
+            fileName={t('inventory.overview.exportFile')}
+            sheet={t('inventory.overview.exportSheet')}
+            title={t('inventory.nav.title')}
+            filters={filterLines}
+            disabled={stock.status !== 'ready' || listed.length === 0}
+            testId="overview-export"
+          />
           {actions}
         </div>
       </div>
-      <Notice text={exportFailed ? t('inventory.overview.exportFailed') : null} tone="error" />
       {active.length === 0 ? (
         <p className="text-muted-foreground">{t('inventory.page.noWarehouses')}</p>
       ) : (

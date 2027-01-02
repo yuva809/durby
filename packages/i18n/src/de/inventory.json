@@ -635,5 +635,7 @@
   "inventory.invoice.dateUnclear": "Ein Datum ist gedruckt, aber nicht lesbar. Bitte auf der Rechnung prüfen.",
   "inventory.invoice.splitLots": "Die Rechnung druckt {count} Daten für diese Zeile, aber nicht, wie viel welches hat. Geben Sie die Menge zu jedem späteren Datum ein; leer gelassen, gilt das früheste für alles.",
   "inventory.invoice.firstLot": "Frühestes Datum: {quantity}",
-  "inventory.invoice.rowProblems.lots": "Die Chargen sind mehr als die Menge der Zeile."
+  "inventory.invoice.rowProblems.lots": "Die Chargen sind mehr als die Menge der Zeile.",
+  "inventory.expiry.exportFile": "mhd",
+  "inventory.expiry.limited": "Nur die ersten {count} werden angezeigt und exportiert, frühestes Datum zuerst. Wählen Sie weniger Tage, um alle zu sehen."
 }

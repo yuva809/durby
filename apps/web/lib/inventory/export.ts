@@ -1,11 +1,13 @@
 import type { Translator } from '@durby/i18n';
-import type { ProductCategory } from '@durby/shared';
+import type { ProductCategory, StockLot, UndatedStock } from '@durby/shared';
+import { isExpired } from './expiry';
 import { shortQuantity } from './format';
 import { categoryPath, type ItemRow, sumDecimals } from './overview';
 
 /**
- * The inventory page's Export (docs/modules/inventory.md → Categories and the operations inventory page): what is
- * listed, as Excel, CSV or PDF, made in the browser. One table feeds all three; the writers are loaded on first use.
+ * Export of the inventory page and of the best-before page (docs/modules/inventory.md → Categories and the operations
+ * inventory page, Best-before dates): what is listed, as Excel, CSV or PDF, made in the browser. One table feeds all
+ * three; the writers are loaded on first use.
  */
 
 export interface ExportCell {
@@ -16,7 +18,18 @@ export interface ExportCell {
   decimals?: 2 | 3;
   /** An amount in the organization's currency (PDF formats it). */
   money?: boolean;
+  /** A calendar day, "2027-03-31": a date to Excel, in the viewer's format in the PDF, as it is in CSV. */
+  date?: string;
 }
+
+const text = (value: string): ExportCell => ({ text: value });
+const day = (value: string | null): ExportCell =>
+  value === null ? text('') : { text: value, date: value };
+const amount = (quantity: string): ExportCell => ({
+  text: shortQuantity(quantity),
+  number: quantity,
+  decimals: 3,
+});
 
 export interface ExportTable {
   header: string[];
@@ -33,7 +46,6 @@ export function inventoryTable(
     categories,
   }: { t: Translator; prices: boolean; categories: readonly ProductCategory[] },
 ): ExportTable {
-  const text = (value: string): ExportCell => ({ text: value });
   return {
     header: [
       t('inventory.fields.item'),
@@ -43,13 +55,14 @@ export function inventoryTable(
       t('inventory.fields.quantity'),
       ...(prices ? [t('inventory.fields.value')] : []),
       t('inventory.overview.lowStock'),
+      t('inventory.fields.expiresOn'),
     ],
     rows: listed.map((r) => [
       text(r.item.name),
       text(r.item.sku ?? ''),
       text(categoryPath(categories, r.item.categoryId)),
       text(t(`inventory.units.${r.item.unit}`)),
-      { text: shortQuantity(r.quantity), number: r.quantity, decimals: 3 },
+      amount(r.quantity),
       ...(prices
         ? [
             r.value === null
@@ -58,6 +71,8 @@ export function inventoryTable(
           ]
         : []),
       text(r.low ? t('inventory.overview.yes') : ''),
+      // The earliest of all the item's stock listed.
+      day(r.expiresOn),
     ]),
     total: prices
       ? sumDecimals(
@@ -67,6 +82,63 @@ export function inventoryTable(
       : null,
   };
 }
+
+/**
+ * The best-before page's list (ADR 0110): a row per batch. The note says what the page shows next to a date: expired,
+ * or that an item without batches has one date for all of it. Stock without a date has the same columns, its number and
+ * date empty to fill in by hand on paper.
+ */
+export function expiryTable(
+  listed: readonly (StockLot | UndatedStock)[],
+  { t }: { t: Translator },
+): ExportTable {
+  return {
+    header: [
+      t('inventory.fields.item'),
+      t('inventory.expiry.lotNumber'),
+      t('inventory.fields.expiresOn'),
+      t('inventory.fields.quantity'),
+      t('inventory.fields.unit'),
+      t('inventory.fields.warehouse'),
+      t('inventory.fields.note'),
+    ],
+    rows: listed.map((r) => {
+      const expiresOn = 'expiresOn' in r ? r.expiresOn : null;
+      const notes = [
+        ...(expiresOn !== null && isExpired(expiresOn) ? [t('inventory.lots.expired')] : []),
+        ...(expiresOn !== null && !r.tracksLots ? [t('inventory.expiry.earliestOnly')] : []),
+      ];
+      return [
+        text(r.itemName),
+        text(('lotNumber' in r ? r.lotNumber : null) ?? ''),
+        day(expiresOn),
+        amount(r.quantity),
+        text(t(`inventory.units.${r.unit}`)),
+        text(r.warehouseName),
+        text(notes.join(', ')),
+      ];
+    }),
+    total: null,
+  };
+}
+
+/** The viewer's own date order as an Excel format, e.g. "dd.mm.yyyy". */
+export function excelDateFormat(locale?: string): string {
+  const code: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {
+    day: 'dd',
+    month: 'mm',
+    year: 'yyyy',
+  };
+  return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric' })
+    .formatToParts(new Date())
+    .map((p) => code[p.type] ?? p.value)
+    .join('');
+}
+
+const shownDate = (value: string) =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(
+    new Date(`${value}T00:00:00Z`),
+  );
 
 export const csvRows = (table: ExportTable): string[][] =>
   table.rows.map((row) => row.map((cell) => cell.text));
@@ -79,16 +151,19 @@ export async function xlsxBlob(
   { sheet, totalLabel }: { sheet: string; totalLabel: string },
 ): Promise<Blob> {
   const { default: writeXlsxFile } = await import('write-excel-file/browser');
+  const dates = excelDateFormat();
   const head = table.header.map((value) => ({ value, fontWeight: 'bold' as const }));
   const body = table.rows.map((row) =>
     row.map((cell) =>
-      cell.number === undefined
-        ? { value: cell.text, type: String }
-        : {
-            value: Number(cell.number),
-            type: Number,
-            format: cell.decimals === 2 ? '#,##0.00' : '#,##0.###',
-          },
+      cell.date !== undefined
+        ? { value: new Date(`${cell.date}T00:00:00Z`), type: Date, format: dates }
+        : cell.number === undefined
+          ? { value: cell.text, type: String }
+          : {
+              value: Number(cell.number),
+              type: Number,
+              format: cell.decimals === 2 ? '#,##0.00' : '#,##0.###',
+            },
     ),
   );
   const at = valueColumn(table);
@@ -150,7 +225,9 @@ export async function pdfBlob(table: ExportTable, heading: PdfHeading): Promise<
     startY: margin + 24 + heading.lines.length * 12,
     margin: { left: margin, right: margin, bottom: margin + 12 },
     head: [table.header.map((content, i) => ({ content, styles: right[i] ?? {} }))],
-    body: table.rows.map((row) => row.map((c) => (c.money ? heading.money(c.text) : c.text))),
+    body: table.rows.map((row) =>
+      row.map((c) => (c.money ? heading.money(c.text) : c.date ? shownDate(c.date) : c.text)),
+    ),
     ...(table.total !== null && at >= 0
       ? {
           foot: [
