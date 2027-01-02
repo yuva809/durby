@@ -6,9 +6,11 @@ import { useState } from 'react';
 import { Notice } from '../../app/auth-layout';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
+import { brandLogo } from '../../lib/brand-logo';
 import { downloadCsv, saveBlob } from '../../lib/csv';
 import { csvRows, type ExportTable, pdfBlob, xlsxBlob } from '../../lib/inventory/export';
 import { useMoney } from '../pos/money';
+import { useBrand } from '../theme-provider';
 import { Button } from '../ui/button';
 import {
   DropdownMenu,
@@ -49,6 +51,7 @@ export function ExportMenu({
   const t = useT();
   const money = useMoney();
   const { session } = useAuth();
+  const { logoUrl } = useBrand();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -85,6 +88,7 @@ export function ExportMenu({
               page: (page, pages) =>
                 t('inventory.overview.exportPage', { page: String(page), pages: String(pages) }),
               money,
+              logo: logoUrl ? await brandLogo(logoUrl) : null,
             });
       saveBlob(`${name}.${format}`, blob);
     } catch {

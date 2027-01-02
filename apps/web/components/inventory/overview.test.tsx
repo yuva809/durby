@@ -260,6 +260,43 @@ describe('AsiaMight inventory overview (ADR 0048)', () => {
     restore();
   });
 
+  it('puts the brand’s logo on the PDF, and makes the PDF also without it', async () => {
+    signedIn();
+    api();
+    const { files, restore } = downloads();
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(url: string) {
+          asked.push(url);
+        }
+        decode() {
+          return Promise.reject(new Error('unreadable'));
+        }
+      },
+    );
+    render(<InventoryPage />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <BrandProvider
+          brand={{
+            productName: 'AsiaMight',
+            logoUrl: '/brand/asiamight/logo.webp',
+            navLayout: 'operations',
+          }}
+        >
+          {children}
+        </BrandProvider>
+      ),
+    });
+    await screen.findAllByTestId('category-tile');
+    await exportAs('pdf');
+    await waitFor(() => expect(files).toHaveLength(1));
+    expect(asked).toContain('/brand/asiamight/logo.webp');
+    vi.unstubAllGlobals();
+    restore();
+  });
+
   it('says so when a file cannot be made', async () => {
     signedIn();
     api();
