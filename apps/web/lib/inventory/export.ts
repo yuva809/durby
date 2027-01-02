@@ -1,6 +1,8 @@
 import type { Translator } from '@durby/i18n';
 import type { ProductCategory, StockLot, UndatedStock } from '@durby/shared';
 import { isExpired } from './expiry';
+import type { PdfLogo } from '../brand-logo';
+import { logoSize } from '../pos/bill-logo';
 import { shortQuantity } from './format';
 import { categoryPath, type ItemRow, sumDecimals } from './overview';
 
@@ -86,16 +88,18 @@ export function inventoryTable(
 /**
  * The best-before page's list (ADR 0110): a row per batch. The note says what the page shows next to a date: expired,
  * or that an item without batches has one date for all of it. Stock without a date has the same columns, its number and
- * date empty to fill in by hand on paper.
+ * date empty to fill in by hand on paper. Without any batch number there is no column for it, except to fill in for items
+ * that track batches.
  */
 export function expiryTable(
   listed: readonly (StockLot | UndatedStock)[],
   { t }: { t: Translator },
 ): ExportTable {
+  const numbers = listed.some((r) => ('lotNumber' in r ? Boolean(r.lotNumber) : r.tracksLots));
   return {
     header: [
       t('inventory.fields.item'),
-      t('inventory.expiry.lotNumber'),
+      ...(numbers ? [t('inventory.expiry.lotNumber')] : []),
       t('inventory.fields.expiresOn'),
       t('inventory.fields.quantity'),
       t('inventory.fields.unit'),
@@ -110,7 +114,7 @@ export function expiryTable(
       ];
       return [
         text(r.itemName),
-        text(('lotNumber' in r ? r.lotNumber : null) ?? ''),
+        ...(numbers ? [text(('lotNumber' in r ? r.lotNumber : null) ?? '')] : []),
         day(expiresOn),
         amount(r.quantity),
         text(t(`inventory.units.${r.unit}`)),
@@ -201,9 +205,16 @@ export interface PdfHeading {
   totalLabel: string;
   page: (page: number, pages: number) => string;
   money: (amount: string) => string;
+  /** The brand's logo, top right on every page: large on the first, small on the others. */
+  logo?: PdfLogo | null;
 }
 
-/** A4 landscape: title and lines, the table (header on every page), the total, "Page x of y". */
+const LOGO_FIRST = { width: 200, height: 84 };
+const LOGO_NEXT = { width: 120, height: 36 };
+const LOGO_TOP = 20;
+const LOGO_GAP = 10;
+
+/** A4 landscape: title and lines, the logo, the table (header on every page), the total, "Page x of y". */
 export async function pdfBlob(table: ExportTable, heading: PdfHeading): Promise<Blob> {
   const [{ jsPDF }, { autoTable }] = await Promise.all([
     import('jspdf'),
@@ -211,6 +222,7 @@ export async function pdfBlob(table: ExportTable, heading: PdfHeading): Promise<
   ]);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   const margin = 36;
+  const { logo } = heading;
   doc.setFontSize(16);
   doc.text(heading.title, margin, margin + 6);
   doc.setFontSize(9);
@@ -222,8 +234,17 @@ export async function pdfBlob(table: ExportTable, heading: PdfHeading): Promise<
     ),
   );
   autoTable(doc, {
-    startY: margin + 24 + heading.lines.length * 12,
-    margin: { left: margin, right: margin, bottom: margin + 12 },
+    startY: Math.max(
+      margin + 24 + heading.lines.length * 12,
+      logo ? LOGO_TOP + logoSize(logo.width, logo.height, LOGO_FIRST).height + LOGO_GAP : 0,
+    ),
+    margin: {
+      // Of the pages after the first.
+      top: logo ? LOGO_TOP + LOGO_NEXT.height + LOGO_GAP : margin,
+      left: margin,
+      right: margin,
+      bottom: margin + 12,
+    },
     head: [table.header.map((content, i) => ({ content, styles: right[i] ?? {} }))],
     body: table.rows.map((row) =>
       row.map((c) => (c.money ? heading.money(c.text) : c.date ? shownDate(c.date) : c.text)),
@@ -252,6 +273,12 @@ export async function pdfBlob(table: ExportTable, heading: PdfHeading): Promise<
     doc.setPage(page);
     doc.setFontSize(8);
     const { width, height } = doc.internal.pageSize;
+    if (logo) {
+      const size = logoSize(logo.width, logo.height, page === 1 ? LOGO_FIRST : LOGO_NEXT);
+      // The alias keeps one copy in the file, whatever the number of pages.
+      const x = width - margin - size.width;
+      doc.addImage(logo.data, 'JPEG', x, LOGO_TOP, size.width, size.height, 'logo');
+    }
     doc.text(heading.page(page, pages), width - margin, height - margin / 2, { align: 'right' });
   }
   return doc.output('blob');

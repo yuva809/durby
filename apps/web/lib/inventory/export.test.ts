@@ -94,7 +94,7 @@ describe('expiryTable', () => {
     expiryTable(rows, { t }).rows.map((r) => r.map((c) => c.text));
 
   it('has a row per batch, and notes what is expired or only the earliest date', () => {
-    expect(expiryTable([], { t }).header).toEqual([
+    expect(expiryTable([lot], { t }).header).toEqual([
       'Item',
       'Batch number',
       'Best before',
@@ -116,6 +116,12 @@ describe('expiryTable', () => {
     ]);
   });
 
+  it('has no batch number column when no row has one', () => {
+    const table = expiryTable([{ ...lot, lotNumber: null }], { t });
+    expect(table.header).not.toContain('Batch number');
+    expect(table.rows[0]).toHaveLength(table.header.length);
+  });
+
   it('lists stock without a date with its columns empty to fill in', () => {
     const undated = {
       warehouseId: lot.warehouseId,
@@ -129,6 +135,10 @@ describe('expiryTable', () => {
       tracksLots: true,
     };
     expect(texts([undated])).toEqual([['Golden Morn', '', '', '3', 'box', 'Lager', '']]);
+    // Nothing to fill in for an item without batches.
+    expect(texts([{ ...undated, tracksLots: false }])).toEqual([
+      ['Golden Morn', '', '3', 'box', 'Lager', ''],
+    ]);
   });
 });
 
@@ -136,6 +146,10 @@ it('writes dates in the viewer’s order', () => {
   expect(excelDateFormat('de-DE')).toBe('dd.mm.yyyy');
   expect(excelDateFormat('en-US')).toBe('mm/dd/yyyy');
 });
+
+/** An 8 × 8 picture. */
+const JPEG =
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z';
 
 describe('files', () => {
   const table = inventoryTable(ROWS, { t, prices: true, categories });
@@ -170,5 +184,24 @@ describe('files', () => {
     expect(text).toContain('Basmati rice');
     expect(text).toContain('Page 1 of 1');
     expect(text).toContain('36.35');
+  });
+
+  it('has the logo on every page, once in the file', async () => {
+    const logo = {
+      data: `data:image/jpeg;base64,${JPEG}`,
+      width: 400,
+      height: 400,
+    };
+    const long = inventoryTable(
+      Array.from({ length: 60 }, (_, n) => row(`Item ${n}`)),
+      { t, prices: true, categories },
+    );
+    const text = new TextDecoder('latin1').decode(
+      await (await pdfBlob(long, { ...heading, logo })).arrayBuffer(),
+    );
+    const pages = text.match(/\/Type \/Page\b/g)!.length;
+    expect(pages).toBeGreaterThan(1);
+    expect(text.match(/\/I0 Do/g)).toHaveLength(pages);
+    expect(text.match(/\/Subtype \/Image/g)).toHaveLength(1);
   });
 });

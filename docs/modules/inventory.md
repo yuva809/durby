@@ -121,8 +121,8 @@ and detail), **Items**, **Warehouses**.
 
   A tile lists its items with quantity and value over the warehouses shown; chips narrow to a secondary category.
   **Export** downloads what is listed as **Excel** (one sheet, bold frozen header, quantity and value as numbers,
-  the value total), **CSV** (UTF-8 with a byte order mark, so Excel opens it) or **PDF** (A4 landscape: organization,
-  export time, the filters in use, the table, the value total, page numbers). Same columns in all three; without
+  the value total), **CSV** (UTF-8 with a byte order mark, so Excel opens it) or **PDF** (A4 landscape: the brand's logo on every
+  page, organization, export time, the filters in use, the table, the value total, page numbers). Same columns in all three; without
   prices (ADR 0060) no value column or total. Made in the browser (`lib/inventory/export.ts`; `write-excel-file`,
   `jspdf` and `jspdf-autotable` load on first use). **More** holds the
   other tabs and the setup pages. **Add New Item** files the item under a category. The default menu keeps the tabs.
@@ -347,6 +347,8 @@ hold stock, or chosen categories with their sub-categories): each line freezes t
   corrected (`inventory.stock.adjust`). **Without a date**: stock to date, all or (with lots) part of it.
 - **Export** (Excel, CSV, PDF) downloads the list as shown: the days chosen, all, or stock without a date (number and date
   empty, to fill in on paper). A row per batch, with a note when it is expired or only the item's earliest date is known.
+  Without any batch number in the list, the file has no column for it (stock without a date keeps it for items that
+  track batches).
   The list has at most 5000 rows and says so when it is cut. The inventory page's Export has the earliest date per item.
 - **Track batches for many items**: on or off for a category or all (`inventory.items.edit`); off keeps items whose lots hold
   stock.
