@@ -173,6 +173,63 @@ describe('pos transfer items', () => {
     expect(target.totals.gross).toBe('13.80');
   });
 
+  it('keeps the note on both tickets, for part of a line and when the item moves again; no note stays no note', async () => {
+    const r = await setup();
+    const note = 'No peanuts, allergy';
+    const sent = sendTicketResponseSchema.parse(
+      (
+        await post(r.owner, `/pos/tables/${r.t1}/tickets`, {
+          lines: [
+            { productId: r.soup, quantity: 2, note },
+            { productId: r.soup, quantity: 1 },
+          ],
+        }).expect(201)
+      ).body,
+    );
+    const lines = sent.order.tickets.flatMap((t) => t.lines);
+    const noted = lines.find((l) => l.note === note)!;
+    const plain = lines.find((l) => l.note === null)!;
+
+    const first = transferOrderResponseSchema.parse(
+      (
+        await transfer(r.owner, sent.order.id, {
+          tableId: r.t2,
+          lines: [
+            { lineId: noted.id, quantity: 1 },
+            { lineId: plain.id, quantity: 1 },
+          ],
+        }).expect(201)
+      ).body,
+    );
+    // The sale at the new table says what to cook; the void at the old one says which soup went.
+    const sold = first.target.tickets.flatMap((t) => t.lines);
+    expect(sold.map((l) => [l.quantity, l.note])).toEqual([
+      [1, note],
+      [1, null],
+    ]);
+    const voids = first.source.tickets.filter((t) => t.kind === 'void').flatMap((t) => t.lines);
+    expect(voids.map((l) => [l.voidsLineId, l.quantity, l.note])).toEqual([
+      [noted.id, -1, note],
+      [plain.id, -1, null],
+    ]);
+    // What stays behind is unchanged.
+    expect(
+      first.source.tickets.flatMap((t) => t.lines).find((l) => l.id === noted.id),
+    ).toMatchObject({ quantity: 2, remaining: 1, note });
+
+    const second = transferOrderResponseSchema.parse(
+      (
+        await transfer(r.owner, first.target.id, {
+          tableId: r.t3,
+          lines: [{ lineId: sold.find((l) => l.note === note)!.id, quantity: 1 }],
+        }).expect(201)
+      ).body,
+    );
+    expect(second.target.tickets.flatMap((t) => t.lines.map((l) => [l.quantity, l.note]))).toEqual([
+      [1, note],
+    ]);
+  });
+
   it('refuses more than is left, billed items, discounted items, occupied and archived tables, other locations and closed orders', async () => {
     const r = await setup();
     const a = await sentOrder(r.owner, r.t1, r.soup, r.cola);

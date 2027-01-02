@@ -391,6 +391,7 @@ export class OrdersService {
   /**
    * Moves sent items to a new order at a free table (ADR 0069, step 6). The source gets a void for them; the new order
    * gets a sale of the same products at the same prices, so its ticket shows what it sells. Both are normal tickets.
+   * Both keep the item's note: it can be an allergy, and it tells the kitchen which of two equal items went.
    * Only unbilled items without a discount move. The destination table must be free and at the same location.
    */
   async transfer(sourceId: string, body: TransferOrderRequest): Promise<TransferOrderResponse> {
@@ -427,7 +428,7 @@ export class OrdersService {
             unitPrice: line.unitPrice.toFixed(2),
             taxRate: line.taxRate.toFixed(2),
             quantity: -quantity,
-            note: null,
+            note: line.note,
             voidsLineId: line.id,
             seat: line.seat,
           },
@@ -481,7 +482,7 @@ export class OrdersService {
             unitPrice: line.unitPrice.toFixed(2),
             taxRate: line.taxRate.toFixed(2),
             quantity,
-            note: null,
+            note: line.note,
             voidsLineId: null,
             seat: line.seat,
           },
