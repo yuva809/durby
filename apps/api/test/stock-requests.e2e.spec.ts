@@ -6,6 +6,8 @@ import {
   productCategoryListResponseSchema,
   productCategorySchema,
   requestDriverListResponseSchema,
+  requestsHintsResponseSchema,
+  requestsOverviewResponseSchema,
   STOCK_REQUEST_MAX_LINES,
   stockItemSchema,
   stockLevelListResponseSchema,
@@ -903,5 +905,217 @@ describe('branch stock requests (ADR 0045)', () => {
     expect(
       destinations.data.find((d) => d.locationId === branchLocation)?.supplierWarehouseId,
     ).toBe(depot.id);
+  });
+
+  describe('overview (ADR 0112)', () => {
+    const day = (daysAgo: number) =>
+      new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+    const overview = async (token: string, query = '') =>
+      requestsOverviewResponseSchema.parse(
+        (
+          await get(token, `/stock-requests/overview?from=${day(29)}&to=${day(-1)}${query}`).expect(
+            200,
+          )
+        ).body,
+      );
+
+    async function ordered() {
+      const s = await setup();
+      const ask = async (lines: { itemId: string; quantity: string }[]) =>
+        stockRequestSchema.parse(
+          (
+            await post(s.branchUser.token, '/stock-requests', {
+              fromWarehouseId: s.main,
+              toWarehouseId: s.branch,
+              lines,
+            }).expect(201)
+          ).body,
+        );
+      const ok = async (token: string, path: string, body: object = {}) => {
+        const response = await post(token, path, body);
+        expect(response.status, JSON.stringify(response.body)).toBeLessThan(300);
+      };
+      // Received: all of the rice, half of the oil.
+      const done = await ask([
+        { itemId: s.rice, quantity: '3' },
+        { itemId: s.oil, quantity: '2' },
+      ]);
+      const lines = done.lines.map((l) => ({ lineId: l.id, quantity: String(Number(l.quantity)) }));
+      await ok(s.owner.token, `/stock-requests/${done.id}/approve`, { lines });
+      await ok(s.lager.token, `/stock-requests/${done.id}/pack`, { lines });
+      await ok(s.branchUser.token, `/stock-requests/${done.id}/receive`, {
+        lines: done.lines.map((l) => ({
+          lineId: l.id,
+          quantity: l.itemId === s.oil ? '1' : '3',
+        })),
+      });
+      // Waiting, and one that doesn't count.
+      await ask([{ itemId: s.rice, quantity: '4' }]);
+      const refused = await ask([{ itemId: s.oil, quantity: '1' }]);
+      await ok(s.owner.token, `/stock-requests/${refused.id}/reject`);
+      return { ...s, done };
+    }
+
+    it('counts orders, goods at cost, arrival, completeness, branches and products', async () => {
+      const s = await ordered();
+      const o = await overview(s.owner.token);
+      expect(o).toMatchObject({
+        waiting: 1,
+        orders: 2,
+        previousOrders: null,
+        lines: 2,
+        linesInFull: 1,
+        // 3 × 2.00 + 2 × 5.00: what left, not what arrived.
+        goods: { value: '16.00', withoutCost: 0 },
+        bucket: 'week',
+      });
+      expect(o.arrivalHours).toBe(0);
+      expect(o.trend.reduce((sum, c) => sum + c.orders, 0)).toBe(2);
+      expect(o.branches[0]).toMatchObject({
+        locationId: s.org.locations[1],
+        orders: 2,
+        value: '16.00',
+        quantity: null,
+      });
+      expect(o.items.map((i) => [i.name, i.orders, i.quantity])).toEqual([
+        ['Rice', 2, '7.000'],
+        ['Oil', 1, '2.000'],
+      ]);
+    });
+
+    it('narrows to a product and a branch', async () => {
+      const s = await ordered();
+      const oil = await overview(s.owner.token, `&itemId=${s.oil}`);
+      expect(oil).toMatchObject({ orders: 1, lines: 1, linesInFull: 0, goods: { value: '10.00' } });
+      expect(oil.branches[0]).toMatchObject({ orders: 1, quantity: '2.000' });
+      // The list stays, to go on to the next product.
+      expect(oil.items).toHaveLength(2);
+      const elsewhere = await overview(s.owner.token, `&locationId=${s.org.locations[0]}`);
+      expect(elsewhere).toMatchObject({
+        orders: 0,
+        waiting: 0,
+        goods: { value: '0.00' },
+        items: [],
+      });
+      expect(elsewhere.branches[0]!.orders).toBe(2);
+    });
+
+    it('compares with the days before once there are orders that old', async () => {
+      const s = await ordered();
+      await seed.as(s.org.id, (db) =>
+        db.stockRequest.update({
+          where: { id: s.done.id },
+          data: { createdAt: new Date(Date.now() - 40 * 86_400_000) },
+        }),
+      );
+      expect((await overview(s.owner.token)).previousOrders).toBeNull();
+      const week = requestsOverviewResponseSchema.parse(
+        (
+          await get(s.owner.token, `/stock-requests/overview?from=${day(6)}&to=${day(-1)}`).expect(
+            200,
+          )
+        ).body,
+      );
+      expect(week).toMatchObject({ orders: 1, previousOrders: 0 });
+    });
+
+    it('is for who approves requests, of their own organization only', async () => {
+      const s = await ordered();
+      const path = `/stock-requests/overview?from=${day(6)}&to=${day(0)}`;
+      for (const who of [s.branchUser, s.lager, s.driver]) await get(who.token, path).expect(403);
+      await get(s.owner.token, '/stock-requests/overview?from=2026-01-01&to=2027-12-31').expect(
+        400,
+      );
+      const other = await setup();
+      const o = await overview(other.owner.token, `&itemId=${s.rice}`);
+      expect(o).toMatchObject({ firstOrderOn: null, orders: 0, waiting: 0, items: [] });
+      expect(o.branches.every((b) => b.orders === 0)).toBe(true);
+      expect(o.branches.map((b) => b.locationId)).not.toContain(s.org.locations[1]);
+    });
+
+    it('hints at a quiet branch, products running out and stock nobody orders (ADR 0113)', async () => {
+      const s = await ordered();
+      const hints = async (token: string) =>
+        requestsHintsResponseSchema.parse(
+          (await get(token, '/stock-requests/hints').expect(200)).body,
+        );
+      // Too young to tell anything.
+      expect(await hints(s.owner.token)).toEqual({
+        quietBranches: [],
+        runningOut: { count: 0, items: [] },
+        notOrdered: null,
+      });
+      const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+      await seed.as(s.org.id, async (db) => {
+        const all = await db.stockRequest.findMany({ select: { id: true } });
+        for (const { id } of all) {
+          await db.stockRequest.update({ where: { id }, data: { createdAt: ago(40) } });
+        }
+        const from = {
+          tenantId: s.org.id,
+          locationId: s.org.locations[1],
+          fromWarehouseId: s.main,
+        };
+        await db.stockRequest.createMany({
+          data: [36, 32, 28, 24].map((days) => ({
+            ...from,
+            number: `OLD-${days}`,
+            fromLocationId: s.org.locations[0],
+            requestedByUserId: s.owner.userId,
+            createdAt: ago(days),
+          })),
+        });
+        const again = await db.stockRequest.findFirstOrThrow({ where: { number: 'OLD-24' } });
+        await db.stockRequestLine.create({
+          data: { tenantId: s.org.id, requestId: again.id, itemId: s.rice, quantity: '4' },
+        });
+        await db.stockItem.updateMany({ data: { createdAt: ago(60) } });
+      });
+      // A second time out, so there is a speed: 3 + 4 of 10 in 28 days, 3 left.
+      await post(s.owner.token, '/inventory/transfers', {
+        fromWarehouseId: s.main,
+        toWarehouseId: s.branch,
+        lines: [{ itemId: s.oil, quantity: '1' }],
+      }).expect(201);
+      const before = await hints(s.owner.token);
+      expect(before.quietBranches).toEqual([
+        {
+          locationId: s.org.locations[1],
+          name: expect.any(String) as string,
+          daysSince: 24,
+          usualDays: 4,
+        },
+      ]);
+      // Once to a branch is no speed, and a move between warehouses is no demand.
+      expect(before.runningOut.count).toBe(0);
+      // 4 − 2 − 1 oil at 5.00; the rice was asked for 24 days ago.
+      expect(before.notOrdered).toMatchObject({ days: 30, count: 1, value: '5.00' });
+      expect(before.notOrdered!.items.map((i) => i.name)).toEqual(['Oil']);
+
+      const more = stockRequestSchema.parse(
+        (
+          await post(s.branchUser.token, '/stock-requests', {
+            fromWarehouseId: s.main,
+            toWarehouseId: s.branch,
+            lines: [{ itemId: s.rice, quantity: '6' }],
+          }).expect(201)
+        ).body,
+      );
+      const lines = more.lines.map((l) => ({ lineId: l.id, quantity: '6' }));
+      await post(s.owner.token, `/stock-requests/${more.id}/approve`, { lines });
+      await post(s.lager.token, `/stock-requests/${more.id}/pack`, { lines });
+      const after = await hints(s.owner.token);
+      expect(after.quietBranches).toEqual([]);
+      // 1 left, 9 gone in 28 days: 3 days.
+      expect(after.runningOut).toEqual({
+        count: 1,
+        items: [{ itemId: s.rice, name: 'Rice', unit: 'pc', quantity: '1.000', daysLeft: 3 }],
+      });
+      for (const who of [s.branchUser, s.lager, s.driver]) {
+        await get(who.token, '/stock-requests/hints').expect(403);
+      }
+      const other = await setup();
+      expect((await hints(other.owner.token)).runningOut.count).toBe(0);
+    });
   });
 });

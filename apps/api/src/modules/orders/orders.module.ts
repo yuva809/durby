@@ -3,6 +3,7 @@ import { InventoryModule } from '../inventory';
 import { CustomersService } from './customers.service';
 import { OrdersController } from './orders.controller';
 import { OrdersLookup } from './orders-lookup.service';
+import { RequestsOverviewService } from './requests-overview.service';
 import { SalesOrdersService } from './sales-orders.service';
 import { StockRequestReadsController, StockRequestsController } from './stock-requests.controller';
 import { StockRequestsService } from './stock-requests.service';
@@ -12,7 +13,13 @@ import { StockRequestsService } from './stock-requests.service';
   imports: [InventoryModule],
   // StockRequestReadsController last: its `:id` route must not shadow the fixed stock-requests paths.
   controllers: [OrdersController, StockRequestsController, StockRequestReadsController],
-  providers: [CustomersService, SalesOrdersService, StockRequestsService, OrdersLookup],
+  providers: [
+    CustomersService,
+    SalesOrdersService,
+    StockRequestsService,
+    RequestsOverviewService,
+    OrdersLookup,
+  ],
   exports: [OrdersLookup],
 })
 export class OrdersModule {}

@@ -12,6 +12,10 @@ import {
   packStockRequestSchema,
   type ReceiveStockRequest,
   receiveStockRequestSchema,
+  type RequestsHintsResponse,
+  type RequestsOverviewQuery,
+  requestsOverviewQuerySchema,
+  type RequestsOverviewResponse,
   type RequestAvailability,
   type RequestDriver,
   type RequestDestination,
@@ -27,6 +31,7 @@ import { ZodBody, ZodQuery } from '../../platform/http';
 import { Idempotent } from '../../platform/idempotency';
 import { RequirePermission } from '../../platform/rbac';
 import { ordersErrors } from './orders-errors';
+import { RequestsOverviewService } from './requests-overview.service';
 import { StockRequestsService } from './stock-requests.service';
 
 const requestId = new ParseUUIDPipe({ exceptionFactory: () => ordersErrors.requestNotFound() });
@@ -41,7 +46,26 @@ const warehouseId = new ParseUUIDPipe({ exceptionFactory: () => ordersErrors.war
 @RequireFeature('orders')
 @Controller('stock-requests')
 export class StockRequestsController {
-  constructor(private readonly requests: StockRequestsService) {}
+  constructor(
+    private readonly requests: StockRequestsService,
+    private readonly figures: RequestsOverviewService,
+  ) {}
+
+  /** Who orders what, how fast and how complete (ADR 0112). */
+  @RequirePermission('orders.requests.approve')
+  @Get('overview')
+  overview(
+    @Query(new ZodQuery(requestsOverviewQuerySchema)) query: RequestsOverviewQuery,
+  ): Promise<RequestsOverviewResponse> {
+    return this.figures.overview(query);
+  }
+
+  /** What needs a look now (ADR 0113). */
+  @RequirePermission('orders.requests.approve')
+  @Get('hints')
+  hints(): Promise<RequestsHintsResponse> {
+    return this.figures.hints();
+  }
 
   @RequirePermission('orders.requests.create')
   @Get('warehouses')

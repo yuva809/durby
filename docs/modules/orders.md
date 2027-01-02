@@ -231,6 +231,28 @@ button), Order History (`/requests`), Delivery Tracking (`/deliveries`: its requ
 `apps/web/components/requests/requests.test.tsx`, `apps/web/lib/orders/request-cart.test.ts`, `apps/web/lib/nav/layouts.test.ts`
 (menus per role).
 
+## Overview of branch orders (ADR 0112)
+
+`GET /api/v1/stock-requests/overview?from=&to=&locationId=&itemId=` (`orders.requests.approve`, days of the organization,
+at most 366): orders and as many days before, waiting now, goods packed at purchase cost (with `inventory.prices.read`),
+average time from sent to arrived, asked lines that arrived in full, orders per day, week (from Monday) or month, the
+active branches and the 20 products in the most orders. Rejected and cancelled requests don't count.
+
+**Web:** the home page (`components/orders/requests-overview.tsx`) without till sales, a section below the sales
+overview otherwise. Tapping a branch or a product filters everything else by it.
+
+**Hints (ADR 0113).** `GET /api/v1/stock-requests/hints` (`orders.requests.approve`), "Look at this" on the page:
+branches silent for longer than is usual for them, products that run out soon at the speed of the last four weeks, and
+stock no branch orders. Whatever the period and filters; tapping a branch or product filters the page by it.
+
+**What can the user configure?** On the page: the period (7, 30, 90 days, 12 months), branch and product. For the
+organization, under Customize on the page (setting `orders.overview`, `platform.settings.manage`): the period it opens
+with (default 30 days), the blocks shown (default all), and
+when the hints speak up: `orders.quietBranchFactor` (2, from 2 to 10 times the usual days), `orders.runsOutDays` (7, 1 to 60) and `orders.notOrderedDays` (30, 7 to 365), also in Settings.
+
+**Tests:** `apps/api/src/modules/orders/requests-overview.spec.ts`, `apps/api/test/stock-requests.e2e.spec.ts`,
+`apps/web/components/orders/requests-overview.test.tsx`.
+
 ## Later
 
 Partial re-picks of short lines, proof of delivery (photo or signature), delivery notes to print.

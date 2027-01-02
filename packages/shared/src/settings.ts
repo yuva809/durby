@@ -22,6 +22,7 @@ import {
   invoiceLogoSchema,
   ticketTextSchema,
 } from './pos-bill-settings';
+import { requestsOverviewSettingSchema } from './api/stock-requests-overview';
 import { closedDatesSchema, DEFAULT_OPENING_HOURS, weeklyHoursSchema } from './time/opening-hours';
 
 /**
@@ -567,6 +568,42 @@ export const SETTINGS = {
     description: 'platform.settings.ordersShowSalesOrders.description',
     schema: z.boolean(),
     default: true,
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // The overview of branch orders (ADR 0112): the period it opens with and the blocks left out. Edited on the page.
+  'orders.overview': define({
+    label: 'platform.settings.ordersOverview.name',
+    description: 'platform.settings.ordersOverview.description',
+    schema: requestsOverviewSettingSchema,
+    default: { days: 30, hidden: [] },
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // The hints on it (ADR 0113): a branch is quiet after this many times its usual days between orders.
+  'orders.quietBranchFactor': define({
+    label: 'platform.settings.ordersQuietBranchFactor.name',
+    description: 'platform.settings.ordersQuietBranchFactor.description',
+    schema: z.int().min(2).max(10),
+    default: 2,
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // A product runs out when its stock lasts at most this many days at its speed of the last weeks.
+  'orders.runsOutDays': define({
+    label: 'platform.settings.ordersRunsOutDays.name',
+    description: 'platform.settings.ordersRunsOutDays.description',
+    schema: z.int().min(1).max(60),
+    default: 7,
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // Stock no branch asked for in this many days.
+  'orders.notOrderedDays': define({
+    label: 'platform.settings.ordersNotOrderedDays.name',
+    description: 'platform.settings.ordersNotOrderedDays.description',
+    schema: z.int().min(7).max(365),
+    default: 30,
     scopes: ['partner', 'organization'],
     dataBound: false,
   }),
