@@ -79,6 +79,7 @@ describe('settings registry', () => {
       'orders.requestsNeedApproval',
       'orders.branchStores',
       'orders.showSalesOrders',
+      'orders.overview',
       'reports.dayStartsAt',
       'reports.dailyReportAt',
       'startPage',

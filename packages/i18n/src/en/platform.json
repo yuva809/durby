@@ -1230,6 +1230,8 @@
   "platform.settings.ordersRequestsNeedApproval.description": "On: a branch's stock request waits for an owner or admin. Off: it is approved as it is sent and goes straight to the warehouse.",
   "platform.settings.ordersShowSalesOrders.name": "Show Sales Orders in the menu",
   "platform.settings.ordersShowSalesOrders.description": "On: the Sales Orders page is in the menu. Off: it is hidden from the menu for this organization.",
+  "platform.settings.ordersOverview.name": "Overview of branch orders",
+  "platform.settings.ordersOverview.description": "The period the overview opens with and the blocks it leaves out.",
   "platform.settings.startPage.name": "Start page",
   "platform.settings.startPage.description": "Where people start after they sign in. Inventory hides the Overview menu item.",
   "platform.settings.startPage.options.overview": "Overview",

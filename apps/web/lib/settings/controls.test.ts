@@ -111,6 +111,7 @@ describe('setting controls from the registry', () => {
         (k) =>
           SETTINGS[k].scopes.includes('organization') &&
           k !== 'orders.requestsNeedApproval' &&
+          k !== 'orders.overview' &&
           k !== 'pos.ticketsFromOrderingDevice',
       ),
     );
