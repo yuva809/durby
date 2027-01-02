@@ -487,12 +487,11 @@
   "orders.overview.hints.runsOut": "{name} lasts about {days} more days ({quantity} left).",
   "orders.overview.hints.runsOutOne": "{name} lasts about 1 more day ({quantity} left).",
   "orders.overview.hints.runsOutNow": "{name} lasts less than a day ({quantity} left).",
-  "orders.overview.hints.gone": "{name} is out of stock. It went out several times in the last 4 weeks.",
   "orders.overview.hints.notOrdered": "{count} products in stock were not ordered by any branch in {days} days.",
   "orders.overview.hints.notOrderedValue": "{count} products in stock, worth {value} at purchase cost, were not ordered by any branch in {days} days.",
   "orders.overview.hints.show": "Show products",
   "orders.overview.hints.hide": "Hide products",
-  "orders.overview.hints.all": "Show all {count} hints",
+  "orders.overview.hints.all": "Show all {count} products running out",
   "orders.overview.hints.inventory": "Open inventory",
   "orders.overview.blocks.hints": "Look at this",
   "orders.overview.limits": "When to warn you",
@@ -501,5 +500,8 @@
   "orders.overview.notOrderedDays": "Nobody orders it: this many days without an order",
   "orders.overview.limitProblem": "Enter a whole number from {min} to {max}.",
   "orders.overview.hints.moreOut": "{count} more products run out soon. See Inventory.",
-  "orders.overview.hints.less": "Show fewer hints"
+  "orders.overview.hints.less": "Show fewer",
+  "orders.overview.hints.outOfStock": "{count} products that went out in the last 4 weeks are out of stock.",
+  "orders.overview.hints.outOfStockOne": "1 product that went out in the last 4 weeks is out of stock.",
+  "orders.overview.hints.times": "sent {count} times"
 }

@@ -1043,6 +1043,7 @@ describe('branch stock requests (ADR 0045)', () => {
       expect(await hints(s.owner.token)).toEqual({
         quietBranches: [],
         runningOut: { count: 0, items: [] },
+        outOfStock: { count: 0, items: [] },
         notOrdered: null,
       });
       const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
@@ -1110,6 +1111,19 @@ describe('branch stock requests (ADR 0045)', () => {
       expect(after.runningOut).toEqual({
         count: 1,
         items: [{ itemId: s.rice, name: 'Rice', unit: 'pc', quantity: '1.000', daysLeft: 3 }],
+      });
+      expect(after.outOfStock.count).toBe(0);
+      // The last one leaves too: gone, no longer running out.
+      await post(s.owner.token, '/inventory/adjustments', {
+        warehouseId: s.main,
+        reason: 'breakage',
+        lines: [{ itemId: s.rice, quantity: '-1' }],
+      }).expect(201);
+      const empty = await hints(s.owner.token);
+      expect(empty.runningOut.count).toBe(0);
+      expect(empty.outOfStock).toEqual({
+        count: 1,
+        items: [{ itemId: s.rice, name: 'Rice', unit: 'pc', quantity: '0.000', times: 2 }],
       });
       for (const who of [s.branchUser, s.lager, s.driver]) {
         await get(who.token, '/stock-requests/hints').expect(403);

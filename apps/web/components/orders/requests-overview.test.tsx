@@ -68,6 +68,7 @@ const DATA: RequestsOverviewResponse = {
 const NO_HINTS: RequestsHintsResponse = {
   quietBranches: [],
   runningOut: { count: 0, items: [] },
+  outOfStock: { count: 0, items: [] },
   notOrdered: null,
 };
 const out = (n: number, quantity: string, daysLeft: number) => ({
@@ -77,6 +78,8 @@ const out = (n: number, quantity: string, daysLeft: number) => ({
   quantity,
   daysLeft,
 });
+
+const NO_DAYS = { unit: 'kg' as const, quantity: '0.000' };
 
 let hints: RequestsHintsResponse;
 let data: RequestsOverviewResponse;
@@ -260,12 +263,14 @@ describe('overview of branch orders (ADR 0112)', () => {
       runningOut: {
         count: 30,
         items: [
-          out(0, '0.000', 0),
           out(1, '0.500', 0),
           out(2, '3.000', 1),
-          out(3, '12.000', 5),
-          out(4, '14.000', 6),
+          ...[3, 4, 5, 6].map((n) => out(n, '12.000', n)),
         ],
+      },
+      outOfStock: {
+        count: 25,
+        items: [{ ...NO_DAYS, itemId: id(10), name: 'Rice 0', times: 6 }],
       },
       notOrdered: {
         days: 30,
@@ -277,25 +282,31 @@ describe('overview of branch orders (ADR 0112)', () => {
     };
     render(<HomePage />);
     const texts = (await screen.findAllByTestId('overview-hint')).map((h) => h.textContent);
+    // What can still be helped first, then the branch; what is gone is one line.
     expect(texts).toEqual([
-      'Nord has not ordered for 12 days. Usually it orders every 4 days.',
-      'Rice 0 is out of stock. It went out several times in the last 4 weeks.',
       'Rice 1 lasts less than a day (0.5 kg left).',
       'Rice 2 lasts about 1 more day (3 kg left).',
-      'Rice 3 lasts about 5 more days (12 kg left).',
+      'Rice 3 lasts about 3 more days (12 kg left).',
+      'Rice 4 lasts about 4 more days (12 kg left).',
+      'Rice 5 lasts about 5 more days (12 kg left).',
+      'Nord has not ordered for 12 days. Usually it orders every 4 days.',
     ]);
     await userEvent.click(screen.getByTestId('overview-hints-all'));
-    expect(screen.getAllByTestId('overview-hint')).toHaveLength(6);
-    expect(screen.getByText('25 more products run out soon. See Inventory.')).toBeTruthy();
+    expect(screen.getAllByTestId('overview-hint')).toHaveLength(7);
+    expect(screen.getByText('24 more products run out soon. See Inventory.')).toBeTruthy();
+    const gone = screen.getByTestId('overview-out-of-stock');
+    expect(gone.textContent).toContain('25 products that went out in the last 4 weeks');
+    await userEvent.click(screen.getByTestId('overview-out-of-stock-show'));
+    expect(screen.getByTestId('overview-out-of-stock-row').textContent).toBe('Rice 0sent 6 times');
     expect(screen.getByTestId('overview-not-ordered').textContent).toContain(
       '38 products in stock, worth €912.40 at purchase cost',
     );
     await userEvent.click(screen.getByTestId('overview-not-ordered-show'));
     expect(screen.getByTestId('overview-not-ordered').textContent).toContain('Tamarind4 box');
-    await userEvent.click(screen.getAllByTestId('overview-hint')[0]!);
+    await userEvent.click(screen.getAllByTestId('overview-hint').at(-1)!);
     expect(screen.getByTestId('overview-branch-filter').textContent).toContain('Nord');
-    await userEvent.click(screen.getAllByTestId('overview-hint')[4]!);
-    await waitFor(() => expect(overviewCalls().at(-1)!.path).toContain(`itemId=${id(13)}`));
+    await userEvent.click(screen.getByTestId('overview-out-of-stock-row'));
+    await waitFor(() => expect(overviewCalls().at(-1)!.path).toContain(`itemId=${id(10)}`));
   });
 
   it('says so when nothing stands out, and lets the organization set the limits', async () => {

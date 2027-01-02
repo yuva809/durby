@@ -255,17 +255,18 @@ export class RequestsOverviewService {
           start(addDays(today, 1 - speedDays)),
           tx,
         );
-        const runningOut =
-          speedDays < MIN_SPEED_DAYS
-            ? []
-            : supply
-                .flatMap((i) => {
-                  const left = daysLeft(i.quantity, i.gone, speedDays);
-                  return left !== null && left <= runsOut
-                    ? [{ ...hintItem(i), daysLeft: left }]
-                    : [];
-                })
-                .sort((a, b) => a.daysLeft - b.daysLeft || a.name.localeCompare(b.name));
+        const often = (a: SuppliedItem, b: SuppliedItem) =>
+          b.times - a.times || a.name.localeCompare(b.name);
+        const moving = speedDays < MIN_SPEED_DAYS ? [] : supply.filter((i) => i.times > 0);
+        const inStock = (i: SuppliedItem) => new Decimal(i.quantity).gt(0);
+        const outOfStock = moving.filter((i) => !inStock(i)).sort(often);
+        const runningOut = moving
+          .filter(inStock)
+          .flatMap((item) => {
+            const left = daysLeft(item.quantity, item.gone, speedDays);
+            return left !== null && left <= runsOut ? [{ item, left }] : [];
+          })
+          .sort((a, b) => a.left - b.left || often(a.item, b.item));
 
         const since = addDays(today, 1 - notOrderedDays);
         let notOrdered: RequestsHintsResponse['notOrdered'] = null;
@@ -283,7 +284,7 @@ export class RequestsOverviewService {
             .filter(
               (i) =>
                 !wanted.has(i.itemId) &&
-                new Decimal(i.quantity).gt(0) &&
+                inStock(i) &&
                 // Added since: branches have not had that long to order it.
                 dayOf(i.createdAt) < since,
             )
@@ -304,7 +305,15 @@ export class RequestsOverviewService {
           quietBranches,
           runningOut: {
             count: runningOut.length,
-            items: runningOut.slice(0, REQUESTS_HINTS_ITEMS),
+            items: runningOut
+              .slice(0, REQUESTS_HINTS_ITEMS)
+              .map(({ item, left }) => ({ ...hintItem(item), daysLeft: left })),
+          },
+          outOfStock: {
+            count: outOfStock.length,
+            items: outOfStock
+              .slice(0, REQUESTS_HINTS_ITEMS)
+              .map((i) => ({ ...hintItem(i), times: i.times })),
           },
           notOrdered,
         };

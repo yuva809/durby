@@ -125,11 +125,26 @@ export const requestsHintsResponseSchema = z.object({
       usualDays: z.int(),
     }),
   ),
-  /** Products that run out within `orders.runsOutDays` at the speed of the last weeks, soonest first. */
+  /**
+   * Products in stock that run out within `orders.runsOutDays` at the speed of the last weeks: soonest first, then what
+   * went out most often.
+   */
   runningOut: z.object({
     count: z.int(),
     items: z.array(hintItem.extend({ daysLeft: z.int() })),
   }),
+  /** Products that went out in the last weeks and are gone, what went out most often first. Default for older apis. */
+  outOfStock: z
+    .object({
+      count: z.int(),
+      items: z.array(
+        hintItem.extend({
+          /** How often it went out in the last four weeks. */
+          times: z.int(),
+        }),
+      ),
+    })
+    .default({ count: 0, items: [] }),
   /** In stock, and no branch asked for them in `days`; null while there are no orders that old. */
   notOrdered: z
     .object({

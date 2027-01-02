@@ -242,8 +242,8 @@ active branches and the 20 products in the most orders. Rejected and cancelled r
 overview otherwise. Tapping a branch or a product filters everything else by it.
 
 **Hints (ADR 0113).** `GET /api/v1/stock-requests/hints` (`orders.requests.approve`), "Look at this" on the page:
-branches silent for longer than is usual for them, products that run out soon at the speed of the last four weeks, and
-stock no branch orders. Whatever the period and filters; tapping a branch or product filters the page by it.
+branches silent for longer than is usual for them, products that run out soon at the speed of the last four weeks (first),
+how many are out of stock that went out in those weeks, and stock no branch orders. Whatever the period and filters; tapping a branch or product filters the page by it.
 
 **What can the user configure?** On the page: the period (7, 30, 90 days, 12 months), branch and product. For the
 organization, under Customize on the page (setting `orders.overview`, `platform.settings.manage`): the period it opens
