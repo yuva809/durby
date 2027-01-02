@@ -20,6 +20,8 @@ export interface SuppliedItem {
   value: string;
   /** What went out since the day asked, 0 unless at least twice: one large order is no speed. */
   gone: string;
+  /** In how many documents; 0 when `gone` is. */
+  times: number;
 }
 
 /**
@@ -78,7 +80,8 @@ export class RequestGoodsReader {
         SELECT item_id, sum(quantity) AS quantity, sum(quantity * average_cost) AS value
         FROM stock_levels WHERE warehouse_id = ANY(${ids}::uuid[]) GROUP BY item_id
       ), gone AS (
-        SELECT m.item_id, -sum(m.quantity) AS quantity
+        SELECT m.item_id, -sum(m.quantity) AS quantity,
+               count(DISTINCT d.id)::int AS times
         FROM stock_movements m
         JOIN stock_documents d ON d.tenant_id = m.tenant_id AND d.id = m.document_id
         LEFT JOIN warehouses w ON w.tenant_id = d.tenant_id AND w.id = d.to_warehouse_id
@@ -89,7 +92,7 @@ export class RequestGoodsReader {
       )
       SELECT i.id AS "itemId", i.name, i.unit::text AS unit, i.created_at AS "createdAt",
              coalesce(h.quantity, 0)::text AS quantity, coalesce(h.value, 0)::text AS value,
-             coalesce(g.quantity, 0)::text AS gone
+             coalesce(g.quantity, 0)::text AS gone, coalesce(g.times, 0) AS times
       FROM stock_items i
       LEFT JOIN held h ON h.item_id = i.id
       LEFT JOIN gone g ON g.item_id = i.id

@@ -487,12 +487,11 @@
   "orders.overview.hints.runsOut": "{name} reicht noch etwa {days} Tage (noch {quantity}).",
   "orders.overview.hints.runsOutOne": "{name} reicht noch etwa 1 Tag (noch {quantity}).",
   "orders.overview.hints.runsOutNow": "{name} reicht weniger als einen Tag (noch {quantity}).",
-  "orders.overview.hints.gone": "{name} ist nicht mehr auf Lager. In den letzten 4 Wochen ging es mehrmals raus.",
   "orders.overview.hints.notOrdered": "{count} Produkte auf Lager hat in {days} Tagen keine Filiale bestellt.",
   "orders.overview.hints.notOrderedValue": "{count} Produkte auf Lager, zum Einkaufspreis {value} wert, hat in {days} Tagen keine Filiale bestellt.",
   "orders.overview.hints.show": "Produkte zeigen",
   "orders.overview.hints.hide": "Produkte ausblenden",
-  "orders.overview.hints.all": "Alle {count} Hinweise zeigen",
+  "orders.overview.hints.all": "Alle {count} Produkte zeigen, die ausgehen",
   "orders.overview.hints.inventory": "Bestand öffnen",
   "orders.overview.blocks.hints": "Das sollten Sie ansehen",
   "orders.overview.limits": "Wann Sie gewarnt werden",
@@ -501,5 +500,8 @@
   "orders.overview.notOrderedDays": "So viele Tage hat keine Filiale ein Produkt bestellt",
   "orders.overview.limitProblem": "Geben Sie eine ganze Zahl von {min} bis {max} ein.",
   "orders.overview.hints.moreOut": "{count} weitere Produkte gehen bald aus. Siehe Bestand.",
-  "orders.overview.hints.less": "Weniger Hinweise zeigen"
+  "orders.overview.hints.less": "Weniger zeigen",
+  "orders.overview.hints.outOfStock": "{count} Produkte, die in den letzten 4 Wochen rausgingen, sind nicht mehr auf Lager.",
+  "orders.overview.hints.outOfStockOne": "1 Produkt, das in den letzten 4 Wochen rausging, ist nicht mehr auf Lager.",
+  "orders.overview.hints.times": "{count}-mal geliefert"
 }
