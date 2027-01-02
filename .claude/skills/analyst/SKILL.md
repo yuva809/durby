@@ -29,8 +29,7 @@ setting, a preset or a label, never a special case.
 ## Data
 
 - Don't access production or real customer data. If an answer needs it, say exactly which figures, and ask for them.
-- This repository is public. Keep customers' names, people's details and business figures out of files, commits and pull
-  requests.
+- Keep customers' names, people's details and business figures out of files, commits and pull requests.
 - Use the metric definitions in `docs/modules/reports.md`. Give the period and the number of cases with every figure.
 
 ## Hand over
