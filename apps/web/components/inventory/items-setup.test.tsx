@@ -543,4 +543,90 @@ describe('Lots (ADR 0089)', () => {
       expect.anything(),
     );
   });
+
+  describe('export', () => {
+    function downloads() {
+      const files: { name: string; blob: Blob }[] = [];
+      let pending: Blob | null = null;
+      URL.createObjectURL = vi.fn((blob: Blob) => {
+        pending = blob;
+        return 'blob:x';
+      });
+      URL.revokeObjectURL = vi.fn();
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        files.push({ name: this.download, blob: pending! });
+      });
+      return { files, restore: () => click.mockRestore() };
+    }
+    async function exportAs(format: 'xlsx' | 'csv' | 'pdf') {
+      await userEvent.click(await screen.findByTestId('lots-export'));
+      await userEvent.click(await screen.findByTestId(`lots-export-${format}`));
+    }
+    const lot = (n: number) => ({
+      id: `0190a000-0000-7000-8000-00000000${String(7100 + n)}`,
+      warehouseId: STORE.id,
+      warehouseName: 'Main store',
+      itemId: OIL.id,
+      itemName: 'Oil',
+      unit: 'l',
+      lotNumber: `L${n}`,
+      expiresOn: '2099-01-01',
+      quantity: '2.000',
+      tracksLots: true,
+    });
+
+    it('has every row of the days chosen, also those not shown yet', async () => {
+      signedInAs('owner');
+      const lots = Array.from({ length: 60 }, (_, n) => lot(n));
+      api({
+        'GET /api/v1/inventory/lots': () => Response.json({ data: lots }),
+      });
+      const { files, restore } = downloads();
+      render(<LotsPage />);
+      expect(await screen.findAllByTestId('lots-row')).toHaveLength(50);
+      await exportAs('csv');
+      expect(files[0]!.name).toMatch(/^best-before-\d{4}-\d{2}-\d{2}\.csv$/);
+      const text = await files[0]!.blob.text();
+      expect(text).toContain('Oil,L59,2099-01-01,2,');
+      expect(text.trim().split('\r\n')).toHaveLength(61);
+      await exportAs('pdf');
+      await waitFor(() => expect(files).toHaveLength(2));
+      const pdf = new TextDecoder('latin1').decode(await files[1]!.blob.arrayBuffer());
+      expect(pdf).toContain('14 days');
+      await userEvent.click(screen.getByTestId('lots-more'));
+      expect(screen.getAllByTestId('lots-row')).toHaveLength(60);
+      restore();
+    });
+
+    it('has the stock without a date that the search finds', async () => {
+      signedInAs('owner');
+      const undated = (i: { id: string; name: string; unit: string }) => ({
+        warehouseId: STORE.id,
+        warehouseName: 'Main store',
+        itemId: i.id,
+        itemName: i.name,
+        sku: null,
+        categoryId: null,
+        unit: i.unit,
+        tracksLots: false,
+        quantity: '5.000',
+      });
+      api({
+        'GET /api/v1/inventory/lots': () => Response.json({ data: [] }),
+        'GET /api/v1/inventory/stock/undated': () =>
+          Response.json({ data: [undated(OIL), undated(TOMATOES)] }),
+      });
+      const { files, restore } = downloads();
+      render(<LotsPage />);
+      await userEvent.click(await screen.findByTestId('lots-window-undated'));
+      await userEvent.type(await screen.findByTestId('undated-search'), 'tomato');
+      await exportAs('csv');
+      const text = await files[0]!.blob.text();
+      expect(text).toContain('Tomatoes');
+      expect(text).not.toContain('Oil');
+      restore();
+    });
+  });
 });

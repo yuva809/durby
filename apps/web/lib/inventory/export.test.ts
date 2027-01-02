@@ -2,7 +2,7 @@ import { createTranslator } from '@durby/i18n';
 import type { ProductCategory, StockItem } from '@durby/shared';
 import { describe, expect, it } from 'vitest';
 import { toCsv } from '../csv';
-import { csvRows, inventoryTable, pdfBlob, xlsxBlob } from './export';
+import { csvRows, excelDateFormat, expiryTable, inventoryTable, pdfBlob, xlsxBlob } from './export';
 import type { ItemRow } from './overview';
 
 const t = createTranslator('en', {});
@@ -24,7 +24,7 @@ function row(name: string, over: Partial<ItemRow> = {}, item: Partial<StockItem>
 }
 
 const ROWS = [
-  row('Basmati rice'),
+  row('Basmati rice', { expiresOn: '2027-02-23' }),
   row(
     'Crème fraîche',
     { quantity: '2.000', value: '5.10', low: true },
@@ -43,6 +43,7 @@ describe('inventoryTable', () => {
       'Quantity',
       'Value',
       'Low stock',
+      'Best before',
     ]);
     expect(table.rows[0]!.map((c) => c.text)).toEqual([
       'Basmati rice',
@@ -52,6 +53,7 @@ describe('inventoryTable', () => {
       '12.5',
       '31.25',
       '',
+      '2027-02-23',
     ]);
     expect(table.rows[1]![6]!.text).toBe('Yes');
     // Numbers stay numbers for Excel: quantity with up to 3 decimals, value with 2.
@@ -63,7 +65,7 @@ describe('inventoryTable', () => {
   it('leaves out value and total without prices (ADR 0060)', () => {
     const table = inventoryTable(ROWS, { t, prices: false, categories });
     expect(table.header).not.toContain('Value');
-    expect(table.rows[0]).toHaveLength(6);
+    expect(table.rows[0]).toHaveLength(7);
     expect(table.total).toBeNull();
   });
 
@@ -73,6 +75,66 @@ describe('inventoryTable', () => {
     expect(csv).toContain('Basmati rice,,African Item › Rice,');
     expect(csv).toContain('Crème fraîche,CF-1,,');
   });
+});
+
+describe('expiryTable', () => {
+  const lot = {
+    id: id(60),
+    warehouseId: id(61),
+    warehouseName: 'Lager',
+    itemId: id(50),
+    itemName: 'Golden Morn',
+    unit: 'box' as const,
+    lotNumber: '196126' as string | null,
+    expiresOn: '2099-02-23' as string | null,
+    quantity: '3.000',
+    tracksLots: true,
+  };
+  const texts = (rows: Parameters<typeof expiryTable>[0]) =>
+    expiryTable(rows, { t }).rows.map((r) => r.map((c) => c.text));
+
+  it('has a row per batch, and notes what is expired or only the earliest date', () => {
+    expect(expiryTable([], { t }).header).toEqual([
+      'Item',
+      'Batch number',
+      'Best before',
+      'Quantity',
+      'Unit',
+      'Warehouse',
+      'Note',
+    ]);
+    expect(
+      texts([
+        lot,
+        { ...lot, lotNumber: null, expiresOn: '2000-01-01', tracksLots: false },
+        { ...lot, lotNumber: null, expiresOn: null },
+      ]),
+    ).toEqual([
+      ['Golden Morn', '196126', '2099-02-23', '3', 'box', 'Lager', ''],
+      ['Golden Morn', '', '2000-01-01', '3', 'box', 'Lager', 'Expired, Earliest date of all stock'],
+      ['Golden Morn', '', '', '3', 'box', 'Lager', ''],
+    ]);
+  });
+
+  it('lists stock without a date with its columns empty to fill in', () => {
+    const undated = {
+      warehouseId: lot.warehouseId,
+      warehouseName: 'Lager',
+      itemId: lot.itemId,
+      itemName: 'Golden Morn',
+      sku: null,
+      categoryId: null,
+      unit: 'box' as const,
+      quantity: '3.000',
+      tracksLots: true,
+    };
+    expect(texts([undated])).toEqual([['Golden Morn', '', '', '3', 'box', 'Lager', '']]);
+  });
+});
+
+it('writes dates in the viewer’s order', () => {
+  expect(excelDateFormat('de-DE')).toBe('dd.mm.yyyy');
+  expect(excelDateFormat('en-US')).toBe('mm/dd/yyyy');
 });
 
 describe('files', () => {
@@ -94,6 +156,9 @@ describe('files', () => {
     expect(rows[0]).toEqual(table.header);
     // Numbers, so sums work in Excel.
     expect(rows[1]!.slice(4, 6)).toEqual([12.5, 31.25]);
+    // A date, so it sorts and filters in Excel; none stays empty.
+    expect(rows[1]![7]).toEqual(new Date('2027-02-23T00:00:00Z'));
+    expect(rows[2]![7]).toBeNull();
     expect(rows[3]![0]).toBe('Total');
     expect(rows[3]![5]).toBe(36.35);
   });
