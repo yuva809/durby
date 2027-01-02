@@ -17,10 +17,12 @@ import Link from 'next/link';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { useT } from '../../app/labels-provider';
 import { useAuth } from '../../app/providers';
+import type { Result } from '../../lib/api-call';
 import type { Session } from '../../lib/auth/session';
 import { shortQuantity } from '../../lib/inventory/format';
 import { loadRequestsOverview } from '../../lib/orders/overview-api';
 import { moneyFormat } from '../../lib/pos/format';
+import { controlOf, isValidSettingValue } from '../../lib/settings/controls';
 import { putSetting } from '../../lib/settings/api';
 import { useActionKey } from '../../lib/use-action-key';
 import { useResource } from '../../lib/use-resource';
@@ -28,8 +30,10 @@ import { cn } from '../../lib/utils';
 import { Field, FormDialog } from '../form-dialog';
 import { Card } from '../ui/card';
 import { Checkbox } from '../ui/checkbox';
+import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import { Loaded } from '../users/common';
+import { RequestsHints } from './requests-hints';
 
 /** Who sees the overview of branch orders (ADR 0112): those who approve them. The api enforces the same. */
 export function requestsOverviewVisible(session: Session): boolean {
@@ -41,6 +45,20 @@ export function requestsOverviewVisible(session: Session): boolean {
 
 /** Rows of a ranking before "Show all". */
 const SHORT = 8;
+
+/** When the hints speak up (ADR 0113): one setting each, next to the page's own. */
+const LIMIT_KEYS = [
+  'orders.quietBranchFactor',
+  'orders.runsOutDays',
+  'orders.notOrderedDays',
+] as const;
+type LimitKey = (typeof LIMIT_KEYS)[number];
+type Limits = Record<LimitKey, number>;
+const LIMIT_LABELS = {
+  'orders.quietBranchFactor': 'orders.overview.quietFactor',
+  'orders.runsOutDays': 'orders.overview.runsOutDays',
+  'orders.notOrderedDays': 'orders.overview.notOrderedDays',
+} as const;
 
 interface Chosen {
   id: string;
@@ -65,6 +83,12 @@ export function RequestsOverview({
     const found = value(key);
     return typeof found === 'string' ? found : SETTINGS[key].default;
   };
+  const limits = Object.fromEntries(
+    LIMIT_KEYS.map((key) => {
+      const found = value(key);
+      return [key, typeof found === 'number' ? found : SETTINGS[key].default];
+    }),
+  ) as Limits;
   const stored = requestsOverviewSettingSchema.safeParse(value('orders.overview'));
   return (
     <Page
@@ -72,6 +96,7 @@ export function RequestsOverview({
       locale={text('locale')}
       timeZone={text('timezone')}
       initial={stored.success ? stored.data : SETTINGS['orders.overview'].default}
+      initialLimits={limits}
       section={section}
     />
   );
@@ -82,17 +107,20 @@ function Page({
   locale,
   timeZone,
   initial,
+  initialLimits,
   section,
 }: {
   session: Session;
   locale: string;
   timeZone: string;
   initial: RequestsOverviewSetting;
+  initialLimits: Limits;
   section: boolean;
 }) {
   const t = useT();
   const { store } = useAuth();
   const [setting, setSetting] = useState(initial);
+  const [limits, setLimits] = useState(initialLimits);
   const [days, setDays] = useState<number>(initial.days);
   const [branch, setBranch] = useState<Chosen | null>(null);
   const [item, setItem] = useState<(Chosen & { unit: Unit | undefined }) | null>(null);
@@ -132,9 +160,11 @@ function Page({
         {session.activePermissions.includes('platform.settings.manage') && (
           <Customize
             setting={setting}
+            limits={limits}
             periodText={periodText}
-            onSaved={(next) => {
+            onSaved={(next, nextLimits) => {
               setSetting(next);
+              setLimits(nextLimits);
               setDays(next.days);
             }}
           />
@@ -185,6 +215,20 @@ function Page({
               className={cn('flex flex-col gap-4 transition-opacity', loading && 'opacity-60')}
             >
               {shows('figures') && <Figures data={data} days={days} locale={locale} />}
+              {shows('hints') && (
+                <RequestsHints
+                  resourceKey={`${session.activeOrganizationId}|${JSON.stringify(limits)}`}
+                  locale={locale}
+                  onBranch={(chosen) => {
+                    setBranch(chosen);
+                    showFilters();
+                  }}
+                  onItem={({ itemId, name, unit }) => {
+                    setItem({ id: itemId, name, unit });
+                    showFilters();
+                  }}
+                />
+              )}
               {shows('trend') && <Trend data={data} locale={locale} />}
               <div className="grid items-start gap-4 lg:grid-cols-2">
                 {shows('branches') && (
@@ -521,27 +565,48 @@ function Ranking({
 /** The organization's own overview (setting `orders.overview`): the period it opens with and the blocks shown. */
 function Customize({
   setting,
+  limits,
   periodText,
   onSaved,
 }: {
   setting: RequestsOverviewSetting;
+  limits: Limits;
   periodText: (days: number) => string;
-  onSaved: (setting: RequestsOverviewSetting) => void;
+  onSaved: (setting: RequestsOverviewSetting, limits: Limits) => void;
 }) {
   const t = useT();
   const id = useId();
   const { store } = useAuth();
   const action = useActionKey();
   const [draft, setDraft] = useState(setting);
+  const [texts, setTexts] = useState<Partial<Record<LimitKey, string>>>({});
+  const textOf = (key: LimitKey) => texts[key] ?? String(limits[key]);
+  const valid = (key: LimitKey) =>
+    /^\d+$/.test(textOf(key).trim()) && isValidSettingValue(key, Number(textOf(key)));
+  const typed = () =>
+    Object.fromEntries(LIMIT_KEYS.map((key) => [key, Number(textOf(key))])) as Limits;
+
+  async function save(): Promise<Result<unknown>> {
+    let result: Result<unknown> = await putSetting(store, action, 'orders.overview', draft);
+    for (const key of LIMIT_KEYS) {
+      if (!result.ok) return result;
+      const next = typed()[key];
+      if (next !== limits[key]) result = await putSetting(store, action, key, next);
+    }
+    return result;
+  }
   return (
     <FormDialog
       trigger={t('orders.overview.customize')}
       triggerVariant="outline"
       testId="overview-customize"
       title={t('orders.overview.customizeTitle')}
-      onOpen={() => setDraft(setting)}
-      submit={() => putSetting(store, action, 'orders.overview', draft)}
-      onDone={() => onSaved(draft)}
+      onOpen={() => {
+        setDraft(setting);
+        setTexts({});
+      }}
+      submit={() => (LIMIT_KEYS.every(valid) ? save() : null)}
+      onDone={() => onSaved(draft, typed())}
     >
       <p className="text-sm text-muted-foreground">{t('orders.overview.customizeHint')}</p>
       <Field id={`${id}-days`} label={t('orders.overview.startPeriod')} problem={null}>
@@ -579,6 +644,39 @@ function Customize({
           </label>
         ))}
       </fieldset>
+      {!draft.hidden.includes('hints') && (
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-1 text-sm font-medium">{t('orders.overview.limits')}</legend>
+          {LIMIT_KEYS.map((key) => {
+            const control = controlOf(key);
+            return (
+              <Field
+                key={key}
+                id={`${id}-${key}`}
+                label={t(LIMIT_LABELS[key])}
+                problem={
+                  valid(key) || control?.kind !== 'number'
+                    ? null
+                    : t('orders.overview.limitProblem', {
+                        min: String(control.min),
+                        max: String(control.max),
+                      })
+                }
+              >
+                <Input
+                  id={`${id}-${key}`}
+                  inputMode="numeric"
+                  value={textOf(key)}
+                  onChange={(e) => setTexts((all) => ({ ...all, [key]: e.target.value }))}
+                  className="w-24"
+                  aria-invalid={!valid(key)}
+                  data-testid={`overview-limit-${key}`}
+                />
+              </Field>
+            );
+          })}
+        </fieldset>
+      )}
     </FormDialog>
   );
 }

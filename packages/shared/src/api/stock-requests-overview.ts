@@ -11,7 +11,7 @@ import { REPORT_MAX_DAYS } from './reports';
 const localDate = z.string().refine(isLocalDate);
 
 /** The blocks of the page; the organization hides what it doesn't need (setting `orders.overview`). */
-export const REQUESTS_OVERVIEW_BLOCKS = ['figures', 'trend', 'branches', 'items'] as const;
+export const REQUESTS_OVERVIEW_BLOCKS = ['figures', 'hints', 'trend', 'branches', 'items'] as const;
 export type RequestsOverviewBlock = (typeof REQUESTS_OVERVIEW_BLOCKS)[number];
 
 /** The periods offered, in days up to today. */
@@ -102,3 +102,44 @@ export type RequestsOverviewResponse = z.infer<typeof requestsOverviewResponseSc
 
 /** Ranked by orders: quantities in different units can't be compared. */
 export const REQUESTS_OVERVIEW_ITEMS = 20;
+
+/** Products listed per hint; the counts are of all. */
+export const REQUESTS_HINTS_ITEMS = 20;
+
+const hintItem = z.object({
+  itemId: z.uuid(),
+  name: z.string(),
+  unit: z.enum(STOCK_UNITS),
+  /** In the warehouses branches are supplied from. */
+  quantity: z.string(),
+});
+
+/** What needs a look now (ADR 0113), whatever the period and the filters of the page. */
+export const requestsHintsResponseSchema = z.object({
+  /** Branches silent for longer than is usual for them, the longest over it first. */
+  quietBranches: z.array(
+    z.object({
+      locationId: z.uuid(),
+      name: z.string(),
+      daysSince: z.int(),
+      usualDays: z.int(),
+    }),
+  ),
+  /** Products that run out within `orders.runsOutDays` at the speed of the last weeks, soonest first. */
+  runningOut: z.object({
+    count: z.int(),
+    items: z.array(hintItem.extend({ daysLeft: z.int() })),
+  }),
+  /** In stock, and no branch asked for them in `days`; null while there are no orders that old. */
+  notOrdered: z
+    .object({
+      days: z.int(),
+      count: z.int(),
+      /** At purchase cost; null for who doesn't see prices (ADR 0060). */
+      value: z.string().nullable(),
+      currency: z.string(),
+      items: z.array(hintItem),
+    })
+    .nullable(),
+});
+export type RequestsHintsResponse = z.infer<typeof requestsHintsResponseSchema>;

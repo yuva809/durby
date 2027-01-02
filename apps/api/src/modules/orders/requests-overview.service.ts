@@ -1,7 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   addDays,
+  REQUESTS_HINTS_ITEMS,
   REQUESTS_OVERVIEW_ITEMS,
+  type RequestsHintsResponse,
   type RequestsOverviewQuery,
   type RequestsOverviewResponse,
   zonedBound,
@@ -11,10 +13,15 @@ import Decimal from 'decimal.js';
 import { SettingsService } from '../../platform/config/settings';
 import { AccessService } from '../../platform/rbac';
 import { TENANT_PRISMA, type TenantPrismaClient } from '../../platform/tenancy';
-import { RequestGoodsReader } from '../inventory';
-import { before, trendOf } from './requests-overview';
+import { RequestGoodsReader, type SuppliedItem } from '../inventory';
+import { before, daysIn, daysLeft, quietSince, trendOf } from './requests-overview';
 
 const COUNTED = { status: { notIn: ['rejected' as const, 'cancelled' as const] } };
+
+/** How far back a branch's habit is looked for: silent for longer, it has closed. */
+const HABIT_DAYS = 180;
+const SPEED_DAYS = 28;
+const MIN_SPEED_DAYS = 7;
 
 /**
  * The overview of branch orders (docs/modules/orders.md → Overview of branch orders, ADR 0112) for those who approve
@@ -34,13 +41,8 @@ export class RequestsOverviewService {
     const itemId = query.itemId ?? null;
     const timeZone = await this.settings.get('timezone', {});
     const currency = await this.settings.get('currency', {});
-    const priced = await this.access.locationIdsFor('inventory.prices.read');
-    const prices = priced === 'all' || priced.length > 0;
-    // Limited to some warehouses (ADR 0057): the requests going out of or into them, as in the list.
-    const own = await this.access.warehouseIds();
-    const visible = own
-      ? { OR: [{ fromWarehouseId: { in: [...own] } }, { toWarehouseId: { in: [...own] } }] }
-      : {};
+    const prices = await this.seesPrices();
+    const visible = await this.visible();
     const start = (day: string) => zonedBound(day, '00:00', timeZone);
     const dayOf = (at: Date) => zonedParts(at, timeZone).date;
     const previous = before(from, to);
@@ -202,4 +204,132 @@ export class RequestsOverviewService {
       { isolationLevel: 'RepeatableRead' },
     );
   }
+
+  /** What needs a look now (ADR 0113): quiet branches, products running out, stock nobody orders. */
+  async hints(): Promise<RequestsHintsResponse> {
+    const timeZone = await this.settings.get('timezone', {});
+    const currency = await this.settings.get('currency', {});
+    const factor = await this.settings.get('orders.quietBranchFactor', {});
+    const runsOut = await this.settings.get('orders.runsOutDays', {});
+    const notOrderedDays = await this.settings.get('orders.notOrderedDays', {});
+    const prices = await this.seesPrices();
+    const visible = await this.visible();
+    const start = (day: string) => zonedBound(day, '00:00', timeZone);
+    const dayOf = (at: Date) => zonedParts(at, timeZone).date;
+    const today = dayOf(new Date());
+
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+        const first = await tx.stockRequest.findFirst({
+          where: { AND: [visible, COUNTED] },
+          orderBy: { createdAt: 'asc' },
+          select: { createdAt: true },
+        });
+        const rows = await tx.stockRequest.findMany({
+          where: {
+            AND: [visible, COUNTED, { createdAt: { gte: start(addDays(today, -HABIT_DAYS)) } }],
+          },
+          select: { locationId: true, fromWarehouseId: true, createdAt: true },
+        });
+        const branches = await tx.location.findMany({
+          where: { archivedAt: null, isWarehouseSite: false },
+          select: { id: true, name: true },
+        });
+        const quietBranches = branches
+          .flatMap((b) => {
+            const days = rows.filter((r) => r.locationId === b.id).map((r) => dayOf(r.createdAt));
+            const quiet = quietSince(days, today, factor);
+            return quiet ? [{ locationId: b.id, name: b.name, ...quiet }] : [];
+          })
+          .sort(
+            (a, b) =>
+              b.daysSince / b.usualDays - a.daysSince / a.usualDays || a.name.localeCompare(b.name),
+          );
+
+        // The speed of the last four weeks; of fewer days when there are no more yet, but at least one week.
+        const firstDay = first ? dayOf(first.createdAt) : today;
+        const speedDays = Math.min(SPEED_DAYS, daysIn(firstDay, today));
+        const supply = await this.goods.supply(
+          [...new Set(rows.map((r) => r.fromWarehouseId))],
+          start(addDays(today, 1 - speedDays)),
+          tx,
+        );
+        const runningOut =
+          speedDays < MIN_SPEED_DAYS
+            ? []
+            : supply
+                .flatMap((i) => {
+                  const left = daysLeft(i.quantity, i.gone, speedDays);
+                  return left !== null && left <= runsOut
+                    ? [{ ...hintItem(i), daysLeft: left }]
+                    : [];
+                })
+                .sort((a, b) => a.daysLeft - b.daysLeft || a.name.localeCompare(b.name));
+
+        const since = addDays(today, 1 - notOrderedDays);
+        let notOrdered: RequestsHintsResponse['notOrdered'] = null;
+        if (first && firstDay <= since) {
+          const asked = await tx.stockRequestLine.findMany({
+            where: {
+              addedAtPacking: false,
+              request: { ...COUNTED, createdAt: { gte: start(since) } },
+            },
+            distinct: ['itemId'],
+            select: { itemId: true },
+          });
+          const wanted = new Set(asked.map((l) => l.itemId));
+          const idle = supply
+            .filter(
+              (i) =>
+                !wanted.has(i.itemId) &&
+                new Decimal(i.quantity).gt(0) &&
+                // Added since: branches have not had that long to order it.
+                dayOf(i.createdAt) < since,
+            )
+            .sort((a, b) => new Decimal(b.value).comparedTo(a.value));
+          notOrdered = {
+            days: notOrderedDays,
+            count: idle.length,
+            value: prices
+              ? idle.reduce((sum, i) => sum.plus(i.value), new Decimal(0)).toFixed(2)
+              : null,
+            currency,
+            items: (prices ? idle : idle.sort((a, b) => a.name.localeCompare(b.name)))
+              .slice(0, REQUESTS_HINTS_ITEMS)
+              .map(hintItem),
+          };
+        }
+        return {
+          quietBranches,
+          runningOut: {
+            count: runningOut.length,
+            items: runningOut.slice(0, REQUESTS_HINTS_ITEMS),
+          },
+          notOrdered,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  private async seesPrices(): Promise<boolean> {
+    const at = await this.access.locationIdsFor('inventory.prices.read');
+    return at === 'all' || at.length > 0;
+  }
+
+  /** Limited to some warehouses (ADR 0057): the requests going out of or into them, as in the list. */
+  private async visible() {
+    const own = await this.access.warehouseIds();
+    return own
+      ? { OR: [{ fromWarehouseId: { in: [...own] } }, { toWarehouseId: { in: [...own] } }] }
+      : {};
+  }
 }
+
+const hintItem = ({ itemId, name, unit, quantity }: SuppliedItem) => ({
+  itemId,
+  name,
+  unit,
+  quantity: new Decimal(quantity).toFixed(3),
+});
