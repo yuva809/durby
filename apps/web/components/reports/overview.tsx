@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef } from 'react';
+import { type ReactNode, useRef } from 'react';
 import type { LabelKey } from '@durby/i18n';
 import {
   dayText,
@@ -53,10 +53,13 @@ export function Overview({
   session,
   locale,
   timeZone,
+  orders,
 }: {
   session: Session;
   locale: string;
   timeZone: string;
+  /** The overview of branch orders (ADR 0112): in place of this one without any sales, below it otherwise. */
+  orders?: ((section: boolean) => ReactNode) | undefined;
 }) {
   const t = useT();
   const { store } = useAuth();
@@ -83,6 +86,9 @@ export function Overview({
     pollMs: REFRESH_MS,
   });
 
+  if (orders && overview.status === 'ready' && noSales(overview.data.figures)) {
+    return orders(false);
+  }
   return (
     <div className="flex flex-col gap-6" data-testid="overview">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -113,9 +119,12 @@ export function Overview({
           );
         }}
       </Loaded>
+      {overview.status === 'loading' ? null : orders?.(true)}
     </div>
   );
 }
+
+const noSales = ({ hasData, total }: OverviewResponse) => !hasData && total.today.openTables === 0;
 
 function Figures({ figures, locale }: { figures: OverviewResponse; locale: string }) {
   const t = useT();
@@ -130,7 +139,7 @@ function Figures({ figures, locale }: { figures: OverviewResponse; locale: strin
   if (locations.length === 0) {
     return <p className="text-muted-foreground">{t('reports.overview.noLocations')}</p>;
   }
-  if (!figures.hasData && total.today.openTables === 0) {
+  if (noSales(figures)) {
     return (
       <p className="text-muted-foreground" data-testid="overview-no-data">
         {t('reports.overview.noData')}

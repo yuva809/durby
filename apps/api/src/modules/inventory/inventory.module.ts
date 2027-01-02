@@ -9,6 +9,7 @@ import { ExpiryAlert } from './expiry-alert.service';
 import { ExpiryService } from './expiry.service';
 import { InventoryController } from './inventory.controller';
 import { ConsumptionCostReader } from './consumption-cost-reader';
+import { RequestGoodsReader } from './request-goods-reader';
 import { InventoryLookup } from './inventory-lookup.service';
 import { ItemImportService } from './item-import.service';
 import { ItemSetupController } from './item-setup.controller';
@@ -35,6 +36,7 @@ import { InventoryWarehouseDirectoryModule } from './warehouse-directory';
   ],
   providers: [
     ConsumptionCostReader,
+    RequestGoodsReader,
     InventorySetupService,
     StockService,
     RecipesService,
@@ -55,6 +57,7 @@ import { InventoryWarehouseDirectoryModule } from './warehouse-directory';
     StockService,
     InventoryLookup,
     ConsumptionCostReader,
+    RequestGoodsReader,
     ExpiryAlert,
     ExpiryAlertScheduler,
   ],

@@ -22,6 +22,7 @@ import {
   invoiceLogoSchema,
   ticketTextSchema,
 } from './pos-bill-settings';
+import { requestsOverviewSettingSchema } from './api/stock-requests-overview';
 import { closedDatesSchema, DEFAULT_OPENING_HOURS, weeklyHoursSchema } from './time/opening-hours';
 
 /**
@@ -567,6 +568,15 @@ export const SETTINGS = {
     description: 'platform.settings.ordersShowSalesOrders.description',
     schema: z.boolean(),
     default: true,
+    scopes: ['partner', 'organization'],
+    dataBound: false,
+  }),
+  // The overview of branch orders (ADR 0112): the period it opens with and the blocks left out. Edited on the page.
+  'orders.overview': define({
+    label: 'platform.settings.ordersOverview.name',
+    description: 'platform.settings.ordersOverview.description',
+    schema: requestsOverviewSettingSchema,
+    default: { days: 30, hidden: [] },
     scopes: ['partner', 'organization'],
     dataBound: false,
   }),

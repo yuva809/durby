@@ -48,6 +48,9 @@ only when the comparison is not zero.
 
 ## Overview
 
+Without any sales, those who approve branch orders see the overview of those instead; with sales, below (ADR 0112,
+[orders](orders.md) → Overview of branch orders).
+
 The home page `/` for holders of `reports.sales.read` (features `reports`, `pos`); the redirects for branches, drivers
 and `startPage` come first. Active locations the caller may read, without warehouse sites, by name; one without sales is
 listed with zeros.
